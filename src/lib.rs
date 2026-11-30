@@ -32,6 +32,7 @@ pub mod io;
 mod palette_catalog;
 pub mod std_nodes;
 mod theme;
+mod settings;
 mod ui_components;
 pub mod validation;
 
@@ -300,6 +301,12 @@ pulsar_plugins::installed!("pulsar-plugin.toml", build);
 /// Everything the plugin registers (its language, its folder of example Blueprints, and the
 /// editor provider with the `builtin` feature).
 pub fn build(p: &mut pulsar_plugins::PluginBuilder) {
+    // The graph canvas's preferences, in the Editor Settings window.
+    p.add(pulsar_settings::plugin::PluginEditorSettings {
+        origin: p.origin(),
+        id: "",
+        schema: settings::schema,
+    });
     // The icon the editor shows beside this plugin (Extensions window).
     p.add(pulsar_plugins::PluginIcon {
         origin: p.origin(),

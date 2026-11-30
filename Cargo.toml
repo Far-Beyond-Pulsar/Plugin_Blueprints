@@ -30,6 +30,9 @@ engine_fs = { workspace = true }
 pulsar_traits = { workspace = true }
 editor_task_queue = { workspace = true }
 ui_types_common = { workspace = true }
+# The canvas's editor settings.
+pulsar_settings = { workspace = true }
+pulsar-config = { workspace = true }
 graphy-blueprint = { workspace = true }
 graphy-gpui = { path = "../../../crates/third-party/graphy/crates/graphy-gpui", features = ["gpui"] }
 graphy-render = { path = "../../../crates/third-party/graphy/crates/graphy-render" }

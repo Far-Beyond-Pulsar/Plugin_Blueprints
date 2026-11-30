@@ -26,11 +26,9 @@ use crate::editor::tabs::TabDoc;
 use crate::features::undo::Command;
 use crate::io::canvas_doc::{self, AuthoredSidecar};
 
-/// Grid the canvas snaps nodes and comments to.
-pub const GRID: f64 = 10.0;
-
+/// A coordinate as the person's grid settings place it.
 fn snap(v: f64) -> f64 {
-    (v / GRID).round() * GRID
+    crate::settings::current().snap(v)
 }
 
 /// One open tab's canvas.
