@@ -119,7 +119,7 @@ impl PropertiesRenderer {
     }
 
     /// Compact, centered placeholder shown when there's nothing to inspect —
-    /// matches the empty-details state of professional editors (Unreal/Unity).
+    /// matches the empty-details state of professional editors (Other engines/Unity).
     pub(super) fn render_empty_state<T>(cx: &mut Context<T>) -> AnyElement {
         v_flex()
             .size_full()
