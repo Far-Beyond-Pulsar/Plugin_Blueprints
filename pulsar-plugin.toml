@@ -6,6 +6,12 @@ id = "pulsar.blueprints"
 name = "Blueprints"
 description = "The Blueprint visual scripting editor and its graph compiler"
 enabled_by_default = true
+# The example trait its Advanced examples ship (examples_assets/advanced/traits).
+provides = [
+  { id = "pulsar.blueprints.example_traits", kind = "trait", members = [
+    "5e0f6c1a-7b3d-4c9e-8a21-3d4f9b6a1c77",
+  ] },
+]
 requires = []
 
 # The plugin's root crate (the package in this directory): the one place it
