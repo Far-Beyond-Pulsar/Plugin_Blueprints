@@ -2,7 +2,6 @@
 
 use super::view::{NodeView, PinView};
 use super::PropertiesRenderer;
-use crate::core::types::NodeType;
 use crate::editor::graph_canvas_panel::GraphCanvasPanel;
 use gpui::*;
 use std::any::Any;
@@ -26,17 +25,36 @@ pub(crate) fn native_pin_editor_type(
     pulsar_reflection::RUNTIME_TYPE_REGISTRY.get_by_name(&name)
 }
 
+pub(crate) fn pin_editor_type(
+    definition: &str,
+    pin: &str,
+    data_type: &crate::core::types::PinDataType,
+) -> Option<&'static pulsar_reflection::RuntimeTypeInfo> {
+    if data_type.is_execution() || data_type.is_wildcard() {
+        return None;
+    }
+    native_pin_editor_type(definition, pin)
+        .or_else(|| data_type.runtime_type())
+        .filter(|ty| ui_common::property_editor_registry::PROPERTY_EDITOR_REGISTRY.has(ty.type_id))
+}
+
 impl PropertiesRenderer {
     pub(super) fn render_multi_selection_state<T>(
         node_count: usize,
         comment_count: usize,
+        tie_count: usize,
         cx: &mut Context<T>,
     ) -> AnyElement {
-        let summary = match (node_count, comment_count) {
-            (n, 0) => format!("{} nodes selected", n),
-            (0, c) => format!("{} comments selected", c),
-            (n, c) => format!("{} nodes, {} comments selected", n, c),
-        };
+        let summary = [
+            (node_count, "node"),
+            (comment_count, "comment"),
+            (tie_count, "zip tie"),
+        ]
+        .into_iter()
+        .filter(|(count, _)| *count != 0)
+        .map(|(count, label)| format!("{count} {label}{}", if count == 1 { "" } else { "s" }))
+        .collect::<Vec<_>>()
+        .join(", ");
         v_flex()
             .size_full()
             .items_center()
@@ -51,7 +69,7 @@ impl PropertiesRenderer {
                 div()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
-                    .child(summary),
+                    .child(format!("{summary} selected")),
             )
             .into_any_element()
     }
@@ -85,41 +103,6 @@ impl PropertiesRenderer {
         )
     }
 
-    pub(super) fn get_node_type_color<T>(node: &NodeView, cx: &mut Context<T>) -> gpui::Hsla {
-        let purple = |s: f32, l: f32| gpui::Hsla {
-            h: 0.75,
-            s,
-            l,
-            a: 1.0,
-        };
-        match node.node_type {
-            NodeType::Reroute => cx.theme().accent,
-            NodeType::Conversion => cx.theme().primary,
-            NodeType::MacroEntry | NodeType::MacroExit => purple(0.7, 0.6),
-            NodeType::SubGraphCall => purple(0.5, 0.5),
-            NodeType::CustomEvent => gpui::Hsla {
-                h: 0.08,
-                s: 0.8,
-                l: 0.5,
-                a: 1.0,
-            },
-            NodeType::CustomEventDispatch => gpui::Hsla {
-                h: 0.55,
-                s: 0.8,
-                l: 0.5,
-                a: 1.0,
-            },
-            NodeType::Other if node.is_event => cx.theme().danger,
-            NodeType::Other => match node.category.as_str() {
-                "Math" => cx.theme().success,
-                "Object" => cx.theme().warning,
-                _ => cx.theme().primary,
-            },
-        }
-    }
-
-    /// Compact, centered placeholder shown when there's nothing to inspect —
-    /// matches the empty-details state of professional editors (Other engines/Unity).
     pub(super) fn render_empty_state<T>(cx: &mut Context<T>) -> AnyElement {
         v_flex()
             .size_full()
@@ -144,42 +127,23 @@ impl PropertiesRenderer {
     /// is sourced entirely from `PinDataType`/`RuntimeTypeInfo`, the same
     /// canonical reflection-backed lookup the graph view uses for pin colors,
     /// so the panel and graph always agree visually.
-    pub(super) fn render_pin_list<T>(pins: &[PinView], cx: &mut Context<T>) -> impl IntoElement {
-        v_flex()
-            .gap_1p5()
-            .children(pins.iter().map(|pin| Self::render_pin_row(pin, cx)))
-    }
-
-    pub(super) fn render_pin_editors(
-        canvas: &mut GraphCanvasPanel,
-        canvas_entity: &Entity<GraphCanvasPanel>,
-        node: &NodeView,
-        window: &mut Window,
-        cx: &mut Context<GraphCanvasPanel>,
-    ) -> impl IntoElement {
-        v_flex().gap_1p5().children(
-            node.inputs.iter().map(|pin| {
-                Self::render_input_pin_row(canvas, canvas_entity, node, pin, window, cx)
-            }),
-        )
-    }
-
-    pub(super) fn render_input_pin_row(
+    pub(crate) fn render_input_pin_row(
         canvas: &mut GraphCanvasPanel,
         canvas_entity: &Entity<GraphCanvasPanel>,
         node: &NodeView,
         pin: &PinView,
+        inline: bool,
         window: &mut Window,
         cx: &mut Context<GraphCanvasPanel>,
     ) -> AnyElement {
         let row = Self::render_pin_row(pin, cx);
-        if canvas.is_pin_connected(&node.id, &pin.id, true, cx) {
+        if canvas.canvas.read(cx).read_only()
+            || canvas.is_pin_connected(&node.id, &pin.id, true, cx)
+        {
             return row.into_any_element();
         }
 
-        let Some(type_info) =
-            native_pin_editor_type(&node.definition_id, &pin.id).or_else(|| pin.data_type.runtime_type())
-        else {
+        let Some(type_info) = pin_editor_type(&node.definition_id, &pin.id, &pin.data_type) else {
             return row.into_any_element();
         };
 
@@ -214,12 +178,16 @@ impl PropertiesRenderer {
         );
 
         let editor = ui_common::render_property_row_runtime(
-            &mut canvas.pin_property_state,
+            if inline {
+                &mut canvas.inline_pin_state
+            } else {
+                &mut canvas.pin_property_state
+            },
             "node-input",
             &state_key,
+            &node.definition_id,
             &Self::format_property_name(&pin.name),
             &pin.id,
-            &pin.name,
             type_info,
             current_any.as_ref(),
             write_back,
@@ -227,11 +195,7 @@ impl PropertiesRenderer {
             cx,
         );
 
-        v_flex()
-            .gap_1p5()
-            .child(row)
-            .child(editor)
-            .into_any_element()
+        editor
     }
 
     pub(super) fn read_pin_property_value(node: &NodeView, pin_id: &str) -> serde_json::Value {
@@ -254,54 +218,34 @@ impl PropertiesRenderer {
             pin.data_type.type_name.clone()
         };
 
-        h_flex()
-            .w_full()
-            .justify_between()
-            .items_center()
-            .px_3()
-            .py_2()
-            .rounded(px(4.0))
-            .hover(|style| style.bg(cx.theme().muted.opacity(0.1)))
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap_2()
-                    .child(div().size(px(8.0)).rounded_full().bg(badge_color))
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_medium()
-                            .text_color(cx.theme().foreground)
-                            .child(if pin.name.is_empty() {
-                                "(unnamed)".to_string()
-                            } else {
-                                pin.name.clone()
-                            }),
-                    ),
-            )
-            .child(
-                div()
-                    .px_2()
-                    .py_1()
-                    .rounded(px(4.0))
-                    .bg(badge_color.opacity(0.15))
-                    .border_1()
-                    .border_color(badge_color.opacity(0.4))
-                    .text_xs()
-                    .font_family("JetBrainsMono-Regular")
-                    .text_color(badge_color)
-                    .child(type_label),
-            )
-    }
-
-    pub(super) fn render_node_properties<T>(
-        node: &NodeView,
-        cx: &mut Context<T>,
-    ) -> impl IntoElement {
-        v_flex().gap_3().children(
-            node.properties
-                .iter()
-                .map(|(key, value)| Self::render_property_field(key, value, cx)),
+        use pulsar_reflection::prims::style;
+        let name = if pin.name.is_empty() {
+            "Unnamed pin".to_owned()
+        } else {
+            pin.name.clone()
+        };
+        style::property_row(
+            &name,
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_1()
+                .items_center()
+                .child(
+                    div()
+                        .size(px(6.))
+                        .rounded_full()
+                        .bg(badge_color)
+                        .flex_none(),
+                )
+                .child(
+                    style::mono()
+                        .text_color(cx.theme().muted_foreground)
+                        .min_w_0()
+                        .truncate()
+                        .child(type_label),
+                ),
+            cx,
         )
     }
 
@@ -310,50 +254,7 @@ impl PropertiesRenderer {
         value: &str,
         cx: &mut Context<T>,
     ) -> impl IntoElement {
-        h_flex()
-            .w_full()
-            .gap_2()
-            .items_center()
-            .child(
-                div()
-                    .w(px(80.0))
-                    .flex_shrink_0()
-                    .text_xs()
-                    .font_medium()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(Self::format_property_name(key)),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .px_2()
-                    .py_1p5()
-                    .bg(cx.theme().input)
-                    .border_1()
-                    .border_color(cx.theme().border.opacity(0.6))
-                    .rounded(px(4.0))
-                    .text_xs()
-                    .text_color(cx.theme().foreground)
-                    .child(value.to_string())
-                    .cursor_pointer()
-                    .hover(|style| style.border_color(cx.theme().accent.opacity(0.5))),
-            )
-    }
-
-    pub(super) fn render_node_info<T>(node: &NodeView, cx: &mut Context<T>) -> impl IntoElement {
-        v_flex()
-            .gap_2p5()
-            .child(Self::render_info_row("Node ID", &node.id, cx))
-            .child(Self::render_info_row(
-                "Position",
-                &format!("({:.0}, {:.0})", node.position.x, node.position.y),
-                cx,
-            ))
-            .child(Self::render_info_row(
-                "Size",
-                &format!("{:.0} × {:.0} px", node.size.width, node.size.height),
-                cx,
-            ))
+        Self::render_info_row(&Self::format_property_name(key), value, cx)
     }
 
     pub(super) fn render_info_row<T>(
@@ -361,33 +262,16 @@ impl PropertiesRenderer {
         value: &str,
         cx: &mut Context<T>,
     ) -> impl IntoElement {
-        h_flex()
-            .w_full()
-            .gap_2()
-            .items_center()
-            .child(
-                div()
-                    .w(px(80.0))
-                    .flex_shrink_0()
-                    .text_xs()
-                    .font_medium()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(label.to_string()),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .px_2()
-                    .py_1p5()
-                    .bg(cx.theme().input)
-                    .border_1()
-                    .border_color(cx.theme().border.opacity(0.6))
-                    .rounded(px(4.0))
-                    .text_xs()
-                    .font_family("JetBrainsMono-Regular")
-                    .text_color(cx.theme().foreground)
-                    .child(value.to_string()),
-            )
+        use pulsar_reflection::prims::style;
+        style::property_row(
+            label,
+            style::mono()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .child(value.to_owned()),
+            cx,
+        )
     }
 
     pub(super) fn format_property_name(key: &str) -> String {
@@ -464,11 +348,7 @@ impl PropertiesRenderer {
                     .py_1()
                     .rounded(px(4.0))
                     .border_1()
-                    .border_color(if on {
-                        theme.accent
-                    } else {
-                        theme.border
-                    })
+                    .border_color(if on { theme.accent } else { theme.border })
                     .bg(if on {
                         theme.accent.opacity(0.15)
                     } else {
@@ -505,12 +385,7 @@ impl PropertiesRenderer {
             );
         }
         if let Err(why) = (family.resolve)(family, &values) {
-            body = body.child(
-                div()
-                    .text_xs()
-                    .text_color(theme.danger)
-                    .child(why),
-            );
+            body = body.child(div().text_xs().text_color(theme.danger).child(why));
         }
         Self::render_card(
             [

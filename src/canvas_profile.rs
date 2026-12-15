@@ -162,6 +162,28 @@ impl BlueprintPresenter {
 }
 
 impl Presenter for BlueprintPresenter {
+    fn pin_widget(
+        &self,
+        node: &NodeInstance,
+        pin: &PinInstance,
+        side: PinSide,
+    ) -> Option<graphy_render::PinWidget> {
+        if side != PinSide::Input {
+            return None;
+        }
+        {
+            let graphy::DataType::Data(info) = pin.data_type() else {
+                return None;
+            };
+            let ty = PinDataType::from_type_str(info.type_string.clone());
+            crate::ui_components::properties::pin_editor_type(&node.node_type, &pin.id, &ty)?
+        };
+        Some(graphy_render::PinWidget {
+            text: ui_common::inspector::pin_value_label(node.properties.get(&pin.id)),
+            width: 88.0,
+        })
+    }
+
     fn node(&self, node: &NodeInstance) -> NodePresentation {
         let ty = node.node_type.as_str();
         let mut p = if node.is_reroute() {
@@ -205,8 +227,7 @@ impl Presenter for BlueprintPresenter {
         } else if crate::features::events::asset_events::family_of_node_type(ty).is_some() {
             // A parametric event (an input action): titled by what it is bound to
             // (`On Move`), which the node carries.
-            let title =
-                crate::features::events::asset_events::family_node_title(&node.properties);
+            let title = crate::features::events::asset_events::family_node_title(&node.properties);
             let mut p = NodePresentation::card(title, rgba(0xc0, 0x39, 0x2b, 1.0));
             p.icon = Some('📡');
             p

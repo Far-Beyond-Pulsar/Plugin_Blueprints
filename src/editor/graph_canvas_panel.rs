@@ -69,6 +69,11 @@ pub struct GraphCanvasPanel {
     /// Colour pickers shown in the inspector, by comment id.
     pub comment_pickers: HashMap<String, Entity<ui::color_picker::ColorPickerState>>,
     pub pin_property_state: PropertyStateManager,
+    pub(crate) inline_pin: Option<(String, String)>,
+    pub(crate) inline_pin_state: ui_common::PropertyStateManager,
+    pub(crate) node_inspector: Option<ui_common::inspector::Inspector<Self>>,
+    pub(crate) inspected_node:
+        Option<std::sync::Arc<crate::ui_components::properties::view::NodeView>>,
     /// The palette catalogue version this tab's event nodes were last brought in
     /// line with (see [`Self::reconcile_family_nodes`]).
     pub reconciled_catalog_version: u64,
@@ -194,6 +199,10 @@ impl GraphCanvasPanel {
             zip_tie_length_input,
             comment_pickers: HashMap::new(),
             pin_property_state: PropertyStateManager::new(),
+            inline_pin: None,
+            inline_pin_state: ui_common::PropertyStateManager::new(),
+            node_inspector: None,
+            inspected_node: None,
             reconciled_catalog_version: 0,
             dragging_variable: None,
             variable_drop_menu_position: None,
@@ -390,12 +399,19 @@ impl GraphCanvasPanel {
             }
             CanvasEvent::Rejected(why) => tracing::warn!("graph edit rejected: {why}"),
             CanvasEvent::SelectionChanged => {
+                self.inline_pin = None;
+                self.inline_pin_state.clear();
                 self.clear_sidebar_selections(cx);
                 self.sync_comment_inspector_state(window, cx);
                 self.notify_editor_view(cx);
                 cx.notify();
             }
-            CanvasEvent::ViewChanged => {}
+            CanvasEvent::ViewChanged => {
+                if self.inline_pin.take().is_some() {
+                    self.inline_pin_state.clear();
+                    cx.notify();
+                }
+            }
             CanvasEvent::Request(action) => self.on_canvas_request(action.clone(), window, cx),
             CanvasEvent::NodePicked {
                 definition,
@@ -407,6 +423,11 @@ impl GraphCanvasPanel {
 
     fn on_canvas_request(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
         match action {
+            Action::EditPinWidget { node, pin } => {
+                self.inline_pin_state.clear();
+                self.inline_pin = Some((node, pin));
+                cx.notify();
+            }
             Action::OpenGraph(target) => {
                 let panel = self.panel.clone();
                 let window_handle = window.window_handle();
@@ -763,10 +784,10 @@ impl GraphCanvasPanel {
         let Some(node) = self.graph(cx).nodes.get(node_id).cloned() else {
             return;
         };
-        let Some(family) = crate::features::events::asset_events::family_of_node_type(
-            &node.node_type,
-        )
-        .and_then(|id| self.bp_profile.event_family(id)) else {
+        let Some(family) =
+            crate::features::events::asset_events::family_of_node_type(&node.node_type)
+                .and_then(|id| self.bp_profile.event_family(id))
+        else {
             return;
         };
         let mut commands = vec![GraphCommand::SetProperty {

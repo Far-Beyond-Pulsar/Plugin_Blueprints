@@ -110,7 +110,7 @@ impl BlueprintEditorPanel {
                 center_tab_panel = Some(view.clone());
             }
 
-            // Left sidebar: Components/Find (multi-tab), Macros/Events (multi-tab), Variables
+            // Keep hierarchy and graph members visible without reserving a third pane for empty lists.
             let left = DockItem::split(
                 Axis::Vertical,
                 vec![
@@ -126,17 +126,9 @@ impl BlueprintEditorPanel {
                     ),
                     DockItem::tabs(
                         vec![
+                            Arc::new(variables_panel) as Arc<dyn ui::dock::PanelView>,
                             Arc::new(macros_panel) as Arc<dyn ui::dock::PanelView>,
                             Arc::new(events_panel) as Arc<dyn ui::dock::PanelView>,
-                        ],
-                        None,
-                        &dock_area_weak,
-                        window,
-                        cx,
-                    ),
-                    DockItem::tabs(
-                        vec![
-                            Arc::new(variables_panel) as Arc<dyn ui::dock::PanelView>,
                             Arc::new(implemented_traits_panel) as Arc<dyn ui::dock::PanelView>,
                         ],
                         None,

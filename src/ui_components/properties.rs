@@ -22,6 +22,8 @@ use crate::editor::panel::BlueprintEditorPanel;
 use crate::features::prefabs::panel::group_rows_by_category;
 use std::any::Any;
 use std::sync::Arc;
+use ui_common::inspector::{Inspector, InspectorRow};
+use ui_common::inspector_model::{CardDesc, PropDesc};
 use ui_common::properties_inspector;
 
 /// Unified multi-mode Properties panel renderer.
@@ -31,6 +33,7 @@ use ui_common::properties_inspector;
 mod event_details;
 mod macro_details;
 mod shared_controls;
+pub(crate) use shared_controls::pin_editor_type;
 pub(crate) mod view;
 
 pub struct PropertiesRenderer;
@@ -63,6 +66,14 @@ impl PropertiesRenderer {
 
         let selection_kind = Self::active_selection_kind(panel, &active_canvas, cx);
 
+        if matches!(selection_kind, SelectionKind::GraphNode(_)) {
+            if let Some(canvas) = active_canvas {
+                return canvas.update(cx, |canvas, cx| {
+                    Self::render_selected_node_properties(canvas, window, cx)
+                });
+            }
+        }
+
         v_flex()
             .size_full()
             .bg(cx.theme().sidebar)
@@ -76,6 +87,7 @@ impl PropertiesRenderer {
                         .child(Self::render_properties_content(panel, window, cx)),
                 ),
             )
+            .into_any_element()
     }
 
     fn active_selection_kind(
@@ -185,7 +197,7 @@ impl PropertiesRenderer {
         }
 
         // ── Single comment selected ──────────────────────────────────────
-        if com_count == 1 && sel_count == 0 {
+        if com_count == 1 && sel_count == 0 && sel_ties.is_empty() {
             let selected_comment = canvas.comment_view(sel_comments[0], cx);
             if let Some(comment) = selected_comment {
                 return Self::render_comment_properties(panel, &comment, window, cx);
@@ -193,23 +205,9 @@ impl PropertiesRenderer {
             return Self::render_empty_state(cx);
         }
 
-        // ── Single node selected ──────────────────────────────────────────
-        if sel_count == 1 && com_count == 0 {
-            let selected_node_id = &sel_nodes[0];
-            let node_found = canvas.graph(cx).nodes.contains_key(selected_node_id);
-            if !node_found {
-                return Self::render_empty_state(cx);
-            }
-            if let Some(active_canvas) = active_canvas_opt {
-                return active_canvas.update(cx, |canvas, cx| {
-                    Self::render_selected_node_properties(canvas, window, cx)
-                });
-            }
-        }
-
         // ── Multi-selection ───────────────────────────────────────────────
-        if sel_count > 1 || com_count > 0 {
-            return Self::render_multi_selection_state(sel_count, com_count, cx);
+        if sel_count + com_count + sel_ties.len() > 1 {
+            return Self::render_multi_selection_state(sel_count, com_count, sel_ties.len(), cx);
         }
 
         // ── Nothing selected ──────────────────────────────────────────────
@@ -552,144 +550,142 @@ impl PropertiesRenderer {
         window: &mut Window,
         cx: &mut Context<GraphCanvasPanel>,
     ) -> AnyElement {
-        let selected_node_id = canvas.selected_nodes(cx).first().cloned();
-        let Some(selected_node_id) = selected_node_id else {
+        let Some(node) = canvas
+            .selected_nodes(cx)
+            .first()
+            .and_then(|id| canvas.node_view(id, cx))
+        else {
             return Self::render_empty_state(cx);
         };
-        let Some(selected_node) = canvas.node_view(&selected_node_id, cx) else {
-            return Self::render_empty_state(cx);
+        let mut fields = Vec::new();
+        if crate::features::events::asset_events::family_of_node_type(&node.definition_id)
+            .and_then(|id| canvas.bp_profile.event_family(id))
+            .is_some()
+        {
+            fields.push(PropDesc::graph_field(
+                "parameters",
+                "Event Parameters",
+                "Event",
+                0,
+                false,
+            ));
+        }
+        fields.extend(node.inputs.iter().map(|pin| {
+            PropDesc::graph_field(
+                &pin.id,
+                Self::format_property_name(&pin.name),
+                "Inputs",
+                1,
+                false,
+            )
+        }));
+        fields.extend(node.outputs.iter().map(|pin| {
+            PropDesc::graph_field(
+                &pin.id,
+                Self::format_property_name(&pin.name),
+                "Outputs",
+                2,
+                true,
+            )
+        }));
+        let mut keys: Vec<_> = node
+            .properties
+            .keys()
+            .filter(|key| !node.inputs.iter().any(|pin| &pin.id == *key))
+            .collect();
+        keys.sort_unstable();
+        fields.extend(keys.into_iter().map(|key| {
+            PropDesc::graph_field(key, Self::format_property_name(key), "Properties", 3, false)
+        }));
+        fields.extend(
+            ["Node ID", "Position", "Size"]
+                .map(|label| PropDesc::graph_field(label, label, "Node Info", 4, true)),
+        );
+        let card = CardDesc {
+            key: node.definition_id.clone(),
+            title: node.title.clone(),
+            props: fields,
+            custom: false,
+            note: None,
         };
-
-        let canvas_entity = cx.entity().clone();
-        let properties_body: Option<AnyElement> = (!selected_node.properties.is_empty())
-            .then(|| Self::render_node_properties(&selected_node, cx).into_any_element());
-
-        let family_card: Option<AnyElement> =
-            crate::features::events::asset_events::family_of_node_type(&selected_node.definition_id)
-                .and_then(|id| canvas.bp_profile.event_family(id))
-                .map(|family| {
-                    Self::render_family_params(&canvas_entity, &family, &selected_node, cx)
-                });
-        v_flex()
-            .gap_3()
-            // Title card
-            .child(Self::render_card(
-                [
-                    h_flex()
-                        .w_full()
-                        .p_3()
-                        .gap_3()
-                        .items_center()
-                        .child(div().text_2xl().child(selected_node.icon.clone()))
-                        .child(
-                            div()
-                                .text_lg()
-                                .font_bold()
-                                .text_color(cx.theme().foreground)
-                                .child(selected_node.title.clone()),
-                        )
-                        .into_any_element(),
-                    div()
-                        .w_full()
-                        .px_3()
-                        .pb_3()
-                        .child(
-                            div()
-                                .px_2()
-                                .py_1()
-                                .rounded(px(4.0))
-                                .bg(Self::get_node_type_color(&selected_node, cx).opacity(0.15))
-                                .border_1()
-                                .border_color(
-                                    Self::get_node_type_color(&selected_node, cx).opacity(0.3),
-                                )
-                                .text_xs()
-                                .font_semibold()
-                                .text_color(Self::get_node_type_color(&selected_node, cx))
-                                .child(selected_node.kind_label()),
-                        )
-                        .into_any_element(),
-                ],
+        canvas.inspected_node = Some(Arc::new(node));
+        let inspector = canvas.node_inspector.get_or_insert_with(|| {
+            Inspector::new(
+                "blueprint-node-details",
+                "Search node properties…",
+                0,
+                |this: &mut GraphCanvasPanel| {
+                    this.node_inspector
+                        .as_mut()
+                        .expect("node inspector initialized")
+                },
+                window,
                 cx,
-            ))
-            .when_some(family_card, |el, card| el.child(card))
-            // Inputs card
-            .when(!selected_node.inputs.is_empty(), |el| {
-                el.child(Self::render_card(
-                    [
-                        Self::render_section_header("Inputs", IconName::ArrowRight, cx)
-                            .px_3()
-                            .pt_3()
-                            .into_any_element(),
-                        v_flex()
-                            .w_full()
-                            .p_3()
-                            .gap_1p5()
-                            .child(Self::render_pin_editors(
-                                canvas,
-                                &canvas_entity,
-                                &selected_node,
-                                window,
-                                cx,
-                            ))
-                            .into_any_element(),
-                    ],
-                    cx,
-                ))
-            })
-            // Outputs card
-            .when(!selected_node.outputs.is_empty(), |el| {
-                el.child(Self::render_card(
-                    [
-                        Self::render_section_header("Outputs", IconName::ArrowRight, cx)
-                            .px_3()
-                            .pt_3()
-                            .into_any_element(),
-                        v_flex()
-                            .w_full()
-                            .p_3()
-                            .gap_1p5()
-                            .child(Self::render_pin_list(&selected_node.outputs, cx))
-                            .into_any_element(),
-                    ],
-                    cx,
-                ))
-            })
-            // Properties card
-            .when_some(properties_body, |el, body| {
-                el.child(Self::render_card(
-                    [
-                        Self::render_section_header("Properties", IconName::Settings, cx)
-                            .px_3()
-                            .pt_3()
-                            .into_any_element(),
-                        v_flex()
-                            .w_full()
-                            .p_3()
-                            .gap_2()
-                            .child(body)
-                            .into_any_element(),
-                    ],
-                    cx,
-                ))
-            })
-            // Node Info card
-            .child(Self::render_card(
-                [
-                    Self::render_section_header("Node Info", IconName::Info, cx)
-                        .px_3()
-                        .pt_3()
-                        .into_any_element(),
-                    v_flex()
-                        .w_full()
-                        .p_3()
-                        .gap_2p5()
-                        .child(Self::render_node_info(&selected_node, cx))
-                        .into_any_element(),
-                ],
-                cx,
-            ))
-            .into_any_element()
+            )
+        });
+        inspector.set_cards(vec![card]);
+        inspector.render(Self::render_inspector_row, cx)
+    }
+
+    fn render_inspector_row(
+        canvas: &mut GraphCanvasPanel,
+        row: InspectorRow,
+        window: &mut Window,
+        cx: &mut Context<GraphCanvasPanel>,
+    ) -> AnyElement {
+        let InspectorRow::Property { card, prop } = row else {
+            return div().into_any_element();
+        };
+        let Some(node) = canvas.inspected_node.clone() else {
+            return div().into_any_element();
+        };
+        let Some(field) = canvas
+            .node_inspector
+            .as_ref()
+            .and_then(|i| i.card(card))
+            .and_then(|c| c.props.get(prop))
+            .cloned()
+        else {
+            return div().into_any_element();
+        };
+        let entity = cx.entity();
+        let element = match field.category.as_deref() {
+            Some("Event") => {
+                crate::features::events::asset_events::family_of_node_type(&node.definition_id)
+                    .and_then(|id| canvas.bp_profile.event_family(id))
+                    .map(|family| Self::render_family_params(&entity, &family, &node, cx))
+            }
+            Some("Inputs") => node
+                .inputs
+                .iter()
+                .find(|pin| pin.id == field.name)
+                .map(|pin| {
+                    Self::render_input_pin_row(canvas, &entity, &node, pin, false, window, cx)
+                }),
+            Some("Outputs") => node
+                .outputs
+                .iter()
+                .find(|pin| pin.id == field.name)
+                .map(|pin| Self::render_pin_row(pin, cx).into_any_element()),
+            Some("Properties") => node.properties.get(&field.name).map(|value| {
+                Self::render_property_field(&field.name, value, cx).into_any_element()
+            }),
+            Some("Node Info") => {
+                let value = match field.name.as_str() {
+                    "Node ID" => node.id.clone(),
+                    "Position" => format!("({:.0}, {:.0})", node.position.x, node.position.y),
+                    _ => format!("{:.0} × {:.0} px", node.size.width, node.size.height),
+                };
+                Some(Self::render_info_row(&field.display_name, &value, cx).into_any_element())
+            }
+            _ => None,
+        };
+        let element = element.unwrap_or_else(|| div().into_any_element());
+        canvas
+            .node_inspector
+            .as_ref()
+            .expect("node inspector initialized")
+            .wrap_row(card, prop, element, cx)
     }
 
     fn render_zip_tie_properties(

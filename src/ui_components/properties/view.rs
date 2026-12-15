@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use crate::core::definitions::NodeDefinitions;
-use crate::core::types::{NodeType, PinDataType};
+use crate::core::types::PinDataType;
 use crate::editor::graph_canvas_panel::GraphCanvasPanel;
 use gpui::{App, Point, Size};
 
@@ -21,17 +21,11 @@ pub struct NodeView {
     pub id: String,
     pub definition_id: String,
     pub title: String,
-    pub icon: String,
-    pub node_type: NodeType,
-    /// Catalogue category name (`Logic`, `Math`, ...), empty if uncategorised.
-    pub category: String,
-    pub is_event: bool,
     pub position: Point<f32>,
     pub size: Size<f32>,
     pub inputs: Vec<PinView>,
     pub outputs: Vec<PinView>,
     pub properties: HashMap<String, String>,
-    pub description: String,
 }
 
 #[derive(Clone, Debug)]
@@ -78,10 +72,6 @@ impl GraphCanvasPanel {
         let scene_node = canvas.scene().node(id);
         let definitions = NodeDefinitions::load();
         let definition = definitions.get_node_definition(&node.node_type);
-        let category = definitions
-            .get_category_for_node(&node.node_type)
-            .map(|c| c.name.clone())
-            .unwrap_or_default();
         let presentation = scene_node.map(|n| &n.presentation);
         let size = scene_node.map_or(Size::new(0.0, 0.0), |n| {
             Size::new(n.layout.size.x, n.layout.size.y)
@@ -89,15 +79,11 @@ impl GraphCanvasPanel {
         Some(NodeView {
             id: node.id.clone(),
             definition_id: node.node_type.clone(),
-            title: presentation.map_or_else(|| node.node_type.clone(), |p| p.title.clone()),
-            icon: presentation
-                .and_then(|p| p.icon)
-                .map(String::from)
-                .unwrap_or_default(),
-            node_type: NodeType::of(&node.node_type),
-            category,
-            is_event: definition.is_some_and(|d| d.is_event)
-                || crate::editor::panel::BlueprintEditorPanel::node_type_is_event(&node.node_type),
+            title: presentation
+                .filter(|p| p.title != node.node_type)
+                .map(|p| p.title.clone())
+                .or_else(|| definition.map(|d| d.name.clone()))
+                .unwrap_or_else(|| node.node_type.replace('_', " ")),
             position: Point::new(node.position.x as f32, node.position.y as f32),
             size,
             inputs: node.inputs.iter().map(pin_view).collect(),
@@ -107,9 +93,6 @@ impl GraphCanvasPanel {
                 .iter()
                 .map(|(k, v)| (k.clone(), crate::io::canvas_doc::property_string(v)))
                 .collect(),
-            description: definition
-                .map(|d| d.description.clone())
-                .unwrap_or_default(),
         })
     }
 
@@ -175,19 +158,5 @@ impl GraphCanvasPanel {
         self.subscriptions.push(sub);
         self.comment_pickers.insert(id.to_string(), picker.clone());
         picker
-    }
-}
-
-impl NodeView {
-    /// The badge text: `Event Node`, `Math Node`, `Reroute Node`...
-    pub fn kind_label(&self) -> String {
-        let kind = if self.is_event {
-            "Event".to_string()
-        } else if !self.category.is_empty() {
-            self.category.clone()
-        } else {
-            format!("{:?}", self.node_type)
-        };
-        format!("{kind} Node")
     }
 }
