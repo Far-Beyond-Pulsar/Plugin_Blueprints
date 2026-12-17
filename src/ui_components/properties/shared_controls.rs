@@ -148,7 +148,13 @@ impl PropertiesRenderer {
         };
 
         let state_key = format!("{}#{}", node.id, pin.id);
-        let current_json = Self::read_pin_property_value(node, &pin.id);
+        let current_json = canvas
+            .graph(cx)
+            .nodes
+            .get(&node.id)
+            .and_then(|node| node.properties.get(&pin.id))
+            .map(|value| ui_common::inspector::normalize_pin_value(value, type_info).into_owned())
+            .unwrap_or_default();
         let current_any: Box<dyn Any> = if current_json.is_null() {
             Box::new(())
         } else {
@@ -177,6 +183,11 @@ impl PropertiesRenderer {
             },
         );
 
+        let label = if inline {
+            String::new()
+        } else {
+            Self::format_property_name(&pin.name)
+        };
         let editor = ui_common::render_property_row_runtime(
             if inline {
                 &mut canvas.inline_pin_state
@@ -186,7 +197,7 @@ impl PropertiesRenderer {
             "node-input",
             &state_key,
             &node.definition_id,
-            &Self::format_property_name(&pin.name),
+            &label,
             &pin.id,
             type_info,
             current_any.as_ref(),
@@ -196,15 +207,6 @@ impl PropertiesRenderer {
         );
 
         editor
-    }
-
-    pub(super) fn read_pin_property_value(node: &NodeView, pin_id: &str) -> serde_json::Value {
-        let Some(raw_value) = node.properties.get(pin_id) else {
-            return serde_json::Value::Null;
-        };
-
-        serde_json::from_str(raw_value)
-            .unwrap_or_else(|_| serde_json::Value::String(raw_value.clone()))
     }
 
     pub(super) fn render_pin_row<T>(pin: &PinView, cx: &mut Context<T>) -> impl IntoElement {

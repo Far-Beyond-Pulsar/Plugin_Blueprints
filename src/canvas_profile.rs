@@ -171,7 +171,7 @@ impl Presenter for BlueprintPresenter {
         if side != PinSide::Input {
             return None;
         }
-        {
+        let editor_type = {
             let graphy::DataType::Data(info) = pin.data_type() else {
                 return None;
             };
@@ -179,7 +179,7 @@ impl Presenter for BlueprintPresenter {
             crate::ui_components::properties::pin_editor_type(&node.node_type, &pin.id, &ty)?
         };
         Some(graphy_render::PinWidget {
-            text: ui_common::inspector::pin_value_label(node.properties.get(&pin.id)),
+            text: ui_common::inspector::pin_value_label(node.properties.get(&pin.id), editor_type),
             width: 88.0,
         })
     }

@@ -91,7 +91,23 @@ impl GraphCanvasPanel {
             .iter()
             .position(|pin| pin.id == pin_id && !pin.connected && !pin.hidden)?;
         let rect = scene.widget_rect(node_index, pin_index)?;
-        let position = canvas.graph_to_window(rect.min);
+        let (_, zoom) = canvas.view();
+        if !graphy_render::LodTier::for_zoom(zoom).shows_pin_labels() {
+            return None;
+        }
+        let origin = canvas.graph_to_window(rect.min);
+        let viewport = canvas.viewport();
+        let canvas_bounds = Bounds {
+            origin: canvas.local_to_window(graphy_render::Vec2::new(0., 0.)),
+            size: size(px(viewport.x), px(viewport.y)),
+        };
+        if !canvas_bounds.contains(&canvas.graph_to_window(rect.center())) {
+            return None;
+        }
+        let chip = Bounds {
+            origin,
+            size: size(px(rect.width() * zoom), px(rect.height() * zoom)),
+        };
         let node = self.node_view(&node_id, cx)?;
         let pin = node.inputs.get(pin_index)?;
         let editor = crate::ui_components::properties::PropertiesRenderer::render_input_pin_row(
@@ -112,7 +128,7 @@ impl GraphCanvasPanel {
             });
         };
         Some(ui_common::inspector::pin_editor_overlay(
-            position, editor, close, cx,
+            chip, canvas_bounds, editor, close, window, cx,
         ))
     }
 
