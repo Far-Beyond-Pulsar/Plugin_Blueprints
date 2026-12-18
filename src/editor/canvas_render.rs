@@ -12,6 +12,15 @@ impl Render for GraphCanvasPanel {
         // Event nodes loaded from disk follow the mapping once the palette has
         // finished loading it (deferred: not done in the middle of a render).
         self.reconcile_family_nodes_when_ready(cx);
+        if let Some(name) = self.comment_caret_name(cx) {
+            // Deferred: the shell editor owns the share.
+            let (panel, input) = (self.panel.clone(), self.comment_text_input.clone());
+            window.defer(cx, move |window, cx| {
+                let _ = panel.update(cx, |panel, cx| {
+                    panel.share.caret(&input, &name, window, cx);
+                });
+            });
+        }
         let theme = crate::theme::graph_theme(cx);
         if self.canvas.read(cx).theme() != &theme {
             self.canvas

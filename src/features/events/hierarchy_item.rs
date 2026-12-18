@@ -130,6 +130,8 @@ impl HierarchyItem for EventHierarchyItem {
                         input.set_value(current, _window, cx);
                         input.focus(_window, cx);
                     });
+                    let name = format!("events/@{uid}/name");
+                    panel.share.caret(&panel.rename_input, &name, _window, cx);
                     cx.notify();
                 });
             }

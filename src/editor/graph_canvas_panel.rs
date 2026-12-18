@@ -12,7 +12,7 @@ use std::sync::Arc;
 use gpui::*;
 use graphy::{GraphCommand, GraphDescription, NodeInstance, Position};
 use graphy_gpui::canvas::{CanvasEvent, GraphCanvas};
-use graphy_gpui::{Action, GraphProfile as _, MenuTarget};
+use graphy_gpui::{Action, CanvasPresence, GraphProfile as _, MenuTarget, RemotePresence};
 use graphy_render::Vec2;
 use ui::dock::{Panel, PanelEvent};
 use ui::input::{InputEvent, InputState};
@@ -131,6 +131,14 @@ impl GraphCanvasPanel {
         };
         cx.subscribe_in(&canvas, window, Self::on_canvas_event)
             .detach();
+        // What we select and drag here is shown to the others in a session.
+        cx.subscribe(&canvas, |this, _, presence: &CanvasPresence, cx| {
+            let what = serde_json::json!({ "g": this.id, "p": presence }).to_string();
+            if let Some(panel) = this.panel.upgrade() {
+                panel.update(cx, |panel, cx| panel.share.set_activity(what, cx));
+            }
+        })
+        .detach();
 
         let comment_text_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("Comment text..."));
@@ -548,6 +556,11 @@ impl GraphCanvasPanel {
 
     // ── Editor notifications ───────────────────────────────────────────────
 
+    /// Who else is on this graph.
+    pub(crate) fn set_peers(&mut self, peers: Vec<RemotePresence>, cx: &mut Context<Self>) {
+        self.canvas.update(cx, |canvas, cx| canvas.set_peers(peers, cx));
+    }
+
     fn notify_editor_changed(&mut self, cx: &mut Context<Self>) {
         self.is_dirty = true;
         let id = self.id.clone();
@@ -834,7 +847,16 @@ impl GraphCanvasPanel {
         let canvas = self.canvas.clone();
         let undone = plugin_editor_api::undo::lock(&history)
             .undo(|command| {
-                canvas.update(cx, |canvas, cx| canvas.undo_changes(&command.changes, cx));
+                canvas.update(cx, |canvas, cx| {
+                    // In a session others edit this graph: take back only what is
+                    // still as this edit left it.
+                    if ui::collab::Shared::get(cx).is_some() {
+                        let own = command.changes.still_mine(canvas.graph());
+                        canvas.undo_changes(&own, cx)
+                    } else {
+                        canvas.undo_changes(&command.changes, cx)
+                    }
+                });
                 true
             })
             .is_some();

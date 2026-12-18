@@ -151,6 +151,8 @@ impl HierarchyItem for MacroHierarchyItem {
                         input.set_value(current, _window, cx);
                         input.focus(_window, cx);
                     });
+                    let name = format!("macros/@{macro_id}/name");
+                    panel.share.caret(&panel.rename_input, &name, _window, cx);
                     cx.notify();
                 });
             }

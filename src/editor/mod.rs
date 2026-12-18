@@ -8,6 +8,7 @@ pub mod canvas_view;
 pub mod graph_canvas_panel;
 pub mod panel;
 pub mod panel_render;
+mod sharing;
 pub mod tabs;
 pub mod toolbar;
 pub mod undo_ops;

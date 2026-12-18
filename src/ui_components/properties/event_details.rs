@@ -236,6 +236,13 @@ impl PropertiesRenderer {
 
         let name_input = panel.event_field_name_inputs.get(&name_key).cloned();
         let type_input = panel.event_field_type_inputs.get(&type_key).cloned();
+        let field = format!("events/@{event_uid}/fields/{field_index}");
+        if let Some(input) = &name_input {
+            panel.share.caret(input, &format!("{field}/name"), window, cx);
+        }
+        if let Some(input) = &type_input {
+            panel.share.caret(input, &format!("{field}/type"), window, cx);
+        }
         let uid = event_uid.to_string();
 
         let on_remove = cx.listener(

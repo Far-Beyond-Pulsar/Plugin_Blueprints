@@ -255,6 +255,13 @@ impl PropertiesRenderer {
 
         let name_input = panel.macro_pin_name_inputs.get(&name_key).cloned();
         let type_input = panel.macro_pin_type_inputs.get(&type_key).cloned();
+        let field = format!("macros/@{macro_id}/pins/@{}", pin.id);
+        if let Some(input) = &name_input {
+            panel.share.caret(input, &format!("{field}/name"), window, cx);
+        }
+        if let Some(input) = &type_input {
+            panel.share.caret(input, &format!("{field}/type"), window, cx);
+        }
         let pin_id = pin.id.clone();
         let mid = macro_id.to_string();
         let pin_is_input = is_input;

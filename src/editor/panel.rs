@@ -174,6 +174,9 @@ pub struct BlueprintEditorPanel {
     pub event_field_name_inputs: HashMap<(String, usize), Entity<InputState>>,
     /// Type inputs for event fields: (event_uid, field_index) → Entity
     pub event_field_type_inputs: HashMap<(String, usize), Entity<InputState>>,
+
+    /// Live sharing of the class with others in the session.
+    pub(crate) share: ui::collab::ModelShare,
 }
 
 /// Information about a tab being dragged
@@ -517,6 +520,8 @@ impl BlueprintEditorPanel {
         )
         .detach();
 
+        let share = ui::collab::share_model(super::sharing::SHARED_FIELDS, window, cx);
+
         // Script errors from Play-in-Editor select the failing node.
         Self::watch_script_problems(cx);
 
@@ -618,6 +623,7 @@ impl BlueprintEditorPanel {
             macro_pin_type_inputs: HashMap::new(),
             event_field_name_inputs: HashMap::new(),
             event_field_type_inputs: HashMap::new(),
+            share,
         }
     }
 

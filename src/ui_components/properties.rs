@@ -62,6 +62,13 @@ impl PropertiesRenderer {
             canvas.update(cx, |canvas, cx| {
                 canvas.sync_comment_inspector_state(window, cx)
             });
+            let (name, input) = {
+                let canvas = canvas.read(cx);
+                (canvas.comment_caret_name(cx), canvas.comment_text_input.clone())
+            };
+            if let Some(name) = name {
+                panel.share.caret(&input, &name, window, cx);
+            }
         }
 
         let selection_kind = Self::active_selection_kind(panel, &active_canvas, cx);
@@ -192,6 +199,8 @@ impl PropertiesRenderer {
                 let input = active_canvas.update(cx, |canvas, cx| {
                     canvas.sync_zip_tie_length_input(index, window, cx)
                 });
+                let name = format!("graphs/{}/ties/{index}", active_canvas.read(cx).id);
+                panel.share.caret(&input, &name, window, cx);
                 return Self::render_zip_tie_properties(&active_canvas, index, input, cx);
             }
         }
