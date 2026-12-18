@@ -10,8 +10,8 @@ test = false
 doctest = false
 
 [[example]]
-name = "standalone"
-path = "examples/standalone.rs"
+name = "blueprint_editor_standalone"
+path = "examples/blueprint_editor_standalone.rs"
 test = false
 
 [features]

@@ -2,7 +2,7 @@
 //! Useful for iterating on the GPU renderer, UX, and node graph without a full engine build.
 //!
 //! Run with:
-//!   cargo run --example standalone
+//!   cargo run --example blueprint_editor_standalone
 
 use blueprint_editor_plugin::BlueprintEditorPanel;
 use gpui::*;
