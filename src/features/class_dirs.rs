@@ -36,27 +36,11 @@ fn skip_when_searching(name: &str) -> bool {
         )
 }
 
-/// The project a class directory belongs to: `<project>` for
-/// `<project>/src/classes/<Name>`, otherwise the nearest ancestor holding a
-/// `Pulsar/` directory or a `Cargo.toml`.
+/// The project a class directory belongs to, by the engine's rule
+/// ([`pulsar_class::project_root_of_class_dir`]): the module store, the
+/// events and the traits of a compile must all be the same project's.
 pub fn project_root_of(class_dir: &Path) -> Option<PathBuf> {
-    let parent = class_dir.parent()?;
-    if parent.file_name().and_then(|n| n.to_str()) == Some("classes") {
-        if let Some(src) = parent
-            .parent()
-            .filter(|p| p.file_name().and_then(|n| n.to_str()) == Some("src"))
-        {
-            if let Some(root) = src.parent() {
-                return Some(root.to_path_buf());
-            }
-        }
-    }
-    parent
-        .ancestors()
-        // A plugin's mounted folder is never the project: it is in one.
-        .filter(|dir| vfs::mount_of(dir).is_none())
-        .find(|dir| vfs::is_dir(&dir.join("Pulsar")) || vfs::is_file(&dir.join("Cargo.toml")))
-        .map(Path::to_path_buf)
+    pulsar_class::project_root_of_class_dir(class_dir)
 }
 
 /// Every class directory of the project at `root`, sorted.
