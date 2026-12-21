@@ -298,10 +298,31 @@ pub(crate) fn compile_asset(
     component_events: &[plugin_editor_api::ComponentEventMetadata],
     traits: Option<&pulsar_traits::TraitIndex>,
 ) -> AssetCompile {
+    let asset_events = crate::features::events::asset_events::of_class(class_dir);
+    compile_asset_with_asset_events(
+        asset,
+        class_dir,
+        natives,
+        component_events,
+        &asset_events,
+        traits,
+    )
+}
+
+/// [`compile_asset`] with the events the class's components get from their
+/// assets already read.
+pub(crate) fn compile_asset_with_asset_events(
+    asset: &crate::io::formats::BlueprintAsset,
+    class_dir: Option<&std::path::Path>,
+    natives: &pulsar_script_vm::NativeRegistry,
+    component_events: &[plugin_editor_api::ComponentEventMetadata],
+    asset_events: &[engine_backend::AssetEvents],
+    traits: Option<&pulsar_traits::TraitIndex>,
+) -> AssetCompile {
     let mut report = ValidationReport::default();
     check_ui_graph(&asset.main_graph, &mut report);
 
-    let graph = match blueprint_compiler::authored::expand_graph(
+    let mut graph = match blueprint_compiler::authored::expand_graph(
         &asset.main_graph,
         asset
             .subgraphs
@@ -317,6 +338,12 @@ pub(crate) fn compile_asset(
             };
         }
     };
+    // As the editor's own compile does: an action renamed or retyped since the
+    // class was saved compiles as it is now, not as the saved snapshot has it.
+    crate::features::events::asset_events::reconcile_family_nodes(
+        &mut graph,
+        &crate::features::events::asset_events::families(asset_events),
+    );
     check_graphy_graph(&graph, &mut report);
     let mut problems: Vec<(Option<String>, String)> =
         report.diagnostics.into_iter().map(|m| (None, m)).collect();
@@ -361,9 +388,10 @@ pub(crate) fn compile_asset(
         ));
     }
     let known_events =
-        crate::features::events::engine_events::known_event_signatures_with_components(
+        crate::features::events::engine_events::known_event_signatures_with_components_and_assets(
             class_dir,
             component_events,
+            asset_events,
         );
     let source = blueprint_compiler::ClassSource {
         name: &class_name,

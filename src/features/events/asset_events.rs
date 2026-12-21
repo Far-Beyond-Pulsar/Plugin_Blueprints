@@ -736,6 +736,54 @@ mod tests {
         assert_eq!(reconcile_family_nodes(&mut graph, &families), 0);
     }
 
+    /// Play and packaging compile the saved class, which still has the event
+    /// names its nodes were saved with.
+    #[test]
+    fn a_saved_class_compiles_against_an_action_renamed_since() {
+        use plugin_editor_api::pulsar_events::gamma::{EventDescriptor, FieldType};
+        let mut stale = node_of_family();
+        stale.set_property(
+            "events",
+            serde_json::Value::String("up=thing::old_name.up".into()),
+        );
+        let asset = crate::io::formats::BlueprintAsset {
+            format_version: crate::io::formats::current_format_version(),
+            main_graph: graphy::authored::to_authored(&graph_with(stale)),
+            subgraphs: Vec::new(),
+            local_events: Vec::new(),
+            variables: Vec::new(),
+            editor_state: None,
+            blueprint_metadata: Default::default(),
+        };
+        let mut live = family();
+        live.events = vec![EventDescriptor::dynamic_in(
+            "thing",
+            "narrow.up",
+            ["x", "y"].map(|field| (field.to_owned(), FieldType::F64)),
+        )
+        .unwrap()];
+        let mut set = with_family();
+        Arc::get_mut(&mut set.catalog).unwrap().families = vec![live];
+        let compile = |asset_events: &[AssetEvents]| {
+            crate::features::validation::compile_asset_with_asset_events(
+                &asset,
+                None,
+                &pulsar_script_vm::NativeRegistry::with_engine_natives(),
+                &[],
+                asset_events,
+                None,
+            )
+            .problems
+        };
+
+        assert!(
+            format!("{:?}", compile(&[])).contains("old_name"),
+            "with the component gone, the saved name is what is missing"
+        );
+        let problems = compile(&[set]);
+        assert!(problems.is_empty(), "{problems:?}");
+    }
+
     #[test]
     fn a_family_node_whose_action_is_gone_is_left_as_saved() {
         let f = family();
