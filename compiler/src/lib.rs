@@ -156,10 +156,13 @@ pub struct ClassSource<'a> {
 /// offers any more: it names what the event belonged to (`input::IA_Jump.started`
 /// is `IA_Jump`), so the Problems list says which action or source is gone.
 fn missing_family_event(family: &str, event: &str) -> String {
+    // A palette node's type also names its choice: `input.action:<action id>`.
+    let family = family.split(':').next().unwrap_or(family);
     let local = event.rsplit_once("::").map_or(event, |(_, local)| local);
     let subject = local.rsplit_once('.').map_or(local, |(subject, _)| subject);
     format!(
-        "`{subject}` is gone: this `{family}` node listens to `{event}`, which nothing offers \n         now (renamed or removed); point the node at another `{family}` or restore `{subject}`"
+        "`{subject}` is gone: this `{family}` node listens to `{event}`, which nothing offers \
+         now (renamed or removed); point the node at another `{family}` or restore `{subject}`"
     )
 }
 

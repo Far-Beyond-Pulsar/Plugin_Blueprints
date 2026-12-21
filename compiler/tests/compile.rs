@@ -3050,7 +3050,8 @@ mod family_nodes {
         let mut g = Graph::default();
         g.node(
             "on_move",
-            "event::family::input.action",
+            // As the palette makes it: bound to one action by its id.
+            "event::family::input.action:5f0c",
             &[P::ExecOut("Triggered"), P::Out("Value", "Vec2")],
         );
         g.prop("on_move", "events", json!("Triggered=input::IA_Move.triggered"));
@@ -3075,8 +3076,8 @@ mod family_nodes {
         let text: Vec<String> = errors.iter().map(ToString::to_string).collect();
         assert!(
             text.iter().any(|e| e.contains("`IA_Move` is gone")
-                && e.contains("input.action")
-                && e.contains("input::IA_Move.triggered")),
+                && e.contains("this `input.action` node")
+                && e.contains("`input::IA_Move.triggered`, which nothing offers now")),
             "{text:?}"
         );
     }
