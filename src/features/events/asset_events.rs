@@ -17,6 +17,7 @@ use std::path::Path;
 
 use blueprint_compiler::palette::PaletteEvent;
 use engine_backend::{AssetEvents, ComponentData, component_events};
+use plugin_editor_api::pulsar_events::gamma::EventDescriptor;
 use pulsar_class::prefab::PrefabAsset;
 
 use super::engine_events::{pin, signature_of};
@@ -64,8 +65,16 @@ pub fn of_class(class_path: Option<&Path>) -> Vec<AssetEvents> {
     }
 }
 
-/// What the compiler checks event nodes against.
+/// Every event of `sets`, resolved.
 pub fn palette_events(sets: &[AssetEvents]) -> Vec<PaletteEvent> {
+    palette_events_where(sets, |_| true)
+}
+
+/// The events of `sets` that `wanted` accepts; the others are not converted.
+pub(super) fn palette_events_where(
+    sets: &[AssetEvents],
+    mut wanted: impl FnMut(&EventDescriptor) -> bool,
+) -> Vec<PaletteEvent> {
     sets.iter()
         .flat_map(|set| {
             let family_events = set.catalog.families.iter().flat_map(|family| {
@@ -80,6 +89,7 @@ pub fn palette_events(sets: &[AssetEvents]) -> Vec<PaletteEvent> {
                 .map(|event| (&event.descriptor, event.view.group.clone()))
                 .chain(family_events)
         })
+        .filter(|(descriptor, _)| wanted(*descriptor))
         .filter_map(|(descriptor, category)| {
             Some(PaletteEvent {
                 signature: signature_of(descriptor)?,
@@ -495,7 +505,7 @@ pub fn family_node_definitions(sets: &[AssetEvents]) -> Vec<(String, NodeDefinit
 mod tests {
     use super::*;
     use engine_backend::{AssetUse, CatalogEvent, ComponentEventCatalog, EventView};
-    use plugin_editor_api::pulsar_events::gamma::{EventDescriptor, FieldType};
+    use plugin_editor_api::pulsar_events::gamma::FieldType;
     use std::sync::Arc;
 
     fn set(class: &str, events: Vec<CatalogEvent>) -> AssetEvents {
@@ -918,5 +928,77 @@ mod tests {
         )]);
         let names: Vec<_> = events.iter().map(|e| e.signature.name.as_str()).collect();
         assert_eq!(names, ["thing::a1.poke", "thing::a1.prod"]);
+    }
+
+    #[test]
+    fn a_compile_resolves_only_the_events_its_nodes_name() {
+        use super::super::engine_events::{
+            CONVERSIONS, known_event_signatures_with_components_and_assets as known,
+        };
+        let mut sets = set("Widget", vec![event("Poke", "poke"), event("Prod", "prod")]);
+        let mut many = family();
+        many.events = (0..50)
+            .map(|i| {
+                let name = format!("action{i}");
+                event(&name, &name).descriptor
+            })
+            .collect();
+        Arc::get_mut(&mut sets.catalog).unwrap().families = vec![many];
+        let sets = [sets];
+        let all = palette_events(&sets);
+        assert_eq!(all.len(), 52);
+
+        let resolve = |graph: &graphy::GraphDescription| {
+            let before = CONVERSIONS.with(std::cell::Cell::get);
+            let signatures = known(None, &[], &sets, graph);
+            (signatures, CONVERSIONS.with(std::cell::Cell::get) - before)
+        };
+        let (unused, baseline) = resolve(&graphy::GraphDescription::new("t"));
+        assert!(!unused.iter().any(|s| s.name.starts_with("thing::")));
+
+        let mut graph = graphy::GraphDescription::new("t");
+        let mut each = graphy::NodeInstance::new(
+            "each",
+            "event::family::thing.pick",
+            graphy::Position::new(0.0, 0.0),
+        );
+        each.set_property(
+            "events",
+            serde_json::Value::String(
+                "A=thing::a1.action7, B=thing::a1.action9,C=thing::a1.gone".into(),
+            ),
+        );
+        graph.add_node(each);
+        graph.add_node(graphy::NodeInstance::new(
+            "on",
+            "event::on_component::Widget.thing::a1.poke",
+            graphy::Position::new(0.0, 0.0),
+        ));
+        graph.add_node(graphy::NodeInstance::new(
+            "send",
+            "event::broadcast::thing::a1.prod",
+            graphy::Position::new(0.0, 0.0),
+        ));
+        let (used, converted) = resolve(&graph);
+        assert_eq!(converted - baseline, 4);
+
+        let mut resolved: Vec<_> = used
+            .iter()
+            .filter(|s| s.name.starts_with("thing::"))
+            .collect();
+        resolved.sort_by(|a, b| a.name.cmp(&b.name));
+        let names: Vec<_> = resolved.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "thing::a1.action7",
+                "thing::a1.action9",
+                "thing::a1.poke",
+                "thing::a1.prod"
+            ]
+        );
+        for signature in resolved {
+            assert!(all.iter().any(|e| &e.signature == signature));
+        }
     }
 }
