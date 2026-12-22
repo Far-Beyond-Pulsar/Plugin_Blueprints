@@ -34,7 +34,9 @@ impl AssetInspectorRenderer {
             Ok(asset) => asset,
             Err(error) => {
                 return AssetInspectorSnapshot {
-                    error: Some(format!("Could not build save preview: {error}")),
+                    error: Some(
+                        rust_i18n::t!("Blueprint.SaveData.BuildFailed", error = error).to_string(),
+                    ),
                     ..Default::default()
                 };
             }
@@ -44,7 +46,10 @@ impl AssetInspectorRenderer {
             Ok(value) => value,
             Err(error) => {
                 return AssetInspectorSnapshot {
-                    error: Some(format!("Could not serialize save preview: {error}")),
+                    error: Some(
+                        rust_i18n::t!("Blueprint.SaveData.SerializeFailed", error = error)
+                            .to_string(),
+                    ),
                     ..Default::default()
                 };
             }
@@ -102,7 +107,7 @@ impl AssetInspectorRenderer {
                 div()
                     .text_sm()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Blueprint Save Data"),
+                    .child(rust_i18n::t!("Blueprint.SaveData.Heading").to_string()),
             );
 
         if let Some(error) = &snapshot.error {
@@ -113,12 +118,16 @@ impl AssetInspectorRenderer {
                     .child(error.clone()),
             );
         } else {
-            content = content.child(div().text_xs().text_color(theme.muted_foreground).child(
-                format!(
-                    "Debounced live preview · format version {} · {} subgraphs",
-                    snapshot.format_version, snapshot.subgraph_count
+            content = content.child(
+                div().text_xs().text_color(theme.muted_foreground).child(
+                    rust_i18n::t!(
+                        "Blueprint.SaveData.Preview",
+                        version = snapshot.format_version,
+                        count = snapshot.subgraph_count
+                    )
+                    .to_string(),
                 ),
-            ));
+            );
         }
 
         if !snapshot.orphan_subgraphs.is_empty() {
@@ -129,15 +138,23 @@ impl AssetInspectorRenderer {
                     .rounded_md()
                     .border_1()
                     .border_color(theme.warning)
-                    .child(div().text_sm().text_color(theme.warning).child(format!(
-                        "{} unused collapsed graph(s)",
-                        snapshot.orphan_subgraphs.len()
-                    )))
+                    .child(
+                        div().text_sm().text_color(theme.warning).child(
+                            rust_i18n::t!(
+                                "Blueprint.SaveData.UnusedCollapsed",
+                                count = snapshot.orphan_subgraphs.len()
+                            )
+                            .to_string(),
+                        ),
+                    )
                     .children(snapshot.orphan_subgraphs.iter().map(|(id, name)| {
                         let id = id.clone();
                         let name = name.clone();
                         Button::new(format!("remove-orphan-{}", stable_key(&id)))
-                            .label(format!("Remove {name}"))
+                            .label(
+                                rust_i18n::t!("Blueprint.SaveData.RemoveNamed", name = name)
+                                    .to_string(),
+                            )
                             .danger()
                             .small()
                             .on_click(cx.listener(move |editor, _, window, cx| {
@@ -217,15 +234,18 @@ fn render_section(section: &SaveDataSection) -> impl IntoElement {
 
 fn section_summary(name: &str, value: &serde_json::Value) -> String {
     match name {
-        "main_graph" => format!(
-            "{} nodes · {} connections · {} comments",
-            value["nodes"].as_object().map_or(0, serde_json::Map::len),
-            value["connections"].as_array().map_or(0, Vec::len),
-            value["comments"].as_array().map_or(0, Vec::len),
-        ),
-        "subgraphs" | "local_events" | "variables" => {
-            format!("{} entries", value.as_array().map_or(0, Vec::len))
-        }
+        "main_graph" => rust_i18n::t!(
+            "Blueprint.SaveData.GraphSummary",
+            nodes = value["nodes"].as_object().map_or(0, serde_json::Map::len),
+            connections = value["connections"].as_array().map_or(0, Vec::len),
+            comments = value["comments"].as_array().map_or(0, Vec::len)
+        )
+        .to_string(),
+        "subgraphs" | "local_events" | "variables" => rust_i18n::t!(
+            "Blueprint.SaveData.EntrySummary",
+            count = value.as_array().map_or(0, Vec::len)
+        )
+        .to_string(),
         _ => String::new(),
     }
 }

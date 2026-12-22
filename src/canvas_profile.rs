@@ -106,7 +106,7 @@ impl TypeResolver for BlueprintResolver {
         match (from, to) {
             (DataType::Exec, DataType::Exec) => Compatibility::Exact,
             (DataType::Exec, _) | (_, DataType::Exec) => {
-                Compatibility::Incompatible("execution pins only connect to execution pins".into())
+                Compatibility::Incompatible(rust_i18n::t!("Blueprint.Graph.ExecOnly").to_string())
             }
             (DataType::Data(a), DataType::Data(b)) => {
                 let (a, b) = (
@@ -118,10 +118,14 @@ impl TypeResolver for BlueprintResolver {
                 } else if a.is_compatible_with(&b) {
                     Compatibility::Exact
                 } else {
-                    Compatibility::Incompatible(format!(
-                        "{} cannot connect to {}",
-                        a.type_name, b.type_name
-                    ))
+                    Compatibility::Incompatible(
+                        rust_i18n::t!(
+                            "Blueprint.Graph.CannotConnect",
+                            from = a.type_name,
+                            to = b.type_name
+                        )
+                        .to_string(),
+                    )
                 }
             }
         }
@@ -253,13 +257,12 @@ impl Presenter for BlueprintPresenter {
                 use crate::features::events::retarget::Gone;
                 p.accent = rgba(0xf5, 0x9e, 0x0b, 1.0);
                 p.icon = Some('⚠');
-                p.subtitle = Some(
-                    match orphan.gone {
-                        Gone::Action => "action gone",
-                        Gone::Component => "component gone",
+                p.subtitle = Some(match orphan.gone {
+                    Gone::Action => rust_i18n::t!("Blueprint.Orphan.ActionSubtitle").to_string(),
+                    Gone::Component => {
+                        rust_i18n::t!("Blueprint.Orphan.ComponentSubtitle").to_string()
                     }
-                    .to_owned(),
-                );
+                });
                 p.min_width = 240.0;
             }
             p
@@ -520,9 +523,10 @@ impl GraphProfile for BlueprintProfile {
             if category.name == "Events" {
                 entries.push(CatalogEntry {
                     definition: ADD_CUSTOM_EVENT.into(),
-                    title: "Add Custom Event".into(),
+                    title: rust_i18n::t!("Blueprint.Menu.AddCustomEvent").to_string(),
                     category: category.name.clone(),
-                    description: "Create a new custom event definition".into(),
+                    description: rust_i18n::t!("Blueprint.Menu.AddCustomEventDescription")
+                        .to_string(),
                     icon: "📡".into(),
                     color,
                     inputs: Some(Vec::new()),
@@ -679,24 +683,31 @@ impl GraphProfile for BlueprintProfile {
         };
         let collapsed = self.is_collapsed_node(node);
         let mut items = vec![
-            MenuItem::new(MENU_BREAKPOINT, "Toggle Breakpoint  ⏹").separated(),
+            MenuItem::new(
+                MENU_BREAKPOINT,
+                rust_i18n::t!("Blueprint.Menu.ToggleBreakpoint").to_string(),
+            )
+            .separated(),
             MenuItem::new(
                 MENU_COLLAPSE,
                 if collapsed {
-                    "Uncollapse Node"
+                    rust_i18n::t!("Blueprint.Menu.Uncollapse").to_string()
                 } else {
-                    "Collapse to Node"
+                    rust_i18n::t!("Blueprint.Menu.Collapse").to_string()
                 },
             ),
         ];
         if self.macro_target(node).is_some() {
-            items.push(MenuItem::new(MENU_OPEN_GRAPH, "Open Graph"));
+            items.push(MenuItem::new(
+                MENU_OPEN_GRAPH,
+                rust_i18n::t!("Blueprint.Menu.OpenGraph").to_string(),
+            ));
         }
         if let Some(orphan) = orphan_of(&self.presenter.data, node) {
             if !orphan.targets.is_empty() {
                 let mut header = MenuItem::new(
                     "blueprint.retarget",
-                    format!("Retarget `{}` to", orphan.name),
+                    rust_i18n::t!("Blueprint.Orphan.RetargetMenu", name = orphan.name).to_string(),
                 )
                 .disabled()
                 .separated();

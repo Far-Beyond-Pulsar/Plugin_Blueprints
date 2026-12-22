@@ -24,7 +24,7 @@ impl EventsRenderer {
             .icon(IconName::Plus)
             .ghost()
             .compact()
-            .tooltip("Create New Event")
+            .tooltip(rust_i18n::t!("Blueprint.Events.Create").to_string())
             .on_click(cx.listener(|panel, _, window, cx| {
                 let uid = panel.create_event_def("NewEvent".to_string(), String::new());
                 // Sync only the active graph tab — not all tabs
@@ -74,7 +74,7 @@ impl EventsRenderer {
             root_ids: root_ids.into(),
             layout: HierarchyLayout::Panel,
 
-            title: Some("Custom Events".to_string()),
+            title: Some(rust_i18n::t!("Blueprint.Events.CustomHeading").to_string()),
             header_buttons: vec![add_button],
 
             root_drop_zone: None,
@@ -82,7 +82,7 @@ impl EventsRenderer {
             widget_title: None,
             widget_icon: None,
             widget_add_button: None,
-            empty_message: "No custom events yet\nClick + to create one".to_string(),
+            empty_message: rust_i18n::t!("Blueprint.Events.Empty").to_string(),
 
             disable_nesting: true,
 

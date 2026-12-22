@@ -1,0 +1,254 @@
+# Blueprint Editor translations - ja
+
+Blueprint.Common.Name...: 名前...
+Blueprint.Common.Type...: 型...
+Blueprint.Common.Edit: 編集
+Blueprint.Common.Undo: 元に戻す
+Blueprint.Common.Redo: やり直し
+Blueprint.Common.Name: 名前
+Blueprint.Common.Type: 型
+Blueprint.Common.Position: 位置
+Blueprint.Common.Size: サイズ
+Blueprint.Common.Color: 色
+Blueprint.Common.Event: イベント
+Blueprint.Common.Variable: 変数
+Blueprint.Common.Comment: コメント
+Blueprint.Common.Inputs: 入力
+Blueprint.Common.Outputs: 出力
+Blueprint.Common.Remove: 削除
+Blueprint.Common.Refresh: 更新
+Blueprint.Editor.Title: Blueprint エディター
+Blueprint.FileType.Class: Blueprint クラス
+Blueprint.Settings.Namespace: Blueprint のグラフキャンバス
+Blueprint.Settings.SnapDescription: ノードとコメントは配置や移動の際にグリッドに吸着します。オフの場合は置いた位置に残ります
+Blueprint.Settings.SnapLabel: グリッドに吸着
+Blueprint.Settings.GridDescription: 吸着時に丸める間隔 (グラフ単位)
+Blueprint.Settings.GridLabel: グリッド間隔
+Blueprint.Canvas.AddInputPin: "+ 入力ピン:"
+Blueprint.Canvas.AddOutputPin: "+ 出力ピン:"
+Blueprint.Canvas.ConfirmAdd: ✓ 追加
+Blueprint.Canvas.Add: + 追加
+Blueprint.Canvas.InputsHeading: 入力
+Blueprint.Canvas.OutputsHeading: 出力
+Blueprint.Canvas.MacroInterface: 📦 マクロのインターフェイス
+Blueprint.Debug.Breakpoint: ⏹ ブレークポイント
+Blueprint.Debug.Frame: フレーム %{current}/%{total} · ステップ %{step}
+Blueprint.Debug.NoPins: このノードにはデータピンがありません
+Blueprint.Debug.History: ◀ 履歴
+Blueprint.Debug.Step: ステップ →
+Blueprint.Debug.ContinueButton: ▶ 続行
+Blueprint.Debug.StopButton: ■ 停止
+Blueprint.Graph.CommentPlaceholder: コメントの本文...
+Blueprint.Graph.StraightLengthPlaceholder: 直線部の長さ (グラフ単位)
+Blueprint.Panel.NoComponentsFound: コンポーネントが見つかりません
+Blueprint.Panel.NoAdditionalTraits: この Blueprint に追加できるトレイトはありません
+Blueprint.Panel.RenamePlaceholder: 名前を変更...
+Blueprint.Panel.SearchNodesPlaceholder: ノードを検索…
+Blueprint.Variables.NamePlaceholder: 変数名...
+Blueprint.Compiler.Output: コンパイラ出力
+Blueprint.Compiler.Compiling: ⟳ コンパイル中...
+Blueprint.Compiler.Succeeded: ✓ ビルド成功
+Blueprint.Compiler.Failed: ✗ ビルド失敗
+Blueprint.Compiler.Entries: "%{count} 件"
+Blueprint.Compiler.NoMessages: コンパイルのメッセージはまだありません。
+Blueprint.Find.Heading: グラフ索引
+Blueprint.Find.NodesAcrossTabs: "%{tabs} 個のタブに %{nodes} 個のノード"
+Blueprint.Find.Filtered: "%{total} 個中 %{shown} 個のノード"
+Blueprint.Find.NoNodes: どのサブグラフにもノードがありません。
+Blueprint.Tabs.Heading: タブ
+Blueprint.Load.Failed: Blueprint を開けませんでした
+Blueprint.Load.InitializingWorkspace: ワークスペースを初期化中...
+Blueprint.Load.Loading: Blueprint を読み込み中…
+Blueprint.Toolbar.HideMinimap: ミニマップを非表示
+Blueprint.Toolbar.ShowMinimap: ミニマップを表示
+Blueprint.Toolbar.HideDebug: デバッグオーバーレイを非表示
+Blueprint.Toolbar.ShowDebug: デバッグオーバーレイを表示
+Blueprint.Toolbar.HideControls: グラフのコントロールを非表示
+Blueprint.Toolbar.ShowControls: グラフのコントロールを表示
+Blueprint.Toolbar.CurvedConnections: 曲線の接続を使う
+Blueprint.Toolbar.ElectronicConnections: 回路図風の接続を使う
+Blueprint.Toolbar.Saving: Blueprint を保存中…
+Blueprint.Toolbar.SaveUnsaved: Blueprint を保存 (Ctrl+S) · 未保存の変更あり
+Blueprint.Toolbar.Save: Blueprint を保存 (Ctrl+S)
+Blueprint.Toolbar.Compiling: コンパイル中…
+Blueprint.Toolbar.Compile: コンパイル
+Blueprint.Toolbar.CompileTooltip: Blueprint をコンパイル (F7)
+Blueprint.Toolbar.AddComment: グラフにコメントを追加
+Blueprint.Toolbar.Find: Blueprint 内を検索 (Ctrl+F)
+Blueprint.Toolbar.Breakpoints: ブレークポイント %{count} 件
+Blueprint.Toolbar.ContinueTooltip: 実行を続行 (F5)
+Blueprint.Toolbar.StepBackTooltip: 一歩戻る (Shift+F10)
+Blueprint.Toolbar.StepForwardTooltip: 一歩進む (F10)
+Blueprint.Toolbar.Stop: 停止
+Blueprint.Toolbar.StopTooltip: デバッグを停止 (Shift+F5)
+Blueprint.Toolbar.MoreTooltip: Blueprint の設定とグラフのオプション
+Blueprint.Toolbar.Reload: Blueprint を再読み込み
+Blueprint.Toolbar.CompileMode: "コンパイルモード: %{mode}"
+Blueprint.Toolbar.Continue: 続行
+Blueprint.Toolbar.StepBack: 一歩戻る
+Blueprint.Toolbar.StepForward: 一歩進む
+Blueprint.Toolbar.StopSession: デバッグを停止
+Blueprint.Panel.Variables: 変数
+Blueprint.Panel.Traits: トレイト
+Blueprint.Panel.Macros: マクロ
+Blueprint.Panel.Events: イベント
+Blueprint.Panel.Compiler: コンパイラ
+Blueprint.Panel.Find: 検索
+Blueprint.Panel.Properties: プロパティ
+Blueprint.Panel.Components: コンポーネント
+Blueprint.Panel.SaveData: 保存データ
+Blueprint.Panel.EditorUnavailable: エディターを使用できません
+Blueprint.SaveData.BuildFailed: "保存プレビューを作成できませんでした: %{error}"
+Blueprint.SaveData.SerializeFailed: "保存プレビューをシリアライズできませんでした: %{error}"
+Blueprint.SaveData.Heading: Blueprint の保存データ
+Blueprint.SaveData.Preview: 遅延ライブプレビュー · 形式バージョン %{version} · サブグラフ %{count} 個
+Blueprint.SaveData.UnusedCollapsed: "未使用の折りたたみグラフ: %{count} 個"
+Blueprint.SaveData.RemoveNamed: "%{name} を削除"
+Blueprint.SaveData.GraphSummary: ノード %{nodes} · 接続 %{connections} · コメント %{comments}
+Blueprint.SaveData.EntrySummary: "%{count} 件"
+Blueprint.Properties.Component: コンポーネント
+Blueprint.Properties.Macro: マクロ
+Blueprint.Properties.Node: ノード
+Blueprint.Properties.ZipTie: 結束バンド
+Blueprint.Properties.Multiple: 複数
+Blueprint.Properties.None: なし
+Blueprint.Properties.ClassMissing: このコンポーネントクラスはリフレクションレジストリにありません。
+Blueprint.Properties.VariableInfo: 変数の情報
+Blueprint.Properties.DefaultValue: デフォルト値
+Blueprint.Properties.EventParameters: イベントのパラメーター
+Blueprint.Properties.NodeInfo: ノード情報
+Blueprint.Properties.NodeId: ノード ID
+Blueprint.Properties.StraightLength: 直線区間の長さ (グラフ単位)
+Blueprint.Properties.ClampedWires: 束ねた配線
+Blueprint.Properties.CommentProperties: コメントのプロパティ
+Blueprint.Properties.NoCommentEditor: コメントエディターを使用できません
+Blueprint.Properties.NoColorPicker: カラーピッカーを使用できません
+Blueprint.Properties.CommentInfo: コメント情報
+Blueprint.Properties.CommentId: コメント ID
+Blueprint.Properties.ContainedNodes: 含まれるノード
+Blueprint.Properties.CustomEvent: カスタムイベント
+Blueprint.Properties.ReturnType: 戻り値の型
+Blueprint.Properties.EventInfo: イベント情報
+Blueprint.Properties.Fields: フィールド
+Blueprint.Properties.NoFields: フィールドはありません
+Blueprint.Properties.AddField: フィールドを追加
+Blueprint.Properties.MacroInfo: マクロ情報
+Blueprint.Properties.Nodes: ノード
+Blueprint.Properties.AddInput: 入力を追加
+Blueprint.Properties.AddOutput: 出力を追加
+Blueprint.Properties.NoInputs: 入力はありません
+Blueprint.Properties.NoOutputs: 出力はありません
+Blueprint.Properties.SelectNode: ノードを選択するとプロパティが表示されます
+Blueprint.Properties.Execution: 実行
+Blueprint.Properties.Wildcard: ワイルドカード
+Blueprint.Properties.UnnamedPin: 名前のないピン
+Blueprint.Selection.Nodes: "ノード: %{count}"
+Blueprint.Selection.Comments: "コメント: %{count}"
+Blueprint.Selection.ZipTies: "結束バンド: %{count}"
+Blueprint.Selection.Summary: 選択中 — %{list}
+Blueprint.Events.Rename: イベント名を変更
+Blueprint.Events.Delete: イベントを削除
+Blueprint.Events.Create: 新しいイベントを作成
+Blueprint.Events.CustomHeading: カスタムイベント
+Blueprint.Events.Empty: "カスタムイベントはまだありません\n+ をクリックして作成します"
+Blueprint.Macros.Rename: マクロ名を変更
+Blueprint.Macros.Delete: マクロを削除
+Blueprint.Macros.Create: 新しいマクロを作成
+Blueprint.Macros.LocalHeading: ローカルマクロ
+Blueprint.Macros.Empty: "ローカルマクロはまだありません\n+ をクリックして作成します"
+Blueprint.Variables.Delete: 変数を削除
+Blueprint.Variables.Add: 変数を追加 (Ctrl+Shift+V)
+Blueprint.Variables.Empty: "変数はまだありません\n+ をクリックして作成します"
+Blueprint.Variables.New: 新しい変数
+Blueprint.Variables.Cancel: キャンセル
+Blueprint.Variables.Create: 作成
+Blueprint.Components.Add: コンポーネントを追加
+Blueprint.Components.Empty: "コンポーネントはありません\n+ をクリックして追加します"
+Blueprint.Components.UnknownClass: 不明なリフレクションクラス '%{name}' です。pulsar_reflection::REGISTRY のクラスを使ってください
+Blueprint.Components.CreateFailed: リフレクションコンポーネント '%{name}' を作成できませんでした。
+Blueprint.Traits.Add: トレイトを追加
+Blueprint.Traits.Heading: 実装されたトレイト
+Blueprint.Traits.Loading: トレイトアセットを読み込み中…
+Blueprint.Traits.Note: 割り当ては Blueprint ごとです。どのトレイトも複数の Blueprint で再利用できます。
+Blueprint.Traits.Assigned: 割り当て済み
+Blueprint.Traits.NoneImplemented: 実装されたトレイトはまだありません。
+Blueprint.Traits.Missing: "トレイトが見つかりません: %{reference}"
+Blueprint.Traits.NotAvailable: トレイト '%{id}' はこのプロジェクトで使用できません
+Blueprint.Traits.Orphaned: トレイトを削除しました。このトレイトが提供していた配置済みのイベントノード %{count} 個が孤立し、削除するかトレイトを追加し直すまでコンパイルできません。
+Blueprint.Traits.NoFilePath: Blueprint のファイルパスがないため、トレイトの選択を保存できません
+Blueprint.Traits.SavedNext: トレイトの選択を変更しました。次回の保存時に保存されます
+Blueprint.Traits.Saving: トレイトの選択を保存中…
+Blueprint.Traits.NoProjectRoot: トレイトの検索に使うプロジェクトルートがありません
+Blueprint.Traits.ScanFailed: "プロジェクトのトレイトをスキャンできませんでした: %{error}"
+Blueprint.Orphan.ActionGone: "`%{name}` はなくなりました"
+Blueprint.Orphan.ComponentGone: "`%{name}` は `%{family}` を提供しなくなりました"
+Blueprint.Orphan.ActionDetail: "`%{family}` ノードは `%{name}` を待ち受けていますが、現在はどこからも提供されていません (名前の変更または削除)。ノードの対象を変更するか、`%{name}` を元に戻してください。"
+Blueprint.Orphan.ComponentDetail: "`%{family}` ノードのイベントは、クラスに存在しないか、アセットを読み込めないコンポーネントに由来します。`%{name}` を元に戻すか、ノードを削除してください。"
+Blueprint.Orphan.ShowNode: ノードを表示
+Blueprint.Orphan.RetargetTo: 対象を %{target} に変更
+Blueprint.Orphan.RetargetMenu: "`%{name}` の新しい対象"
+Blueprint.Orphan.ActionSubtitle: アクションがありません
+Blueprint.Orphan.ComponentSubtitle: コンポーネントがありません
+Blueprint.Menu.ToggleBreakpoint: ブレークポイントの切り替え  ⏹
+Blueprint.Menu.Uncollapse: ノードを展開
+Blueprint.Menu.Collapse: ノードに折りたたむ
+Blueprint.Menu.OpenGraph: グラフを開く
+Blueprint.Menu.AddCustomEvent: カスタムイベントを追加
+Blueprint.Menu.AddCustomEventDescription: 新しいカスタムイベントの定義を作成
+Blueprint.Status.Ready: コンパイル待機中
+Blueprint.Status.Compiling: Blueprint をコンパイル中...
+Blueprint.Status.ValidationFailed: "✗ 検証に失敗しました: %{summary} — 「問題」を確認してください"
+Blueprint.Status.Success: ✓ コンパイル成功
+Blueprint.Status.Failed: "✗ コンパイルに失敗しました: %{error}"
+Blueprint.Status.PanelClosed: "✗ コンパイルに失敗しました: パネルが閉じられました"
+Blueprint.History.StagePrepare: 準備
+Blueprint.History.StageValidate: 検証
+Blueprint.History.StageBuild: ビルド
+Blueprint.History.StageComplete: 完了
+Blueprint.History.StageError: エラー
+Blueprint.History.Started: コンパイルを開始しました
+Blueprint.History.ClassPath: "クラスのパス: %{path}"
+Blueprint.History.NoClass: <クラス未読み込み>
+Blueprint.History.GraphValidation: "グラフの検証: %{summary}"
+Blueprint.History.FixErrors: 検証に失敗しました (%{summary})。「問題」パネルのエラーを修正してください。
+Blueprint.History.GeneratingRust: Rust のイベントモジュールを生成中
+Blueprint.History.GeneratingRustSteps: "手順: イベントノードの検証、グラフのコンパイル、events/events.rs の書き込み、events/mod.rs の書き込み、vars モジュールの更新"
+Blueprint.History.CompilingScript: エンジンのスクリプトモジュールにコンパイル中
+Blueprint.History.CompilingScriptSteps: "手順: グラフの記述を作成し、スクリプトモジュールにコンパイル (プロジェクトの target/pulsar/scripts/<class id>/module.json)"
+Blueprint.History.DurationRust: "所要時間: %{ms} ms | 出力: %{events}, %{module}"
+Blueprint.History.DurationScript: "所要時間: %{ms} ms | 出力: %{output} | プロジェクトで `cargo run` を実行すると VM ランタイムで実行できます"
+Blueprint.History.ModuleStore: プロジェクトのモジュールストア
+Blueprint.History.Successful: コンパイル成功
+Blueprint.History.FailedTitle: コンパイル失敗
+Blueprint.History.FailedDetail: "所要時間: %{ms} ms | 理由: %{error}"
+Blueprint.History.Aborted: コンパイルを中止しました
+Blueprint.History.AbortedDetail: コンパイルが完了する前にエディターパネルが閉じられました
+Blueprint.Validation.Passed: すべてのチェックに合格
+Blueprint.Validation.OneError: エラー 1 件
+Blueprint.Validation.Errors: エラー %{count} 件
+Blueprint.Compile.NoClass: クラスが読み込まれていないため、コンパイルできません
+Blueprint.Compile.ScriptFailed: "スクリプトモジュールのコンパイルに失敗しました:\n%{errors}"
+Blueprint.Compile.NoEvents: グラフにイベントノードがありません
+Blueprint.Compile.EventsDirFailed: "events ディレクトリを作成できませんでした: %{error}"
+Blueprint.Compile.WriteFailed: "%{file} を書き込めませんでした: %{error}"
+Blueprint.Task.RecordAssets: Blueprint クラスのアセットを記録
+Blueprint.Save.Blocked: "Blueprint のソースを読み込めなかったため、保存できません: %{error}"
+Blueprint.Save.NoPath: "保存に失敗しました: ファイルパスが設定されていません"
+Blueprint.Save.Failed: "保存に失敗しました: %{error}"
+Blueprint.Save.ReloadFailed: "再読み込みに失敗しました: %{error}"
+Blueprint.Save.Cancelled: Blueprint の保存がキャンセルされました
+Blueprint.Save.NoResult: Blueprint の保存タスクが結果を返さずに終了しました
+Blueprint.Save.NoReason: Blueprint の保存タスクが理由を示さずに失敗しました
+Blueprint.Task.SaveBlueprint: "Blueprint を保存: %{file}"
+Blueprint.Task.WaitingSnapshot: エディターのスナップショットを待機中
+Blueprint.Task.PreparingGraph: Blueprint のグラフデータを準備中
+Blueprint.Task.WritingGraph: Blueprint のグラフを書き込み中
+Blueprint.Task.WritingPrefab: プレハブの付属ファイルを書き込み中
+Blueprint.Task.RefreshingIndex: Blueprint の索引を更新中
+Blueprint.Task.Saved: Blueprint を保存しました
+Blueprint.Task.LoadingPalette: Blueprint パレットのイベントを読み込み中
+Blueprint.Task.ReadingComponentAssets: コンポーネントのアセットを読み込み中
+Blueprint.Task.ReadingEvents: 他のクラスのイベントとプロジェクトの入力を読み込み中
+Blueprint.Save.NoSnapshot: Blueprint の保存用スナップショットが提供されませんでした
+Blueprint.Graph.ExecOnly: 実行ピンは実行ピンにのみ接続できます
+Blueprint.Graph.CannotConnect: "%{from} は %{to} に接続できません"

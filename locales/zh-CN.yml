@@ -1,0 +1,254 @@
+# Blueprint Editor translations - zh-CN
+
+Blueprint.Common.Name...: 名称...
+Blueprint.Common.Type...: 类型...
+Blueprint.Common.Edit: 编辑
+Blueprint.Common.Undo: 撤销
+Blueprint.Common.Redo: 重做
+Blueprint.Common.Name: 名称
+Blueprint.Common.Type: 类型
+Blueprint.Common.Position: 位置
+Blueprint.Common.Size: 大小
+Blueprint.Common.Color: 颜色
+Blueprint.Common.Event: 事件
+Blueprint.Common.Variable: 变量
+Blueprint.Common.Comment: 注释
+Blueprint.Common.Inputs: 输入
+Blueprint.Common.Outputs: 输出
+Blueprint.Common.Remove: 移除
+Blueprint.Common.Refresh: 刷新
+Blueprint.Editor.Title: Blueprint 编辑器
+Blueprint.FileType.Class: Blueprint 类
+Blueprint.Settings.Namespace: Blueprint 图表画布
+Blueprint.Settings.SnapDescription: 节点和注释在放置或移动时会吸附到网格。关闭后，它们停留在放置处
+Blueprint.Settings.SnapLabel: 吸附到网格
+Blueprint.Settings.GridDescription: 吸附时取整的间距（图表单位）
+Blueprint.Settings.GridLabel: 网格间距
+Blueprint.Canvas.AddInputPin: + 输入引脚：
+Blueprint.Canvas.AddOutputPin: + 输出引脚：
+Blueprint.Canvas.ConfirmAdd: ✓ 添加
+Blueprint.Canvas.Add: + 添加
+Blueprint.Canvas.InputsHeading: 输入
+Blueprint.Canvas.OutputsHeading: 输出
+Blueprint.Canvas.MacroInterface: 📦 宏接口
+Blueprint.Debug.Breakpoint: ⏹ 断点
+Blueprint.Debug.Frame: 帧 %{current}/%{total} · 步骤 %{step}
+Blueprint.Debug.NoPins: 此节点没有数据引脚
+Blueprint.Debug.History: ◀ 历史
+Blueprint.Debug.Step: 单步 →
+Blueprint.Debug.ContinueButton: ▶ 继续
+Blueprint.Debug.StopButton: ■ 停止
+Blueprint.Graph.CommentPlaceholder: 注释文本...
+Blueprint.Graph.StraightLengthPlaceholder: 直线长度（图表单位）
+Blueprint.Panel.NoComponentsFound: 未找到组件
+Blueprint.Panel.NoAdditionalTraits: 此 Blueprint 没有其他可用的特征
+Blueprint.Panel.RenamePlaceholder: 重命名...
+Blueprint.Panel.SearchNodesPlaceholder: 搜索节点…
+Blueprint.Variables.NamePlaceholder: 变量名...
+Blueprint.Compiler.Output: 编译器输出
+Blueprint.Compiler.Compiling: ⟳ 正在编译...
+Blueprint.Compiler.Succeeded: ✓ 生成成功
+Blueprint.Compiler.Failed: ✗ 生成失败
+Blueprint.Compiler.Entries: "%{count} 条"
+Blueprint.Compiler.NoMessages: 暂无编译消息。
+Blueprint.Find.Heading: 图表索引
+Blueprint.Find.NodesAcrossTabs: "%{tabs} 个标签页中共 %{nodes} 个节点"
+Blueprint.Find.Filtered: "%{total} 个节点中的 %{shown} 个"
+Blueprint.Find.NoNodes: 任何子图中都没有节点。
+Blueprint.Tabs.Heading: 标签页
+Blueprint.Load.Failed: 无法打开 Blueprint
+Blueprint.Load.InitializingWorkspace: 正在初始化工作区...
+Blueprint.Load.Loading: 正在加载 Blueprint…
+Blueprint.Toolbar.HideMinimap: 隐藏小地图
+Blueprint.Toolbar.ShowMinimap: 显示小地图
+Blueprint.Toolbar.HideDebug: 隐藏调试叠加层
+Blueprint.Toolbar.ShowDebug: 显示调试叠加层
+Blueprint.Toolbar.HideControls: 隐藏图表控件
+Blueprint.Toolbar.ShowControls: 显示图表控件
+Blueprint.Toolbar.CurvedConnections: 使用曲线连接
+Blueprint.Toolbar.ElectronicConnections: 使用电路图式连接
+Blueprint.Toolbar.Saving: 正在保存 Blueprint…
+Blueprint.Toolbar.SaveUnsaved: 保存 Blueprint (Ctrl+S) · 有未保存的更改
+Blueprint.Toolbar.Save: 保存 Blueprint (Ctrl+S)
+Blueprint.Toolbar.Compiling: 编译中…
+Blueprint.Toolbar.Compile: 编译
+Blueprint.Toolbar.CompileTooltip: 编译 Blueprint (F7)
+Blueprint.Toolbar.AddComment: 向图表添加注释
+Blueprint.Toolbar.Find: 在 Blueprint 中查找 (Ctrl+F)
+Blueprint.Toolbar.Breakpoints: "%{count} 个断点"
+Blueprint.Toolbar.ContinueTooltip: 继续执行 (F5)
+Blueprint.Toolbar.StepBackTooltip: 后退一步 (Shift+F10)
+Blueprint.Toolbar.StepForwardTooltip: 前进一步 (F10)
+Blueprint.Toolbar.Stop: 停止
+Blueprint.Toolbar.StopTooltip: 停止调试会话 (Shift+F5)
+Blueprint.Toolbar.MoreTooltip: Blueprint 设置和图表选项
+Blueprint.Toolbar.Reload: 重新加载 Blueprint
+Blueprint.Toolbar.CompileMode: 编译模式：%{mode}
+Blueprint.Toolbar.Continue: 继续
+Blueprint.Toolbar.StepBack: 后退一步
+Blueprint.Toolbar.StepForward: 前进一步
+Blueprint.Toolbar.StopSession: 停止调试会话
+Blueprint.Panel.Variables: 变量
+Blueprint.Panel.Traits: 特征
+Blueprint.Panel.Macros: 宏
+Blueprint.Panel.Events: 事件
+Blueprint.Panel.Compiler: 编译器
+Blueprint.Panel.Find: 查找
+Blueprint.Panel.Properties: 属性
+Blueprint.Panel.Components: 组件
+Blueprint.Panel.SaveData: 保存数据
+Blueprint.Panel.EditorUnavailable: 编辑器不可用
+Blueprint.SaveData.BuildFailed: 无法生成保存预览：%{error}
+Blueprint.SaveData.SerializeFailed: 无法序列化保存预览：%{error}
+Blueprint.SaveData.Heading: Blueprint 保存数据
+Blueprint.SaveData.Preview: 延迟实时预览 · 格式版本 %{version} · %{count} 个子图
+Blueprint.SaveData.UnusedCollapsed: "%{count} 个未使用的折叠图表"
+Blueprint.SaveData.RemoveNamed: 移除 %{name}
+Blueprint.SaveData.GraphSummary: "%{nodes} 个节点 · %{connections} 条连接 · %{comments} 条注释"
+Blueprint.SaveData.EntrySummary: "%{count} 条"
+Blueprint.Properties.Component: 组件
+Blueprint.Properties.Macro: 宏
+Blueprint.Properties.Node: 节点
+Blueprint.Properties.ZipTie: 束线带
+Blueprint.Properties.Multiple: 多个
+Blueprint.Properties.None: 无
+Blueprint.Properties.ClassMissing: 反射注册表中没有此组件类。
+Blueprint.Properties.VariableInfo: 变量信息
+Blueprint.Properties.DefaultValue: 默认值
+Blueprint.Properties.EventParameters: 事件参数
+Blueprint.Properties.NodeInfo: 节点信息
+Blueprint.Properties.NodeId: 节点 ID
+Blueprint.Properties.StraightLength: 直通长度（图表单位）
+Blueprint.Properties.ClampedWires: 束住的连线
+Blueprint.Properties.CommentProperties: 注释属性
+Blueprint.Properties.NoCommentEditor: 没有可用的注释编辑器
+Blueprint.Properties.NoColorPicker: 颜色选择器不可用
+Blueprint.Properties.CommentInfo: 注释信息
+Blueprint.Properties.CommentId: 注释 ID
+Blueprint.Properties.ContainedNodes: 包含的节点
+Blueprint.Properties.CustomEvent: 自定义事件
+Blueprint.Properties.ReturnType: 返回类型
+Blueprint.Properties.EventInfo: 事件信息
+Blueprint.Properties.Fields: 字段
+Blueprint.Properties.NoFields: 没有字段
+Blueprint.Properties.AddField: 添加字段
+Blueprint.Properties.MacroInfo: 宏信息
+Blueprint.Properties.Nodes: 节点
+Blueprint.Properties.AddInput: 添加输入
+Blueprint.Properties.AddOutput: 添加输出
+Blueprint.Properties.NoInputs: 没有输入
+Blueprint.Properties.NoOutputs: 没有输出
+Blueprint.Properties.SelectNode: 选择节点以查看其属性
+Blueprint.Properties.Execution: 执行
+Blueprint.Properties.Wildcard: 通配
+Blueprint.Properties.UnnamedPin: 未命名引脚
+Blueprint.Selection.Nodes: 节点：%{count}
+Blueprint.Selection.Comments: 注释：%{count}
+Blueprint.Selection.ZipTies: 束线带：%{count}
+Blueprint.Selection.Summary: 已选择 — %{list}
+Blueprint.Events.Rename: 重命名事件
+Blueprint.Events.Delete: 删除事件
+Blueprint.Events.Create: 新建事件
+Blueprint.Events.CustomHeading: 自定义事件
+Blueprint.Events.Empty: "还没有自定义事件\n点击 + 创建"
+Blueprint.Macros.Rename: 重命名宏
+Blueprint.Macros.Delete: 删除宏
+Blueprint.Macros.Create: 新建宏
+Blueprint.Macros.LocalHeading: 本地宏
+Blueprint.Macros.Empty: "还没有本地宏\n点击 + 创建"
+Blueprint.Variables.Delete: 删除变量
+Blueprint.Variables.Add: 添加变量 (Ctrl+Shift+V)
+Blueprint.Variables.Empty: "还没有变量\n点击 + 创建"
+Blueprint.Variables.New: 新建变量
+Blueprint.Variables.Cancel: 取消
+Blueprint.Variables.Create: 创建
+Blueprint.Components.Add: 添加组件
+Blueprint.Components.Empty: "没有组件\n点击 + 添加"
+Blueprint.Components.UnknownClass: 未知的反射类 '%{name}'，请使用 pulsar_reflection::REGISTRY 中的类
+Blueprint.Components.CreateFailed: 无法创建反射组件 '%{name}'。
+Blueprint.Traits.Add: 添加特征
+Blueprint.Traits.Heading: 已实现的特征
+Blueprint.Traits.Loading: 正在加载特征资源…
+Blueprint.Traits.Note: 分配按 Blueprint 进行；任何特征都可以在多个 Blueprint 中复用。
+Blueprint.Traits.Assigned: 已分配
+Blueprint.Traits.NoneImplemented: 尚未实现任何特征。
+Blueprint.Traits.Missing: 缺少特征：%{reference}
+Blueprint.Traits.NotAvailable: 此项目中没有特征 '%{id}'
+Blueprint.Traits.Orphaned: 已移除特征。它提供的 %{count} 个已放置事件节点成为孤立节点，删除它们或重新添加该特征之前无法编译。
+Blueprint.Traits.NoFilePath: 没有 Blueprint 文件路径，无法保存特征选择
+Blueprint.Traits.SavedNext: 特征选择已更改，将在下次保存时保存
+Blueprint.Traits.Saving: 正在保存特征选择…
+Blueprint.Traits.NoProjectRoot: 无法获取项目根目录来查找特征
+Blueprint.Traits.ScanFailed: 无法扫描项目特征：%{error}
+Blueprint.Orphan.ActionGone: "`%{name}` 已不存在"
+Blueprint.Orphan.ComponentGone: "`%{name}` 不再提供 `%{family}`"
+Blueprint.Orphan.ActionDetail: "`%{family}` 节点在监听 `%{name}`，但现在没有任何来源提供它（已重命名或删除）。请重新指定节点目标，或恢复 `%{name}`。"
+Blueprint.Orphan.ComponentDetail: "`%{family}` 节点的事件来自该类已不再拥有的组件，或其资源无法读取。请恢复 `%{name}`，或删除该节点。"
+Blueprint.Orphan.ShowNode: 显示节点
+Blueprint.Orphan.RetargetTo: 重新指向 %{target}
+Blueprint.Orphan.RetargetMenu: 将 `%{name}` 重新指向
+Blueprint.Orphan.ActionSubtitle: 操作已丢失
+Blueprint.Orphan.ComponentSubtitle: 组件已丢失
+Blueprint.Menu.ToggleBreakpoint: 切换断点  ⏹
+Blueprint.Menu.Uncollapse: 展开节点
+Blueprint.Menu.Collapse: 折叠为节点
+Blueprint.Menu.OpenGraph: 打开图表
+Blueprint.Menu.AddCustomEvent: 添加自定义事件
+Blueprint.Menu.AddCustomEventDescription: 创建新的自定义事件定义
+Blueprint.Status.Ready: 准备编译
+Blueprint.Status.Compiling: 正在编译 Blueprint...
+Blueprint.Status.ValidationFailed: ✗ 验证失败：%{summary}，请查看“问题”
+Blueprint.Status.Success: ✓ 编译成功
+Blueprint.Status.Failed: ✗ 编译失败：%{error}
+Blueprint.Status.PanelClosed: ✗ 编译失败：面板已关闭
+Blueprint.History.StagePrepare: 准备
+Blueprint.History.StageValidate: 验证
+Blueprint.History.StageBuild: 生成
+Blueprint.History.StageComplete: 完成
+Blueprint.History.StageError: 错误
+Blueprint.History.Started: 开始编译
+Blueprint.History.ClassPath: 类路径：%{path}
+Blueprint.History.NoClass: <未加载类>
+Blueprint.History.GraphValidation: 图表验证：%{summary}
+Blueprint.History.FixErrors: 验证失败（%{summary}）。请修复“问题”面板中列出的错误。
+Blueprint.History.GeneratingRust: 正在生成 Rust 事件模块
+Blueprint.History.GeneratingRustSteps: 步骤：验证事件节点、编译图表、写入 events/events.rs、写入 events/mod.rs、刷新 vars 模块
+Blueprint.History.CompilingScript: 正在编译为引擎脚本模块
+Blueprint.History.CompilingScriptSteps: 步骤：生成图表描述，编译为脚本模块（项目的 target/pulsar/scripts/<class id>/module.json）
+Blueprint.History.DurationRust: 耗时：%{ms} ms | 输出：%{events}, %{module}
+Blueprint.History.DurationScript: 耗时：%{ms} ms | 输出：%{output} | 在项目中运行 `cargo run` 即可通过虚拟机运行时执行
+Blueprint.History.ModuleStore: 项目的模块存储
+Blueprint.History.Successful: 编译成功
+Blueprint.History.FailedTitle: 编译失败
+Blueprint.History.FailedDetail: 耗时：%{ms} ms | 原因：%{error}
+Blueprint.History.Aborted: 编译已中止
+Blueprint.History.AbortedDetail: 编辑器面板在编译完成前已关闭
+Blueprint.Validation.Passed: 所有检查均通过
+Blueprint.Validation.OneError: 1 个错误
+Blueprint.Validation.Errors: "%{count} 个错误"
+Blueprint.Compile.NoClass: 未加载类，无法编译
+Blueprint.Compile.ScriptFailed: "脚本模块编译失败：\n%{errors}"
+Blueprint.Compile.NoEvents: 图表中没有事件节点
+Blueprint.Compile.EventsDirFailed: 无法创建 events 目录：%{error}
+Blueprint.Compile.WriteFailed: 无法写入 %{file}：%{error}
+Blueprint.Task.RecordAssets: 记录 Blueprint 类的资源
+Blueprint.Save.Blocked: 由于 Blueprint 源加载失败，已阻止保存：%{error}
+Blueprint.Save.NoPath: 保存失败：未设置文件路径
+Blueprint.Save.Failed: 保存失败：%{error}
+Blueprint.Save.ReloadFailed: 重新加载失败：%{error}
+Blueprint.Save.Cancelled: 已取消保存 Blueprint
+Blueprint.Save.NoResult: Blueprint 保存任务结束时未报告结果
+Blueprint.Save.NoReason: Blueprint 保存任务失败且未说明原因
+Blueprint.Task.SaveBlueprint: 保存 Blueprint：%{file}
+Blueprint.Task.WaitingSnapshot: 正在等待编辑器快照
+Blueprint.Task.PreparingGraph: 正在准备 Blueprint 图表数据
+Blueprint.Task.WritingGraph: 正在写入 Blueprint 图表
+Blueprint.Task.WritingPrefab: 正在写入预制件附属文件
+Blueprint.Task.RefreshingIndex: 正在刷新 Blueprint 索引
+Blueprint.Task.Saved: Blueprint 已保存
+Blueprint.Task.LoadingPalette: 正在加载 Blueprint 面板事件
+Blueprint.Task.ReadingComponentAssets: 正在读取组件资源
+Blueprint.Task.ReadingEvents: 正在读取其他类的事件和项目输入
+Blueprint.Save.NoSnapshot: 未提供用于保存 Blueprint 的快照
+Blueprint.Graph.ExecOnly: 执行引脚只能连接到执行引脚
+Blueprint.Graph.CannotConnect: "%{from} 无法连接到 %{to}"

@@ -1,0 +1,254 @@
+# Blueprint Editor translations - en
+
+Blueprint.Common.Name...: Name...
+Blueprint.Common.Type...: Type...
+Blueprint.Common.Edit: Edit
+Blueprint.Common.Undo: Undo
+Blueprint.Common.Redo: Redo
+Blueprint.Common.Name: Name
+Blueprint.Common.Type: Type
+Blueprint.Common.Position: Position
+Blueprint.Common.Size: Size
+Blueprint.Common.Color: Color
+Blueprint.Common.Event: Event
+Blueprint.Common.Variable: Variable
+Blueprint.Common.Comment: Comment
+Blueprint.Common.Inputs: Inputs
+Blueprint.Common.Outputs: Outputs
+Blueprint.Common.Remove: Remove
+Blueprint.Common.Refresh: Refresh
+Blueprint.Editor.Title: Blueprint Editor
+Blueprint.FileType.Class: Blueprint Class
+Blueprint.Settings.Namespace: The Blueprint graph canvas
+Blueprint.Settings.SnapDescription: Nodes and comments snap to the grid when they are placed or moved. Off, they stay where they are put
+Blueprint.Settings.SnapLabel: Snap to Grid
+Blueprint.Settings.GridDescription: The spacing, in graph units, that snapping rounds to
+Blueprint.Settings.GridLabel: Grid Spacing
+Blueprint.Canvas.AddInputPin: "+ Input pin:"
+Blueprint.Canvas.AddOutputPin: "+ Output pin:"
+Blueprint.Canvas.ConfirmAdd: ✓ Add
+Blueprint.Canvas.Add: + Add
+Blueprint.Canvas.InputsHeading: INPUTS
+Blueprint.Canvas.OutputsHeading: OUTPUTS
+Blueprint.Canvas.MacroInterface: 📦 Macro Interface
+Blueprint.Debug.Breakpoint: ⏹ BREAKPOINT
+Blueprint.Debug.Frame: Frame %{current}/%{total} · Step %{step}
+Blueprint.Debug.NoPins: No data pins on this node
+Blueprint.Debug.History: ◀ History
+Blueprint.Debug.Step: Step →
+Blueprint.Debug.ContinueButton: ▶ Continue
+Blueprint.Debug.StopButton: ■ Stop
+Blueprint.Graph.CommentPlaceholder: Comment text...
+Blueprint.Graph.StraightLengthPlaceholder: Straight length (graph units)
+Blueprint.Panel.NoComponentsFound: No components found
+Blueprint.Panel.NoAdditionalTraits: No additional traits are available for this Blueprint
+Blueprint.Panel.RenamePlaceholder: Rename...
+Blueprint.Panel.SearchNodesPlaceholder: Search nodes…
+Blueprint.Variables.NamePlaceholder: Variable name...
+Blueprint.Compiler.Output: Compiler Output
+Blueprint.Compiler.Compiling: ⟳ Compiling...
+Blueprint.Compiler.Succeeded: ✓ Build Succeeded
+Blueprint.Compiler.Failed: ✗ Build Failed
+Blueprint.Compiler.Entries: "%{count} entries"
+Blueprint.Compiler.NoMessages: No compilation messages yet.
+Blueprint.Find.Heading: Graph Index
+Blueprint.Find.NodesAcrossTabs: "%{nodes} nodes across %{tabs} tabs"
+Blueprint.Find.Filtered: "%{shown} of %{total} nodes"
+Blueprint.Find.NoNodes: No nodes in any subgraph.
+Blueprint.Tabs.Heading: Tabs
+Blueprint.Load.Failed: Blueprint could not be opened
+Blueprint.Load.InitializingWorkspace: Initializing workspace...
+Blueprint.Load.Loading: Loading Blueprint…
+Blueprint.Toolbar.HideMinimap: Hide Minimap
+Blueprint.Toolbar.ShowMinimap: Show Minimap
+Blueprint.Toolbar.HideDebug: Hide Debug Overlay
+Blueprint.Toolbar.ShowDebug: Show Debug Overlay
+Blueprint.Toolbar.HideControls: Hide Graph Controls
+Blueprint.Toolbar.ShowControls: Show Graph Controls
+Blueprint.Toolbar.CurvedConnections: Use Curved Connections
+Blueprint.Toolbar.ElectronicConnections: Use Electronic Connections
+Blueprint.Toolbar.Saving: Saving Blueprint…
+Blueprint.Toolbar.SaveUnsaved: Save Blueprint (Ctrl+S) · Unsaved changes
+Blueprint.Toolbar.Save: Save Blueprint (Ctrl+S)
+Blueprint.Toolbar.Compiling: Compiling…
+Blueprint.Toolbar.Compile: Compile
+Blueprint.Toolbar.CompileTooltip: Compile Blueprint (F7)
+Blueprint.Toolbar.AddComment: Add Comment to Graph
+Blueprint.Toolbar.Find: Find in Blueprint (Ctrl+F)
+Blueprint.Toolbar.Breakpoints: "%{count} breakpoints"
+Blueprint.Toolbar.ContinueTooltip: Continue Execution (F5)
+Blueprint.Toolbar.StepBackTooltip: Step Back (Shift+F10)
+Blueprint.Toolbar.StepForwardTooltip: Step Forward (F10)
+Blueprint.Toolbar.Stop: Stop
+Blueprint.Toolbar.StopTooltip: Stop Debug Session (Shift+F5)
+Blueprint.Toolbar.MoreTooltip: Blueprint settings and graph options
+Blueprint.Toolbar.Reload: Reload Blueprint
+Blueprint.Toolbar.CompileMode: "Compile Mode: %{mode}"
+Blueprint.Toolbar.Continue: Continue
+Blueprint.Toolbar.StepBack: Step Back
+Blueprint.Toolbar.StepForward: Step Forward
+Blueprint.Toolbar.StopSession: Stop Debug Session
+Blueprint.Panel.Variables: Variables
+Blueprint.Panel.Traits: Traits
+Blueprint.Panel.Macros: Macros
+Blueprint.Panel.Events: Events
+Blueprint.Panel.Compiler: Compiler
+Blueprint.Panel.Find: Find
+Blueprint.Panel.Properties: Properties
+Blueprint.Panel.Components: Components
+Blueprint.Panel.SaveData: Save Data
+Blueprint.Panel.EditorUnavailable: Editor not available
+Blueprint.SaveData.BuildFailed: "Could not build save preview: %{error}"
+Blueprint.SaveData.SerializeFailed: "Could not serialize save preview: %{error}"
+Blueprint.SaveData.Heading: Blueprint Save Data
+Blueprint.SaveData.Preview: Debounced live preview · format version %{version} · %{count} subgraphs
+Blueprint.SaveData.UnusedCollapsed: "%{count} unused collapsed graph(s)"
+Blueprint.SaveData.RemoveNamed: Remove %{name}
+Blueprint.SaveData.GraphSummary: "%{nodes} nodes · %{connections} connections · %{comments} comments"
+Blueprint.SaveData.EntrySummary: "%{count} entries"
+Blueprint.Properties.Component: Component
+Blueprint.Properties.Macro: Macro
+Blueprint.Properties.Node: Node
+Blueprint.Properties.ZipTie: Zip Tie
+Blueprint.Properties.Multiple: Multiple
+Blueprint.Properties.None: None
+Blueprint.Properties.ClassMissing: This component class is not available in the reflection registry.
+Blueprint.Properties.VariableInfo: Variable Info
+Blueprint.Properties.DefaultValue: Default Value
+Blueprint.Properties.EventParameters: Event Parameters
+Blueprint.Properties.NodeInfo: Node Info
+Blueprint.Properties.NodeId: Node ID
+Blueprint.Properties.StraightLength: Straight-through length (graph units)
+Blueprint.Properties.ClampedWires: Clamped wires
+Blueprint.Properties.CommentProperties: Comment Properties
+Blueprint.Properties.NoCommentEditor: No comment editor available
+Blueprint.Properties.NoColorPicker: Color picker unavailable
+Blueprint.Properties.CommentInfo: Comment Info
+Blueprint.Properties.CommentId: Comment ID
+Blueprint.Properties.ContainedNodes: Contained Nodes
+Blueprint.Properties.CustomEvent: Custom Event
+Blueprint.Properties.ReturnType: Return Type
+Blueprint.Properties.EventInfo: Event Info
+Blueprint.Properties.Fields: Fields
+Blueprint.Properties.NoFields: No fields
+Blueprint.Properties.AddField: Add Field
+Blueprint.Properties.MacroInfo: Macro Info
+Blueprint.Properties.Nodes: Nodes
+Blueprint.Properties.AddInput: Add Input
+Blueprint.Properties.AddOutput: Add Output
+Blueprint.Properties.NoInputs: No inputs
+Blueprint.Properties.NoOutputs: No outputs
+Blueprint.Properties.SelectNode: Select a node to view its properties
+Blueprint.Properties.Execution: Execution
+Blueprint.Properties.Wildcard: Wildcard
+Blueprint.Properties.UnnamedPin: Unnamed pin
+Blueprint.Selection.Nodes: "Nodes: %{count}"
+Blueprint.Selection.Comments: "Comments: %{count}"
+Blueprint.Selection.ZipTies: "Zip ties: %{count}"
+Blueprint.Selection.Summary: Selected — %{list}
+Blueprint.Events.Rename: Rename Event
+Blueprint.Events.Delete: Delete Event
+Blueprint.Events.Create: Create New Event
+Blueprint.Events.CustomHeading: Custom Events
+Blueprint.Events.Empty: "No custom events yet\nClick + to create one"
+Blueprint.Macros.Rename: Rename Macro
+Blueprint.Macros.Delete: Delete Macro
+Blueprint.Macros.Create: Create New Macro
+Blueprint.Macros.LocalHeading: Local Macros
+Blueprint.Macros.Empty: "No local macros yet\nClick + to create one"
+Blueprint.Variables.Delete: Delete Variable
+Blueprint.Variables.Add: Add Variable (Ctrl+Shift+V)
+Blueprint.Variables.Empty: "No variables yet\nClick + to create one"
+Blueprint.Variables.New: New Variable
+Blueprint.Variables.Cancel: Cancel
+Blueprint.Variables.Create: Create
+Blueprint.Components.Add: Add Component
+Blueprint.Components.Empty: "No components\nClick + to add one"
+Blueprint.Components.UnknownClass: Unknown reflected class '%{name}' - use a class from pulsar_reflection::REGISTRY
+Blueprint.Components.CreateFailed: Failed to create reflected component '%{name}'.
+Blueprint.Traits.Add: Add Trait
+Blueprint.Traits.Heading: Implemented Traits
+Blueprint.Traits.Loading: Loading trait assets…
+Blueprint.Traits.Note: Assignments are per Blueprint; any trait can be reused across multiple Blueprints.
+Blueprint.Traits.Assigned: Assigned
+Blueprint.Traits.NoneImplemented: No traits are implemented yet.
+Blueprint.Traits.Missing: "Missing trait: %{reference}"
+Blueprint.Traits.NotAvailable: Trait '%{id}' is not available in this project
+Blueprint.Traits.Orphaned: Trait removed. %{count} placed event node(s) it provided are orphaned and will not compile until deleted or the trait is added back.
+Blueprint.Traits.NoFilePath: Cannot save trait selection without a Blueprint file path
+Blueprint.Traits.SavedNext: Trait selection changed; it will be saved with the next save
+Blueprint.Traits.Saving: Trait selection saving…
+Blueprint.Traits.NoProjectRoot: The project root is not available for trait discovery
+Blueprint.Traits.ScanFailed: "Could not scan project traits: %{error}"
+Blueprint.Orphan.ActionGone: "`%{name}` is gone"
+Blueprint.Orphan.ComponentGone: "`%{name}` no longer offers `%{family}`"
+Blueprint.Orphan.ActionDetail: An `%{family}` node listens to `%{name}`, which nothing offers now (renamed or removed). Retarget the node, or restore `%{name}`.
+Blueprint.Orphan.ComponentDetail: An `%{family}` node's events come from a component the class no longer has, or whose asset cannot be read. Restore `%{name}`, or delete the node.
+Blueprint.Orphan.ShowNode: Show node
+Blueprint.Orphan.RetargetTo: Retarget to %{target}
+Blueprint.Orphan.RetargetMenu: Retarget `%{name}` to
+Blueprint.Orphan.ActionSubtitle: action gone
+Blueprint.Orphan.ComponentSubtitle: component gone
+Blueprint.Menu.ToggleBreakpoint: Toggle Breakpoint  ⏹
+Blueprint.Menu.Uncollapse: Uncollapse Node
+Blueprint.Menu.Collapse: Collapse to Node
+Blueprint.Menu.OpenGraph: Open Graph
+Blueprint.Menu.AddCustomEvent: Add Custom Event
+Blueprint.Menu.AddCustomEventDescription: Create a new custom event definition
+Blueprint.Status.Ready: Ready to compile
+Blueprint.Status.Compiling: Compiling blueprint...
+Blueprint.Status.ValidationFailed: "✗ Validation failed: %{summary} — see Problems"
+Blueprint.Status.Success: ✓ Compilation successful
+Blueprint.Status.Failed: "✗ Compilation failed: %{error}"
+Blueprint.Status.PanelClosed: "✗ Compilation failed: panel closed"
+Blueprint.History.StagePrepare: prepare
+Blueprint.History.StageValidate: validate
+Blueprint.History.StageBuild: build
+Blueprint.History.StageComplete: complete
+Blueprint.History.StageError: error
+Blueprint.History.Started: Compilation started
+Blueprint.History.ClassPath: "Class path: %{path}"
+Blueprint.History.NoClass: <no class loaded>
+Blueprint.History.GraphValidation: "Graph validation: %{summary}"
+Blueprint.History.FixErrors: Validation failed (%{summary}). Fix the errors listed in the Problems panel.
+Blueprint.History.GeneratingRust: Generating Rust event modules
+Blueprint.History.GeneratingRustSteps: "Steps: validate event nodes, compile graph, write events/events.rs, write events/mod.rs, refresh vars module"
+Blueprint.History.CompilingScript: Compiling to an engine script module
+Blueprint.History.CompilingScriptSteps: "Steps: build graph description, compile to a script module (the project's target/pulsar/scripts/<class id>/module.json)"
+Blueprint.History.DurationRust: "Duration: %{ms} ms | Outputs: %{events}, %{module}"
+Blueprint.History.DurationScript: "Duration: %{ms} ms | Output: %{output} | Run `cargo run` in your project to execute via the VM runtime"
+Blueprint.History.ModuleStore: the project's module store
+Blueprint.History.Successful: Compilation successful
+Blueprint.History.FailedTitle: Compilation failed
+Blueprint.History.FailedDetail: "Duration: %{ms} ms | Reason: %{error}"
+Blueprint.History.Aborted: Compilation aborted
+Blueprint.History.AbortedDetail: Editor panel closed before compile completed
+Blueprint.Validation.Passed: all checks passed
+Blueprint.Validation.OneError: 1 error
+Blueprint.Validation.Errors: "%{count} errors"
+Blueprint.Compile.NoClass: No class loaded — cannot compile
+Blueprint.Compile.ScriptFailed: "Script module compilation failed:\n%{errors}"
+Blueprint.Compile.NoEvents: No event nodes found in graph
+Blueprint.Compile.EventsDirFailed: "Failed to create events directory: %{error}"
+Blueprint.Compile.WriteFailed: "Failed to write %{file}: %{error}"
+Blueprint.Task.RecordAssets: Recording a Blueprint class's assets
+Blueprint.Save.Blocked: "Save blocked because the Blueprint source failed to load: %{error}"
+Blueprint.Save.NoPath: "Save failed: no file path set"
+Blueprint.Save.Failed: "Save failed: %{error}"
+Blueprint.Save.ReloadFailed: "Reload failed: %{error}"
+Blueprint.Save.Cancelled: Blueprint save cancelled
+Blueprint.Save.NoResult: Blueprint save task ended without reporting a result
+Blueprint.Save.NoReason: Blueprint save task failed without reporting a reason
+Blueprint.Task.SaveBlueprint: "Save Blueprint: %{file}"
+Blueprint.Task.WaitingSnapshot: Waiting for editor snapshot
+Blueprint.Task.PreparingGraph: Preparing Blueprint graph data
+Blueprint.Task.WritingGraph: Writing Blueprint graph
+Blueprint.Task.WritingPrefab: Writing prefab sidecar
+Blueprint.Task.RefreshingIndex: Refreshing Blueprint index
+Blueprint.Task.Saved: Blueprint saved
+Blueprint.Task.LoadingPalette: Loading Blueprint palette events
+Blueprint.Task.ReadingComponentAssets: Reading the components' assets
+Blueprint.Task.ReadingEvents: Reading other classes' events and the project's input
+Blueprint.Save.NoSnapshot: Blueprint save snapshot was not provided
+Blueprint.Graph.ExecOnly: execution pins only connect to execution pins
+Blueprint.Graph.CannotConnect: "%{from} cannot connect to %{to}"

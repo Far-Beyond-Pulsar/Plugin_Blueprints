@@ -21,7 +21,7 @@ use crate::ui_components::asset_inspector::{AssetInspectorRenderer, AssetInspect
 use crate::ui_components::properties::PropertiesRenderer;
 
 macro_rules! editor_panel_shell {
-    ($panel:ident, $panel_name:literal, $title:literal) => {
+    ($panel:ident, $panel_name:literal, $title:expr) => {
         pub struct $panel {
             editor: WeakEntity<BlueprintEditorPanel>,
             focus_handle: FocusHandle,
@@ -57,7 +57,11 @@ macro_rules! editor_panel_shell {
 }
 
 // Variables Panel
-editor_panel_shell!(VariablesPanel, "variables", "Variables");
+editor_panel_shell!(
+    VariablesPanel,
+    "variables",
+    rust_i18n::t!("Blueprint.Panel.Variables").to_string()
+);
 
 impl Render for VariablesPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -67,13 +71,17 @@ impl Render for VariablesPanel {
                 .bg(cx.theme().sidebar)
                 .child(editor.update(cx, |editor, cx| VariablesRenderer::render(editor, cx)))
         } else {
-            div().child("Editor not available")
+            div().child(rust_i18n::t!("Blueprint.Panel.EditorUnavailable").to_string())
         }
     }
 }
 
 // Trait implementation assignments for the current Blueprint class.
-editor_panel_shell!(ImplementedTraitsPanel, "implemented-traits", "Traits");
+editor_panel_shell!(
+    ImplementedTraitsPanel,
+    "implemented-traits",
+    rust_i18n::t!("Blueprint.Panel.Traits").to_string()
+);
 
 impl Render for ImplementedTraitsPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -85,13 +93,17 @@ impl Render for ImplementedTraitsPanel {
                     ImplementedTraitsRenderer::render(editor, window, cx)
                 }))
         } else {
-            div().child("Editor not available")
+            div().child(rust_i18n::t!("Blueprint.Panel.EditorUnavailable").to_string())
         }
     }
 }
 
 // Macros Panel
-editor_panel_shell!(MacrosPanel, "macros", "Macros");
+editor_panel_shell!(
+    MacrosPanel,
+    "macros",
+    rust_i18n::t!("Blueprint.Panel.Macros").to_string()
+);
 
 impl Render for MacrosPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -101,13 +113,17 @@ impl Render for MacrosPanel {
                 .bg(cx.theme().sidebar)
                 .child(editor.update(cx, |editor, cx| MacrosRenderer::render(editor, cx)))
         } else {
-            div().child("Editor not available")
+            div().child(rust_i18n::t!("Blueprint.Panel.EditorUnavailable").to_string())
         }
     }
 }
 
 // Events Panel
-editor_panel_shell!(EventsPanel, "events", "Events");
+editor_panel_shell!(
+    EventsPanel,
+    "events",
+    rust_i18n::t!("Blueprint.Panel.Events").to_string()
+);
 
 impl Render for EventsPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -117,13 +133,17 @@ impl Render for EventsPanel {
                 .bg(cx.theme().sidebar)
                 .child(editor.update(cx, |editor, cx| EventsRenderer::render(editor, cx)))
         } else {
-            div().child("Editor not available")
+            div().child(rust_i18n::t!("Blueprint.Panel.EditorUnavailable").to_string())
         }
     }
 }
 
 // Compiler Panel
-editor_panel_shell!(CompilerPanel, "compiler", "Compiler");
+editor_panel_shell!(
+    CompilerPanel,
+    "compiler",
+    rust_i18n::t!("Blueprint.Panel.Compiler").to_string()
+);
 
 impl Render for CompilerPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -132,7 +152,7 @@ impl Render for CompilerPanel {
                 .size_full()
                 .child(editor.update(cx, |editor, cx| editor.render_compiler_results(cx)))
         } else {
-            div().child("Editor not available")
+            div().child(rust_i18n::t!("Blueprint.Panel.EditorUnavailable").to_string())
         }
     }
 }
@@ -197,7 +217,7 @@ impl AssetInspectorPanel {
             } else {
                 (
                     AssetInspectorSnapshot {
-                        error: Some("Editor not available".to_string()),
+                        error: Some(rust_i18n::t!("Blueprint.Panel.EditorUnavailable").to_string()),
                         ..Default::default()
                     },
                     Vec::new(),
@@ -226,7 +246,7 @@ impl Render for AssetInspectorPanel {
                     AssetInspectorRenderer::render(editor, &snapshot, cx)
                 }))
         } else {
-            div().child("Editor not available")
+            div().child(rust_i18n::t!("Blueprint.Panel.EditorUnavailable").to_string())
         }
     }
 }
@@ -243,12 +263,18 @@ impl Panel for AssetInspectorPanel {
     }
 
     fn title(&self, _window: &Window, _cx: &App) -> AnyElement {
-        "Save Data".into_any_element()
+        rust_i18n::t!("Blueprint.Panel.SaveData")
+            .to_string()
+            .into_any_element()
     }
 }
 
 // Find Panel
-editor_panel_shell!(FindPanel, "find", "Find");
+editor_panel_shell!(
+    FindPanel,
+    "find",
+    rust_i18n::t!("Blueprint.Panel.Find").to_string()
+);
 
 impl Render for FindPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -257,13 +283,17 @@ impl Render for FindPanel {
                 .size_full()
                 .child(editor.update(cx, |editor, cx| editor.render_find_panel(cx)))
         } else {
-            div().child("Editor not available")
+            div().child(rust_i18n::t!("Blueprint.Panel.EditorUnavailable").to_string())
         }
     }
 }
 
 // Properties Panel
-editor_panel_shell!(PropertiesPanel, "properties", "Properties");
+editor_panel_shell!(
+    PropertiesPanel,
+    "properties",
+    rust_i18n::t!("Blueprint.Panel.Properties").to_string()
+);
 
 impl Render for PropertiesPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -275,13 +305,17 @@ impl Render for PropertiesPanel {
                     PropertiesRenderer::render(editor, _window, cx)
                 }))
         } else {
-            div().child("Editor not available")
+            div().child(rust_i18n::t!("Blueprint.Panel.EditorUnavailable").to_string())
         }
     }
 }
 
 // Prefab Hierarchy Panel
-editor_panel_shell!(PrefabHierarchyPanel, "prefab-hierarchy", "Components");
+editor_panel_shell!(
+    PrefabHierarchyPanel,
+    "prefab-hierarchy",
+    rust_i18n::t!("Blueprint.Panel.Components").to_string()
+);
 
 impl Render for PrefabHierarchyPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -291,7 +325,7 @@ impl Render for PrefabHierarchyPanel {
                 .bg(cx.theme().sidebar)
                 .child(editor.update(cx, |editor, cx| PrefabHierarchyRenderer::render(editor, cx)))
         } else {
-            div().child("Editor not available")
+            div().child(rust_i18n::t!("Blueprint.Panel.EditorUnavailable").to_string())
         }
     }
 }

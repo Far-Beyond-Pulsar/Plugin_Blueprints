@@ -63,17 +63,21 @@ impl PropertiesRenderer {
             ))
             .child(Self::render_card(
                 [
-                    Self::render_section_header("Macro Info", IconName::Info, cx)
-                        .px_3()
-                        .pt_3()
-                        .into_any_element(),
+                    Self::render_section_header(
+                        &rust_i18n::t!("Blueprint.Properties.MacroInfo").to_string(),
+                        IconName::Info,
+                        cx,
+                    )
+                    .px_3()
+                    .pt_3()
+                    .into_any_element(),
                     v_flex()
                         .w_full()
                         .p_3()
                         .gap_2p5()
                         .child(Self::render_info_row("ID", &macro_def.id, cx))
                         .child(Self::render_info_row(
-                            "Nodes",
+                            &rust_i18n::t!("Blueprint.Properties.Nodes").to_string(),
                             &macro_def.graph.nodes.len().to_string(),
                             cx,
                         ))
@@ -105,9 +109,15 @@ impl PropertiesRenderer {
             macro_def.interface.outputs.clone()
         };
         let (title, add_label) = if is_input {
-            ("Inputs", "Add Input")
+            (
+                rust_i18n::t!("Blueprint.Common.Inputs").to_string(),
+                rust_i18n::t!("Blueprint.Properties.AddInput").to_string(),
+            )
         } else {
-            ("Outputs", "Add Output")
+            (
+                rust_i18n::t!("Blueprint.Common.Outputs").to_string(),
+                rust_i18n::t!("Blueprint.Properties.AddOutput").to_string(),
+            )
         };
 
         let mid = macro_id.to_string();
@@ -120,7 +130,7 @@ impl PropertiesRenderer {
 
         Self::render_card(
             [
-                Self::render_section_header(title, IconName::ArrowRight, cx)
+                Self::render_section_header(&title, IconName::ArrowRight, cx)
                     .px_3()
                     .pt_3()
                     .into_any_element(),
@@ -138,7 +148,11 @@ impl PropertiesRenderer {
                             div()
                                 .text_xs()
                                 .text_color(cx.theme().muted_foreground)
-                                .child(if is_input { "No inputs" } else { "No outputs" }),
+                                .child(if is_input {
+                                    rust_i18n::t!("Blueprint.Properties.NoInputs").to_string()
+                                } else {
+                                    rust_i18n::t!("Blueprint.Properties.NoOutputs").to_string()
+                                }),
                         )
                     })
                     .child(
@@ -175,7 +189,10 @@ impl PropertiesRenderer {
         let type_key = (macro_id.to_string(), pin_index, is_input);
 
         if !panel.macro_pin_name_inputs.contains_key(&name_key) {
-            let input = cx.new(|cx| InputState::new(window, cx).placeholder("Name..."));
+            let input = cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder(rust_i18n::t!("Blueprint.Common.Name...").to_string())
+            });
             input.update(cx, |state, cx| {
                 state.set_value(&pin.name, window, cx);
             });
@@ -214,7 +231,10 @@ impl PropertiesRenderer {
         }
 
         if !panel.macro_pin_type_inputs.contains_key(&type_key) {
-            let input = cx.new(|cx| InputState::new(window, cx).placeholder("Type..."));
+            let input = cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder(rust_i18n::t!("Blueprint.Common.Type...").to_string())
+            });
             input.update(cx, |state, cx| {
                 state.set_value(&pin.data_type.to_string(), window, cx);
             });
@@ -257,10 +277,14 @@ impl PropertiesRenderer {
         let type_input = panel.macro_pin_type_inputs.get(&type_key).cloned();
         let field = format!("macros/@{macro_id}/pins/@{}", pin.id);
         if let Some(input) = &name_input {
-            panel.share.caret(input, &format!("{field}/name"), window, cx);
+            panel
+                .share
+                .caret(input, &format!("{field}/name"), window, cx);
         }
         if let Some(input) = &type_input {
-            panel.share.caret(input, &format!("{field}/type"), window, cx);
+            panel
+                .share
+                .caret(input, &format!("{field}/type"), window, cx);
         }
         let pin_id = pin.id.clone();
         let mid = macro_id.to_string();

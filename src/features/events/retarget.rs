@@ -44,23 +44,32 @@ pub struct Orphan {
 impl Orphan {
     pub fn title(&self) -> String {
         match self.gone {
-            Gone::Action => format!("`{}` is gone", self.name),
-            Gone::Component => format!("`{}` no longer offers `{}`", self.name, self.family_id),
+            Gone::Action => {
+                rust_i18n::t!("Blueprint.Orphan.ActionGone", name = self.name).to_string()
+            }
+            Gone::Component => rust_i18n::t!(
+                "Blueprint.Orphan.ComponentGone",
+                name = self.name,
+                family = self.family_id
+            )
+            .to_string(),
         }
     }
 
     pub fn detail(&self) -> String {
         match self.gone {
-            Gone::Action => format!(
-                "An `{}` node listens to `{}`, which nothing offers now (renamed or removed). \
-                 Retarget the node, or restore `{}`.",
-                self.family_id, self.name, self.name
-            ),
-            Gone::Component => format!(
-                "An `{}` node's events come from a component the class no longer has, or whose \
-                 asset cannot be read. Restore `{}`, or delete the node.",
-                self.family_id, self.name
-            ),
+            Gone::Action => rust_i18n::t!(
+                "Blueprint.Orphan.ActionDetail",
+                family = self.family_id,
+                name = self.name
+            )
+            .to_string(),
+            Gone::Component => rust_i18n::t!(
+                "Blueprint.Orphan.ComponentDetail",
+                family = self.family_id,
+                name = self.name
+            )
+            .to_string(),
         }
     }
 }
@@ -173,7 +182,7 @@ pub fn findings(
                         column: 0,
                     })
                     .action(
-                        "Show node",
+                        rust_i18n::t!("Blueprint.Orphan.ShowNode").to_string(),
                         action(
                             "show",
                             NodeRequest::Show {
@@ -186,7 +195,10 @@ pub fn findings(
                     node: node.id.clone(),
                     choice: choice.clone(),
                 };
-                finding = finding.action(format!("Retarget to {label}"), action(choice, request));
+                finding = finding.action(
+                    rust_i18n::t!("Blueprint.Orphan.RetargetTo", target = label).to_string(),
+                    action(choice, request),
+                );
             }
             finding
         })

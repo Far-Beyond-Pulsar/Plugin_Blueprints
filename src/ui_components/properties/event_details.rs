@@ -49,7 +49,9 @@ impl PropertiesRenderer {
                                 .text_xs()
                                 .font_semibold()
                                 .text_color(cx.theme().warning)
-                                .child("Custom Event"),
+                                .child(
+                                    rust_i18n::t!("Blueprint.Properties.CustomEvent").to_string(),
+                                ),
                         )
                         .into_any_element(),
                 ],
@@ -61,10 +63,14 @@ impl PropertiesRenderer {
             .when(!event_def.return_type.is_empty(), |el| {
                 el.child(Self::render_card(
                     [
-                        Self::render_section_header("Return Type", IconName::ArrowRight, cx)
-                            .px_3()
-                            .pt_3()
-                            .into_any_element(),
+                        Self::render_section_header(
+                            &rust_i18n::t!("Blueprint.Properties.ReturnType").to_string(),
+                            IconName::ArrowRight,
+                            cx,
+                        )
+                        .px_3()
+                        .pt_3()
+                        .into_any_element(),
                         div()
                             .w_full()
                             .p_3()
@@ -78,10 +84,14 @@ impl PropertiesRenderer {
             })
             .child(Self::render_card(
                 [
-                    Self::render_section_header("Event Info", IconName::Info, cx)
-                        .px_3()
-                        .pt_3()
-                        .into_any_element(),
+                    Self::render_section_header(
+                        &rust_i18n::t!("Blueprint.Properties.EventInfo").to_string(),
+                        IconName::Info,
+                        cx,
+                    )
+                    .px_3()
+                    .pt_3()
+                    .into_any_element(),
                     v_flex()
                         .w_full()
                         .p_3()
@@ -120,10 +130,14 @@ impl PropertiesRenderer {
 
         Self::render_card(
             [
-                Self::render_section_header("Fields", IconName::List, cx)
-                    .px_3()
-                    .pt_3()
-                    .into_any_element(),
+                Self::render_section_header(
+                    &rust_i18n::t!("Blueprint.Properties.Fields").to_string(),
+                    IconName::List,
+                    cx,
+                )
+                .px_3()
+                .pt_3()
+                .into_any_element(),
                 v_flex()
                     .w_full()
                     .p_3()
@@ -136,13 +150,13 @@ impl PropertiesRenderer {
                             div()
                                 .text_xs()
                                 .text_color(cx.theme().muted_foreground)
-                                .child("No fields"),
+                                .child(rust_i18n::t!("Blueprint.Properties.NoFields").to_string()),
                         )
                     })
                     .child(
                         h_flex().w_full().pt_1().child(
                             ui::button::Button::new(format!("add-event-field-{}", event_uid))
-                                .label("Add Field")
+                                .label(rust_i18n::t!("Blueprint.Properties.AddField").to_string())
                                 .icon(IconName::Plus)
                                 .ghost()
                                 .xsmall()
@@ -169,7 +183,10 @@ impl PropertiesRenderer {
         let type_key = (event_uid.to_string(), field_index);
 
         if !panel.event_field_name_inputs.contains_key(&name_key) {
-            let input = cx.new(|cx| InputState::new(window, cx).placeholder("Name..."));
+            let input = cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder(rust_i18n::t!("Blueprint.Common.Name...").to_string())
+            });
             input.update(cx, |state, cx| {
                 state.set_value(&field.name, window, cx);
             });
@@ -202,7 +219,10 @@ impl PropertiesRenderer {
         }
 
         if !panel.event_field_type_inputs.contains_key(&type_key) {
-            let input = cx.new(|cx| InputState::new(window, cx).placeholder("Type..."));
+            let input = cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder(rust_i18n::t!("Blueprint.Common.Type...").to_string())
+            });
             input.update(cx, |state, cx| {
                 state.set_value(&field.type_name, window, cx);
             });
@@ -238,10 +258,14 @@ impl PropertiesRenderer {
         let type_input = panel.event_field_type_inputs.get(&type_key).cloned();
         let field = format!("events/@{event_uid}/fields/{field_index}");
         if let Some(input) = &name_input {
-            panel.share.caret(input, &format!("{field}/name"), window, cx);
+            panel
+                .share
+                .caret(input, &format!("{field}/name"), window, cx);
         }
         if let Some(input) = &type_input {
-            panel.share.caret(input, &format!("{field}/type"), window, cx);
+            panel
+                .share
+                .caret(input, &format!("{field}/type"), window, cx);
         }
         let uid = event_uid.to_string();
 
