@@ -177,8 +177,10 @@ impl GraphCanvasPanel {
         })
         .detach();
 
-        let comment_text_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Comment text..."));
+        let comment_text_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(rust_i18n::t!("Blueprint.Graph.CommentPlaceholder").to_string())
+        });
         cx.subscribe_in(
             &comment_text_input,
             window,
@@ -192,8 +194,10 @@ impl GraphCanvasPanel {
         )
         .detach();
 
-        let zip_tie_length_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Straight length (graph units)"));
+        let zip_tie_length_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(rust_i18n::t!("Blueprint.Graph.StraightLengthPlaceholder").to_string())
+        });
         cx.subscribe_in(
             &zip_tie_length_input,
             window,
@@ -601,7 +605,8 @@ impl GraphCanvasPanel {
 
     /// Who else is on this graph.
     pub(crate) fn set_peers(&mut self, peers: Vec<RemotePresence>, cx: &mut Context<Self>) {
-        self.canvas.update(cx, |canvas, cx| canvas.set_peers(peers, cx));
+        self.canvas
+            .update(cx, |canvas, cx| canvas.set_peers(peers, cx));
     }
 
     fn notify_editor_changed(&mut self, cx: &mut Context<Self>) {

@@ -195,11 +195,15 @@ impl ValidationReport {
 
     pub fn summary(&self) -> String {
         if self.diagnostics.is_empty() {
-            "all checks passed".to_string()
+            rust_i18n::t!("Blueprint.Validation.Passed").to_string()
         } else if self.diagnostics.len() == 1 {
-            "1 error".to_string()
+            rust_i18n::t!("Blueprint.Validation.OneError").to_string()
         } else {
-            format!("{} errors", self.diagnostics.len())
+            rust_i18n::t!(
+                "Blueprint.Validation.Errors",
+                count = self.diagnostics.len()
+            )
+            .to_string()
         }
     }
 

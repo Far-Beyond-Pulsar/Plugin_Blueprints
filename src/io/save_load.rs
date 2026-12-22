@@ -297,7 +297,7 @@ impl BlueprintEditorPanel {
         if let Some(error) = self.load_error.as_deref() {
             self.compilation_status.state = CompilationState::Error;
             self.compilation_status.message =
-                format!("Save blocked because the Blueprint source failed to load: {error}");
+                rust_i18n::t!("Blueprint.Save.Blocked", error = error).to_string();
             cx.notify();
             return;
         }
@@ -311,7 +311,7 @@ impl BlueprintEditorPanel {
         let Some(path) = file_path else {
             tracing::warn!(">>> plugin_save: No save path set - cannot save blueprint");
             self.compilation_status.state = CompilationState::Error;
-            self.compilation_status.message = "Save failed: no file path set".to_string();
+            self.compilation_status.message = rust_i18n::t!("Blueprint.Save.NoPath").to_string();
             cx.notify();
             return;
         };
@@ -336,28 +336,35 @@ impl BlueprintEditorPanel {
         let task_queue = editor_task_queue::global().clone();
         let task_id = task_queue.submit(
             editor_task_queue::TaskDescription::new(
-                format!(
-                    "Save Blueprint: {}",
-                    target_path
+                rust_i18n::t!(
+                    "Blueprint.Task.SaveBlueprint",
+                    file = target_path
                         .file_name()
                         .and_then(|name| name.to_str())
                         .unwrap_or("graph")
-                ),
+                )
+                .to_string(),
                 "Blueprints",
                 editor_task_queue::TaskDuration::Long,
             ),
             move |task| {
                 let result = (|| -> Result<Option<String>, String> {
-                    task.report_progress(0.02, "Waiting for editor snapshot");
+                    task.report_progress(
+                        0.02,
+                        rust_i18n::t!("Blueprint.Task.WaitingSnapshot").to_string(),
+                    );
                     if task.is_cancelled() {
-                        return Err("Blueprint save cancelled".to_string());
+                        return Err(rust_i18n::t!("Blueprint.Save.Cancelled").to_string());
                     }
 
                     let (snapshot, prefab_snapshot) = smol::block_on(snapshot_rx.recv())
-                        .map_err(|_| "Blueprint save snapshot was not provided".to_string())??;
-                    task.report_progress(0.05, "Preparing Blueprint graph data");
+                        .map_err(|_| rust_i18n::t!("Blueprint.Save.NoSnapshot").to_string())??;
+                    task.report_progress(
+                        0.05,
+                        rust_i18n::t!("Blueprint.Task.PreparingGraph").to_string(),
+                    );
                     if task.is_cancelled() {
-                        return Err("Blueprint save cancelled".to_string());
+                        return Err(rust_i18n::t!("Blueprint.Save.Cancelled").to_string());
                     }
 
                     let prefab_json = prefab_snapshot.map(|prefab_snapshot| {
@@ -378,15 +385,21 @@ impl BlueprintEditorPanel {
                     let asset = snapshot.into_asset()?;
                     let content = serialize_blueprint_asset(&asset)?;
                     if task.is_cancelled() {
-                        return Err("Blueprint save cancelled".to_string());
+                        return Err(rust_i18n::t!("Blueprint.Save.Cancelled").to_string());
                     }
-                    task.report_progress(0.45, "Writing Blueprint graph");
+                    task.report_progress(
+                        0.45,
+                        rust_i18n::t!("Blueprint.Task.WritingGraph").to_string(),
+                    );
                     persist_blueprint_content(&task_path, &content)?;
 
                     if task.is_cancelled() {
-                        return Err("Blueprint save cancelled".to_string());
+                        return Err(rust_i18n::t!("Blueprint.Save.Cancelled").to_string());
                     }
-                    task.report_progress(0.7, "Writing prefab sidecar");
+                    task.report_progress(
+                        0.7,
+                        rust_i18n::t!("Blueprint.Task.WritingPrefab").to_string(),
+                    );
                     let prefab_error = prefab_json.and_then(|result| {
                         result
                             .and_then(|write| persist_prefab_sidecar(&write))
@@ -396,11 +409,14 @@ impl BlueprintEditorPanel {
                         tracing::warn!("Failed to save prefab sidecar: {error}");
                     }
 
-                    task.report_progress(0.9, "Refreshing Blueprint index");
+                    task.report_progress(
+                        0.9,
+                        rust_i18n::t!("Blueprint.Task.RefreshingIndex").to_string(),
+                    );
                     refresh_blueprint_trait_index_at(project_root.as_deref(), &task_path);
 
                     tracing::info!(">>> plugin_save: SUCCESS wrote to {:?}", task_path);
-                    task.report_progress(1.0, "Blueprint saved");
+                    task.report_progress(1.0, rust_i18n::t!("Blueprint.Task.Saved").to_string());
                     Ok(prefab_error)
                 })();
                 match result {
@@ -462,9 +478,7 @@ impl BlueprintEditorPanel {
                 match completion_rx.try_recv() {
                     Ok(result) => break result,
                     Err(smol::channel::TryRecvError::Closed) => {
-                        break Err(
-                            "Blueprint save task ended without reporting a result".to_string()
-                        );
+                        break Err(rust_i18n::t!("Blueprint.Save.NoResult").to_string());
                     }
                     Err(smol::channel::TryRecvError::Empty) => {}
                 }
@@ -475,17 +489,15 @@ impl BlueprintEditorPanel {
                     .find(|task| task.id == task_id);
                 match task_state.map(|task| (task.status, task.error)) {
                     Some((editor_task_queue::TaskStatus::Cancelled, _)) => {
-                        break Err("Blueprint save cancelled".to_string());
+                        break Err(rust_i18n::t!("Blueprint.Save.Cancelled").to_string());
                     }
                     Some((editor_task_queue::TaskStatus::Failed, error)) => {
                         break Err(error.unwrap_or_else(|| {
-                            "Blueprint save task failed without reporting a reason".to_string()
+                            rust_i18n::t!("Blueprint.Save.NoReason").to_string()
                         }));
                     }
                     Some((editor_task_queue::TaskStatus::Succeeded, _)) => {
-                        break Err(
-                            "Blueprint save task ended without reporting a result".to_string()
-                        );
+                        break Err(rust_i18n::t!("Blueprint.Save.NoResult").to_string());
                     }
                     Some((editor_task_queue::TaskStatus::Queued, _))
                     | Some((editor_task_queue::TaskStatus::Running, _))
@@ -526,7 +538,8 @@ impl BlueprintEditorPanel {
                         tracing::error!(">>> plugin_save: FAILED to save blueprint: {error}");
                         panel.is_dirty = true;
                         panel.compilation_status.state = CompilationState::Error;
-                        panel.compilation_status.message = format!("Save failed: {error}");
+                        panel.compilation_status.message =
+                            rust_i18n::t!("Blueprint.Save.Failed", error = error).to_string();
                     }
                 }
                 cx.notify();
@@ -538,7 +551,8 @@ impl BlueprintEditorPanel {
     fn report_save_preparation_error(&mut self, error: String, cx: &mut Context<Self>) {
         tracing::error!(">>> plugin_save: FAILED to prepare blueprint save: {error}");
         self.compilation_status.state = CompilationState::Error;
-        self.compilation_status.message = format!("Save failed: {error}");
+        self.compilation_status.message =
+            rust_i18n::t!("Blueprint.Save.Failed", error = error).to_string();
         cx.notify();
     }
 
@@ -564,7 +578,9 @@ impl BlueprintEditorPanel {
                 Err(e) => {
                     tracing::error!(">>> plugin_reload: FAILED: {}", e);
                     self.compilation_status.state = CompilationState::Error;
-                    self.compilation_status.message = format!("Reload failed: {}", e);
+                    self.compilation_status.message =
+                        rust_i18n::t!("Blueprint.Save.ReloadFailed", error = e.to_string())
+                            .to_string();
                     cx.notify();
                 }
             }

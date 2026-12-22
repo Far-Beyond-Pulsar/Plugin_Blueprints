@@ -116,45 +116,51 @@ impl HierarchyItem for EventHierarchyItem {
         let panel2 = panel.clone();
         let uid2 = uid.clone();
 
-        menu.menu_handler("Rename Event", move |_window, cx| {
-            if let Some(p) = panel.upgrade() {
-                p.update(cx, |panel, cx| {
-                    let current = panel
-                        .local_event_defs
-                        .iter()
-                        .find(|d| d.uid == uid)
-                        .map(|d| d.name.clone())
-                        .unwrap_or_default();
-                    panel.renaming_target = Some(RenameTarget::Event(uid.clone()));
-                    panel.rename_input.update(cx, |input, cx| {
-                        input.set_value(current, _window, cx);
-                        input.focus(_window, cx);
+        menu.menu_handler(
+            rust_i18n::t!("Blueprint.Events.Rename").to_string(),
+            move |_window, cx| {
+                if let Some(p) = panel.upgrade() {
+                    p.update(cx, |panel, cx| {
+                        let current = panel
+                            .local_event_defs
+                            .iter()
+                            .find(|d| d.uid == uid)
+                            .map(|d| d.name.clone())
+                            .unwrap_or_default();
+                        panel.renaming_target = Some(RenameTarget::Event(uid.clone()));
+                        panel.rename_input.update(cx, |input, cx| {
+                            input.set_value(current, _window, cx);
+                            input.focus(_window, cx);
+                        });
+                        let name = format!("events/@{uid}/name");
+                        panel.share.caret(&panel.rename_input, &name, _window, cx);
+                        cx.notify();
                     });
-                    let name = format!("events/@{uid}/name");
-                    panel.share.caret(&panel.rename_input, &name, _window, cx);
-                    cx.notify();
-                });
-            }
-        })
-        .menu_handler("Delete Event", move |_window, cx| {
-            if let Some(p) = panel2.upgrade() {
-                let win_handle = _window.window_handle();
-                p.update(cx, |panel, cx| {
-                    panel.delete_event_def(&uid2);
-                    cx.notify();
-                });
-                let p2 = panel2.clone();
-                cx.defer(move |cx| {
-                    let _ = cx.update_window(win_handle, |_, window, cx| {
-                        if let Some(p) = p2.upgrade() {
-                            p.update(cx, |panel, cx| {
-                                panel.sync_all_events(window, cx);
-                            });
-                        }
+                }
+            },
+        )
+        .menu_handler(
+            rust_i18n::t!("Blueprint.Events.Delete").to_string(),
+            move |_window, cx| {
+                if let Some(p) = panel2.upgrade() {
+                    let win_handle = _window.window_handle();
+                    p.update(cx, |panel, cx| {
+                        panel.delete_event_def(&uid2);
+                        cx.notify();
                     });
-                });
-            }
-        })
+                    let p2 = panel2.clone();
+                    cx.defer(move |cx| {
+                        let _ = cx.update_window(win_handle, |_, window, cx| {
+                            if let Some(p) = p2.upgrade() {
+                                p.update(cx, |panel, cx| {
+                                    panel.sync_all_events(window, cx);
+                                });
+                            }
+                        });
+                    });
+                }
+            },
+        )
     }
 }
 

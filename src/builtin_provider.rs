@@ -30,7 +30,7 @@ impl BuiltinEditorProvider for BlueprintEditorBuiltinProvider {
     fn editors(&self) -> Vec<EditorMetadata> {
         vec![EditorMetadata {
             id: EditorId::new("blueprint-editor"),
-            display_name: "Blueprint Editor".into(),
+            display_name: rust_i18n::t!("Blueprint.Editor.Title").to_string(),
             supported_file_types: vec![FileTypeId::new("class")],
         }]
     }
@@ -42,7 +42,6 @@ impl BuiltinEditorProvider for BlueprintEditorBuiltinProvider {
     fn ai_tools(&self) -> Vec<AiToolDefinition> {
         crate::BlueprintEditorPlugin::default().ai_tools()
     }
-
 
     fn capabilities_for_file(&self, file_path: &Path) -> Vec<String> {
         crate::BlueprintEditorPlugin::default().capabilities_for_file(file_path)

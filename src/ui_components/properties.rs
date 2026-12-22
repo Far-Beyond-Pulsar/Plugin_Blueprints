@@ -64,7 +64,10 @@ impl PropertiesRenderer {
             });
             let (name, input) = {
                 let canvas = canvas.read(cx);
-                (canvas.comment_caret_name(cx), canvas.comment_text_input.clone())
+                (
+                    canvas.comment_caret_name(cx),
+                    canvas.comment_text_input.clone(),
+                )
             };
             if let Some(name) = name {
                 panel.share.caret(&input, &name, window, cx);
@@ -139,21 +142,29 @@ impl PropertiesRenderer {
         selection_kind: SelectionKind,
         cx: &Context<BlueprintEditorPanel>,
     ) -> impl IntoElement {
-        let (title, badge) = match &selection_kind {
-            SelectionKind::PrefabComponent => ("Properties", "Component"),
-            SelectionKind::Macro => ("Properties", "Macro"),
-            SelectionKind::Event => ("Properties", "Event"),
-            SelectionKind::Variable => ("Properties", "Variable"),
-            SelectionKind::GraphNode(_) => ("Properties", "Node"),
-            SelectionKind::Comment(_) => ("Properties", "Comment"),
-            SelectionKind::ZipTie(_) => ("Properties", "Zip Tie"),
-            SelectionKind::Multi => ("Properties", "Multiple"),
-            SelectionKind::None => ("Properties", "None"),
+        let badge = match &selection_kind {
+            SelectionKind::PrefabComponent => {
+                rust_i18n::t!("Blueprint.Properties.Component").to_string()
+            }
+            SelectionKind::Macro => rust_i18n::t!("Blueprint.Properties.Macro").to_string(),
+            SelectionKind::Event => rust_i18n::t!("Blueprint.Common.Event").to_string(),
+            SelectionKind::Variable => rust_i18n::t!("Blueprint.Common.Variable").to_string(),
+            SelectionKind::GraphNode(_) => rust_i18n::t!("Blueprint.Properties.Node").to_string(),
+            SelectionKind::Comment(_) => rust_i18n::t!("Blueprint.Common.Comment").to_string(),
+            SelectionKind::ZipTie(_) => rust_i18n::t!("Blueprint.Properties.ZipTie").to_string(),
+            SelectionKind::Multi => rust_i18n::t!("Blueprint.Properties.Multiple").to_string(),
+            SelectionKind::None => rust_i18n::t!("Blueprint.Properties.None").to_string(),
         };
 
         let has_selection = !matches!(selection_kind, SelectionKind::None);
 
-        properties_inspector::render_header(title, has_selection, badge, "properties-more", cx)
+        properties_inspector::render_header(
+            rust_i18n::t!("Blueprint.Panel.Properties").to_string(),
+            has_selection,
+            badge,
+            "properties-more",
+            cx,
+        )
     }
 
     fn render_properties_content(
@@ -340,7 +351,7 @@ impl PropertiesRenderer {
                         .pb_3()
                         .text_sm()
                         .text_color(cx.theme().warning)
-                        .child("This component class is not available in the reflection registry.")
+                        .child(rust_i18n::t!("Blueprint.Properties.ClassMissing").to_string())
                         .into_any_element()
                 } else {
                     let (mut uncategorized, categorized) = group_rows_by_category(row_data);
@@ -524,7 +535,7 @@ impl PropertiesRenderer {
                                 .text_xs()
                                 .font_semibold()
                                 .text_color(cx.theme().info)
-                                .child("Variable"),
+                                .child(rust_i18n::t!("Blueprint.Common.Variable").to_string()),
                         )
                         .into_any_element(),
                 ],
@@ -533,17 +544,25 @@ impl PropertiesRenderer {
             // Variable Info card
             .child(Self::render_card(
                 [
-                    Self::render_section_header("Variable Info", IconName::Info, cx)
-                        .px_3()
-                        .pt_3()
-                        .into_any_element(),
+                    Self::render_section_header(
+                        &rust_i18n::t!("Blueprint.Properties.VariableInfo").to_string(),
+                        IconName::Info,
+                        cx,
+                    )
+                    .px_3()
+                    .pt_3()
+                    .into_any_element(),
                     v_flex()
                         .w_full()
                         .p_3()
                         .gap_2p5()
-                        .child(Self::render_info_row("Type", &var.var_type, cx))
                         .child(Self::render_info_row(
-                            "Default Value",
+                            &rust_i18n::t!("Blueprint.Common.Type").to_string(),
+                            &var.var_type,
+                            cx,
+                        ))
+                        .child(Self::render_info_row(
+                            &rust_i18n::t!("Blueprint.Properties.DefaultValue").to_string(),
                             &var.default_value.clone().unwrap_or_else(|| "—".to_string()),
                             cx,
                         ))
@@ -573,8 +592,8 @@ impl PropertiesRenderer {
         {
             fields.push(PropDesc::graph_field(
                 "parameters",
-                "Event Parameters",
-                "Event",
+                rust_i18n::t!("Blueprint.Properties.EventParameters").to_string(),
+                &rust_i18n::t!("Blueprint.Common.Event").to_string(),
                 0,
                 false,
             ));
@@ -583,7 +602,7 @@ impl PropertiesRenderer {
             PropDesc::graph_field(
                 &pin.id,
                 Self::format_property_name(&pin.name),
-                "Inputs",
+                &rust_i18n::t!("Blueprint.Common.Inputs").to_string(),
                 1,
                 false,
             )
@@ -592,7 +611,7 @@ impl PropertiesRenderer {
             PropDesc::graph_field(
                 &pin.id,
                 Self::format_property_name(&pin.name),
-                "Outputs",
+                &rust_i18n::t!("Blueprint.Common.Outputs").to_string(),
                 2,
                 true,
             )
@@ -604,11 +623,29 @@ impl PropertiesRenderer {
             .collect();
         keys.sort_unstable();
         fields.extend(keys.into_iter().map(|key| {
-            PropDesc::graph_field(key, Self::format_property_name(key), "Properties", 3, false)
+            PropDesc::graph_field(
+                key,
+                Self::format_property_name(key),
+                &rust_i18n::t!("Blueprint.Panel.Properties").to_string(),
+                3,
+                false,
+            )
         }));
+        // The names are what `render_inspector_row` matches; labels are drawn.
+        let info = rust_i18n::t!("Blueprint.Properties.NodeInfo").to_string();
         fields.extend(
-            ["Node ID", "Position", "Size"]
-                .map(|label| PropDesc::graph_field(label, label, "Node Info", 4, true)),
+            [
+                (
+                    "Node ID",
+                    rust_i18n::t!("Blueprint.Properties.NodeId").to_string(),
+                ),
+                (
+                    "Position",
+                    rust_i18n::t!("Blueprint.Common.Position").to_string(),
+                ),
+                ("Size", rust_i18n::t!("Blueprint.Common.Size").to_string()),
+            ]
+            .map(|(name, label)| PropDesc::graph_field(name, label, &info, 4, true)),
         );
         let card = CardDesc {
             key: node.definition_id.clone(),
@@ -659,27 +696,29 @@ impl PropertiesRenderer {
         };
         let entity = cx.entity();
         let element = match field.category.as_deref() {
-            Some("Event") => {
+            Some(c) if c == rust_i18n::t!("Blueprint.Common.Event") => {
                 crate::features::events::asset_events::family_of_node_type(&node.definition_id)
                     .and_then(|id| canvas.bp_profile.event_family(id))
                     .map(|family| Self::render_family_params(&entity, &family, &node, cx))
             }
-            Some("Inputs") => node
+            Some(c) if c == rust_i18n::t!("Blueprint.Common.Inputs") => node
                 .inputs
                 .iter()
                 .find(|pin| pin.id == field.name)
                 .map(|pin| {
                     Self::render_input_pin_row(canvas, &entity, &node, pin, false, window, cx)
                 }),
-            Some("Outputs") => node
+            Some(c) if c == rust_i18n::t!("Blueprint.Common.Outputs") => node
                 .outputs
                 .iter()
                 .find(|pin| pin.id == field.name)
                 .map(|pin| Self::render_pin_row(pin, cx).into_any_element()),
-            Some("Properties") => node.properties.get(&field.name).map(|value| {
-                Self::render_property_field(&field.name, value, cx).into_any_element()
-            }),
-            Some("Node Info") => {
+            Some(c) if c == rust_i18n::t!("Blueprint.Panel.Properties") => {
+                node.properties.get(&field.name).map(|value| {
+                    Self::render_property_field(&field.name, value, cx).into_any_element()
+                })
+            }
+            Some(c) if c == rust_i18n::t!("Blueprint.Properties.NodeInfo") => {
                 let value = match field.name.as_str() {
                     "Node ID" => node.id.clone(),
                     "Position" => format!("({:.0}, {:.0})", node.position.x, node.position.y),
@@ -714,10 +753,14 @@ impl PropertiesRenderer {
         };
         Self::render_card(
             [
-                Self::render_section_header("Zip Tie", IconName::Link, cx)
-                    .px_3()
-                    .pt_3()
-                    .into_any_element(),
+                Self::render_section_header(
+                    &rust_i18n::t!("Blueprint.Properties.ZipTie").to_string(),
+                    IconName::Link,
+                    cx,
+                )
+                .px_3()
+                .pt_3()
+                .into_any_element(),
                 v_flex()
                     .w_full()
                     .p_3()
@@ -730,17 +773,20 @@ impl PropertiesRenderer {
                                     .text_xs()
                                     .font_semibold()
                                     .text_color(cx.theme().muted_foreground)
-                                    .child("Straight-through length (graph units)"),
+                                    .child(
+                                        rust_i18n::t!("Blueprint.Properties.StraightLength")
+                                            .to_string(),
+                                    ),
                             )
                             .child(div().w_full().child(input)),
                     )
                     .child(Self::render_info_row(
-                        "Clamped wires",
+                        &rust_i18n::t!("Blueprint.Properties.ClampedWires").to_string(),
                         &wire_count.to_string(),
                         cx,
                     ))
                     .child(Self::render_info_row(
-                        "Position",
+                        &rust_i18n::t!("Blueprint.Common.Position").to_string(),
                         &format!("({:.1}, {:.1})", position.0, position.1),
                         cx,
                     ))
@@ -815,7 +861,7 @@ impl PropertiesRenderer {
                                 .text_xs()
                                 .font_semibold()
                                 .text_color(comment_color)
-                                .child("Comment"),
+                                .child(rust_i18n::t!("Blueprint.Common.Comment").to_string()),
                         )
                         .into_any_element(),
                 ],
@@ -824,7 +870,7 @@ impl PropertiesRenderer {
             // Comment Properties card
             .child(Self::render_card(
                 [
-                    Self::render_section_header("Comment Properties", IconName::Settings, cx)
+                    Self::render_section_header(&rust_i18n::t!("Blueprint.Properties.CommentProperties").to_string(), IconName::Settings, cx)
                         .px_3()
                         .pt_3()
                         .into_any_element(),
@@ -840,7 +886,7 @@ impl PropertiesRenderer {
                                         .text_xs()
                                         .font_semibold()
                                         .text_color(cx.theme().muted_foreground)
-                                        .child("Name"),
+                                        .child(rust_i18n::t!("Blueprint.Common.Name").to_string()),
                                 )
                                 .child(
                                     comment_text_input
@@ -850,7 +896,7 @@ impl PropertiesRenderer {
                                                 .w_full()
                                                 .text_sm()
                                                 .text_color(cx.theme().muted_foreground)
-                                                .child("No comment editor available")
+                                                .child(rust_i18n::t!("Blueprint.Properties.NoCommentEditor").to_string())
                                                 .into_any_element()
                                         }),
                                 ),
@@ -863,7 +909,7 @@ impl PropertiesRenderer {
                                         .text_xs()
                                         .font_semibold()
                                         .text_color(cx.theme().muted_foreground)
-                                        .child("Color"),
+                                        .child(rust_i18n::t!("Blueprint.Common.Color").to_string()),
                                 )
                                 .child(
                                     h_flex()
@@ -893,7 +939,7 @@ impl PropertiesRenderer {
                                                     div()
                                                         .text_xs()
                                                         .text_color(cx.theme().muted_foreground)
-                                                        .child("Color picker unavailable")
+                                                        .child(rust_i18n::t!("Blueprint.Properties.NoColorPicker").to_string())
                                                         .into_any_element()
                                                 }),
                                         ),
@@ -906,7 +952,7 @@ impl PropertiesRenderer {
             // Comment Info card
             .child(Self::render_card(
                 [
-                    Self::render_section_header("Comment Info", IconName::Info, cx)
+                    Self::render_section_header(&rust_i18n::t!("Blueprint.Properties.CommentInfo").to_string(), IconName::Info, cx)
                         .px_3()
                         .pt_3()
                         .into_any_element(),
@@ -914,19 +960,19 @@ impl PropertiesRenderer {
                         .w_full()
                         .p_3()
                         .gap_2p5()
-                        .child(Self::render_info_row("Comment ID", &comment.id, cx))
+                        .child(Self::render_info_row(&rust_i18n::t!("Blueprint.Properties.CommentId").to_string(), &comment.id, cx))
                         .child(Self::render_info_row(
-                            "Position",
+                            &rust_i18n::t!("Blueprint.Common.Position").to_string(),
                             &format!("({:.0}, {:.0})", comment.position.x, comment.position.y),
                             cx,
                         ))
                         .child(Self::render_info_row(
-                            "Size",
+                            &rust_i18n::t!("Blueprint.Common.Size").to_string(),
                             &format!("{:.0} × {:.0} px", comment.size.width, comment.size.height),
                             cx,
                         ))
                         .child(Self::render_info_row(
-                            "Contained Nodes",
+                            &rust_i18n::t!("Blueprint.Properties.ContainedNodes").to_string(),
                             &comment.contained_node_ids.len().to_string(),
                             cx,
                         ))

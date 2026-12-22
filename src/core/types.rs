@@ -193,7 +193,7 @@ impl Default for CompilationStatus {
     fn default() -> Self {
         Self {
             state: CompilationState::Idle,
-            message: "Ready to compile".to_string(),
+            message: rust_i18n::t!("Blueprint.Status.Ready").to_string(),
             progress: 0.0,
             is_compiling: false,
         }

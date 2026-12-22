@@ -47,7 +47,7 @@ impl ImplementedTraitsRenderer {
                 .anchor(Corner::BottomRight)
                 .trigger(
                     Button::new("implemented-trait-add")
-                        .label("Add Trait")
+                        .label(rust_i18n::t!("Blueprint.Traits.Add").to_string())
                         .icon(IconName::Plus)
                         .small()
                         .dropdown_caret(true)
@@ -57,7 +57,7 @@ impl ImplementedTraitsRenderer {
                 )
                 .content(move |_window, _cx| picker.clone());
         let refresh = Button::new("refresh-trait-catalog")
-            .label("Refresh")
+            .label(rust_i18n::t!("Blueprint.Common.Refresh").to_string())
             .ghost()
             .on_click(cx.listener(|editor, _, _, cx| {
                 editor.rescan_implemented_trait_catalog(cx);
@@ -73,7 +73,11 @@ impl ImplementedTraitsRenderer {
                 h_flex()
                     .items_center()
                     .justify_between()
-                    .child(div().font_weight(FontWeight::BOLD).child("Implemented Traits"))
+                    .child(
+                        div()
+                            .font_weight(FontWeight::BOLD)
+                            .child(rust_i18n::t!("Blueprint.Traits.Heading").to_string()),
+                    )
                     .child(refresh),
             )
             .when_some(catalog_error, |element, error| {
@@ -88,16 +92,29 @@ impl ImplementedTraitsRenderer {
                 )
             })
             .when(editor.implemented_trait_catalog_loading, |element| {
-                element.child(div().text_sm().text_color(theme.muted_foreground).child("Loading trait assets…"))
+                element.child(
+                    div()
+                        .text_sm()
+                        .text_color(theme.muted_foreground)
+                        .child(rust_i18n::t!("Blueprint.Traits.Loading").to_string()),
+                )
             })
-            .child(div().text_xs().text_color(theme.muted_foreground).child(
-                "Assignments are per Blueprint; any trait can be reused across multiple Blueprints.",
-            ))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(rust_i18n::t!("Blueprint.Traits.Note").to_string()),
+            )
             .child(
                 h_flex()
                     .items_center()
                     .justify_between()
-                    .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child("Assigned"))
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(rust_i18n::t!("Blueprint.Traits.Assigned").to_string()),
+                    )
                     .child(add_trait),
             )
             .when(selected.is_empty(), |element| {
@@ -105,7 +122,7 @@ impl ImplementedTraitsRenderer {
                     div()
                         .text_sm()
                         .text_color(theme.muted_foreground)
-                        .child("No traits are implemented yet."),
+                        .child(rust_i18n::t!("Blueprint.Traits.NoneImplemented").to_string()),
                 )
             })
             .children(selected.iter().map(|reference| {
@@ -114,13 +131,15 @@ impl ImplementedTraitsRenderer {
                     .find(|asset| &asset.id == reference || &asset.path == reference);
                 let title = summary
                     .map(|asset| asset.display_name.clone())
-                    .unwrap_or_else(|| format!("Missing trait: {}", reference));
+                    .unwrap_or_else(|| {
+                        rust_i18n::t!("Blueprint.Traits.Missing", reference = reference).to_string()
+                    });
                 let detail = summary
                     .map(|asset| format!("{} · {}", asset.name, asset.path))
                     .unwrap_or_else(|| reference.clone());
                 let path = reference.clone();
                 let remove = Button::new(format!("remove-trait-{}", stable_button_key(&path)))
-                    .label("Remove")
+                    .label(rust_i18n::t!("Blueprint.Common.Remove").to_string())
                     .danger()
                     .on_click(cx.listener(move |editor, _, window, cx| {
                         editor.remove_implemented_trait(&path, window, cx);
@@ -138,10 +157,15 @@ impl ImplementedTraitsRenderer {
                             .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(title))
                             .child(remove),
                     )
-                    .child(div().text_xs().text_color(theme.muted_foreground).child(detail))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(detail),
+                    )
             }))
-            .when_some(status, |element, status| {
-                let color = if status.starts_with("Could not") || status.starts_with("Cannot") {
+            .when_some(status, |element, (status, is_error)| {
+                let color = if is_error {
                     theme.danger
                 } else {
                     theme.success

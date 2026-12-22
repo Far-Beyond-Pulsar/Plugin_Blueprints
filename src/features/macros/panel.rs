@@ -21,7 +21,7 @@ impl MacrosRenderer {
             .icon(IconName::Plus)
             .ghost()
             .compact()
-            .tooltip("Create New Macro")
+            .tooltip(rust_i18n::t!("Blueprint.Macros.Create").to_string())
             .on_click(cx.listener(|panel, _, window, cx| {
                 panel.create_new_local_macro(window, cx);
             }))
@@ -71,7 +71,7 @@ impl MacrosRenderer {
             layout: HierarchyLayout::Panel,
 
             // Panel header
-            title: Some("Local Macros".to_string()),
+            title: Some(rust_i18n::t!("Blueprint.Macros.LocalHeading").to_string()),
             header_buttons: vec![add_button],
 
             // No root drop zone for macros
@@ -81,7 +81,7 @@ impl MacrosRenderer {
             widget_title: None,
             widget_icon: None,
             widget_add_button: None,
-            empty_message: "No local macros yet\nClick + to create one".to_string(),
+            empty_message: rust_i18n::t!("Blueprint.Macros.Empty").to_string(),
 
             // Drag-and-drop options
             disable_nesting: true, // Macros are a flat list - no nesting
