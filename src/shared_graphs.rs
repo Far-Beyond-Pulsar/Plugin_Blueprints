@@ -51,7 +51,7 @@ fn compile(source: &Source<'_>) -> Result<Compiled, Vec<Problem>> {
         graph: source.graph,
         variables: &variables,
         events: &[],
-        known_events: &known_event_signatures_with_components_and_assets(None, &[], &[]),
+        known_events: &known_event_signatures_with_components_and_assets(None, &[], &[], source.graph),
         version: 0,
     };
     let module = blueprint_compiler::compile(&class, script_natives()).map_err(|diagnostics| {
