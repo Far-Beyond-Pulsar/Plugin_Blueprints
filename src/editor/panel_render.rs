@@ -36,6 +36,10 @@ impl Panel for BlueprintEditorPanel {
         self.current_class_path.clone()
     }
 
+    fn tab_unsaved(&self, cx: &App) -> bool {
+        self.has_unsaved_changes(cx)
+    }
+
     fn title(&self, _window: &Window, _cx: &App) -> AnyElement {
         h_flex()
             .gap_2()
@@ -57,8 +61,10 @@ impl Panel for BlueprintEditorPanel {
 }
 
 impl Focusable for BlueprintEditorPanel {
-    fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.focus_handle.clone()
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.confirm
+            .focus_handle(cx)
+            .unwrap_or_else(|| self.focus_handle.clone())
     }
 }
 
@@ -668,7 +674,7 @@ impl Render for BlueprintEditorPanel {
             self.initialize_workspace(window, cx);
         }
 
-        v_flex()
+        let content = v_flex()
             .size_full()
             .relative()
             .bg(cx.theme().background)
@@ -716,7 +722,7 @@ impl Render for BlueprintEditorPanel {
                                 ),
                         ),
                 )
-            })
-            .into_any_element()
+            });
+        self.confirm.wrap(content).into_any_element()
     }
 }

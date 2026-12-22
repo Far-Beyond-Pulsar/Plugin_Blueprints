@@ -9,6 +9,7 @@ use crate::editor::panel::BlueprintEditorPanel;
 use crate::editor::tabs::GraphTab;
 use gpui::*;
 use std::path::{Path, PathBuf};
+use ui::confirm::Confirmation;
 const GRAPH_SAVE_FILE_NAME: &str = "graph_save.json";
 
 struct BlueprintSaveSnapshot {
@@ -542,6 +543,33 @@ impl BlueprintEditorPanel {
         cx.notify();
     }
 
+    /// Whether anything here is not yet on disk.
+    pub fn has_unsaved_changes(&self, cx: &App) -> bool {
+        self.is_dirty
+            || self.open_tabs.iter().any(|tab| tab.is_dirty)
+            || self
+                .graph_panels
+                .iter()
+                .any(|(_, canvas)| canvas.read(cx).is_dirty)
+    }
+
+    /// [`Self::plugin_reload`], asking first when there are unsaved changes
+    /// to lose.
+    pub fn request_reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let path = self.get_graph_file_path();
+        let Some(path) = path.filter(|_| self.has_unsaved_changes(cx)) else {
+            self.plugin_reload(window, cx);
+            return;
+        };
+        let class = self.current_class_path.as_deref().unwrap_or(&path);
+        let name = class.file_name().unwrap_or(class.as_os_str());
+        let what = Confirmation::discard_unsaved(&[name.to_string_lossy().into_owned().into()]);
+        self.confirm.ask(what, window, cx, |panel, window, cx| {
+            panel.plugin_reload(window, cx)
+        });
+        cx.notify();
+    }
+
     /// Reload the blueprint from its file path
     pub fn plugin_reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         tracing::info!(
@@ -557,6 +585,9 @@ impl BlueprintEditorPanel {
                     // Clear dirty flags for all tabs after reload
                     for tab in &mut self.open_tabs {
                         tab.is_dirty = false;
+                    }
+                    for (_, canvas) in &self.graph_panels {
+                        canvas.update(cx, |canvas, _| canvas.is_dirty = false);
                     }
 
                     cx.notify();

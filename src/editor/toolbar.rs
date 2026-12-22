@@ -267,7 +267,7 @@ impl ToolbarRenderer {
                                 let panel = panel_entity.clone();
                                 move |window, cx| {
                                     let _ = panel
-                                        .update(cx, |panel, cx| panel.plugin_reload(window, cx));
+                                        .update(cx, |panel, cx| panel.request_reload(window, cx));
                                 }
                             })
                             .menu_handler_with_icon(

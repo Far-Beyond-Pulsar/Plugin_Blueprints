@@ -8,6 +8,7 @@ use gpui::*;
 use std::collections::{HashMap, HashSet};
 
 use ui::{
+    confirm::ConfirmHost,
     input::{InputEvent, InputState},
     resizable::ResizableState,
     scroll::ScrollbarState,
@@ -145,6 +146,8 @@ pub struct BlueprintEditorPanel {
     pub dragging_tab: Option<TabDragInfo>,
 
     pub is_dirty: bool, // Whether there are unsaved changes
+    /// Asks before a reload loses unsaved changes.
+    pub(crate) confirm: ConfirmHost,
     /// True while a toolbar save is running in the editor task queue.
     pub is_saving: bool,
 
@@ -613,6 +616,7 @@ impl BlueprintEditorPanel {
             hovered_pin_tooltip_pos: None,
             dragging_tab: None,
             is_dirty: false,
+            confirm: ConfirmHost::new(cx),
             is_saving: false,
             undo_service: None,
             breakpoints: HashSet::new(),
