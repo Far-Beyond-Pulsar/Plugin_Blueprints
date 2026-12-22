@@ -22,7 +22,7 @@ impl BlueprintEditorPanel {
         let Some(root) = root else {
             self.implemented_trait_catalog.clear();
             self.implemented_trait_catalog_error =
-                Some("The project root is not available for trait discovery".to_owned());
+                Some(rust_i18n::t!("Blueprint.Traits.NoProjectRoot").to_string());
             self.implemented_trait_catalog_loaded = true;
             self.sync_implemented_trait_picker(cx);
             return;
@@ -132,9 +132,9 @@ impl BlueprintEditorPanel {
             .find(|asset| asset.id == trait_id)
             .cloned()
         else {
-            self.implemented_trait_status = Some(format!(
-                "Trait '{}' is not available in this project",
-                trait_id
+            self.implemented_trait_status = Some((
+                rust_i18n::t!("Blueprint.Traits.NotAvailable", id = trait_id).to_string(),
+                false,
             ));
             cx.notify();
             return;
@@ -182,9 +182,9 @@ impl BlueprintEditorPanel {
         self.persist_trait_assignments(window, cx);
         let orphans = self.orphaned_trait_event_nodes(cx);
         if !orphans.is_empty() {
-            self.implemented_trait_status = Some(format!(
-                "Trait removed. {} placed event node(s) it provided are orphaned and will not compile until deleted or the trait is added back.",
-                orphans.len()
+            self.implemented_trait_status = Some((
+                rust_i18n::t!("Blueprint.Traits.Orphaned", count = orphans.len()).to_string(),
+                false,
             ));
             cx.notify();
         }
@@ -275,15 +275,20 @@ impl BlueprintEditorPanel {
     fn persist_trait_assignments(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.is_dirty = true;
         if self.get_graph_file_path().is_none() {
-            self.implemented_trait_status =
-                Some("Cannot save trait selection without a Blueprint file path".to_owned());
+            self.implemented_trait_status = Some((
+                rust_i18n::t!("Blueprint.Traits.NoFilePath").to_string(),
+                true,
+            ));
         } else if self.is_saving {
             // The running save does not include this change; the Blueprint
             // stays dirty, so autosave or the next save writes it.
-            self.implemented_trait_status =
-                Some("Trait selection changed; it will be saved with the next save".to_owned());
+            self.implemented_trait_status = Some((
+                rust_i18n::t!("Blueprint.Traits.SavedNext").to_string(),
+                false,
+            ));
         } else {
-            self.implemented_trait_status = Some("Trait selection saving…".to_owned());
+            self.implemented_trait_status =
+                Some((rust_i18n::t!("Blueprint.Traits.Saving").to_string(), false));
             self.plugin_save(window, cx);
         }
         cx.notify();
@@ -401,7 +406,9 @@ fn load_trait_catalog(
     // project without one (or from an older engine) is scanned once.
     let index = pulsar_traits::TraitIndex::load(root)
         .or_else(|_| pulsar_traits::TraitIndex::rebuild(root))
-        .map_err(|error| format!("Could not scan project traits: {error:#}"))?;
+        .map_err(|error| {
+            rust_i18n::t!("Blueprint.Traits.ScanFailed", error = format!("{error:#}")).to_string()
+        })?;
     let mut assets: Vec<_> = index
         .traits()
         .iter()

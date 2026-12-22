@@ -71,6 +71,7 @@ pulsar_script_codegen = { workspace = true }
 uuid = { version = "1.0", features = ["v4"] }
 smol = "2.0"
 log = "0.4"
+rust-i18n.workspace = true
 tracing = "0.1.41"
 chrono = "0.4"
 

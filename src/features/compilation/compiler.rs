@@ -93,7 +93,7 @@ impl BlueprintEditorPanel {
         target: crate::features::validation::ValidationTarget,
         cx: &App,
     ) -> crate::features::validation::ValidationReport {
-        use crate::features::validation::{ValidationReport, check_ui_graph_diagnostics};
+        use crate::features::validation::{check_ui_graph_diagnostics, ValidationReport};
 
         let mut report = ValidationReport {
             target: Some(target),
@@ -178,7 +178,7 @@ impl BlueprintEditorPanel {
         let class_path = self
             .current_class_path
             .as_ref()
-            .ok_or("No class loaded — cannot compile")?;
+            .ok_or(rust_i18n::t!("Blueprint.Compile.NoClass").to_string())?;
         let class_name = crate::features::class_dirs::class_name_of(class_path)
             .unwrap_or_else(|| "unnamed_blueprint".to_owned());
         let variables: Vec<blueprint_compiler::VariableSource> = self
@@ -253,7 +253,8 @@ impl BlueprintEditorPanel {
         let module =
             blueprint_compiler::compile(&source, script_natives()).map_err(|diagnostics| {
                 let lines: Vec<String> = diagnostics.iter().map(ToString::to_string).collect();
-                format!("Script module compilation failed:\n{}", lines.join("\n"))
+                rust_i18n::t!("Blueprint.Compile.ScriptFailed", errors = lines.join("\n"))
+                    .to_string()
             })?;
         let inputs = crate::features::events::asset_events::module_inputs(&asset_events, &graph);
         Ok((module, inputs))
@@ -268,7 +269,7 @@ impl BlueprintEditorPanel {
         let class_path = self
             .current_class_path
             .as_ref()
-            .ok_or("No class loaded — cannot compile")?;
+            .ok_or(rust_i18n::t!("Blueprint.Compile.NoClass").to_string())?;
         // The host owns the one-language rule: a class that is another
         // language's (or two) is refused before anything is overwritten.
         pulsar_class::check_owned(class_path, crate::LANGUAGE_ID)?;
@@ -286,7 +287,7 @@ impl BlueprintEditorPanel {
         let class_dir = class_path.clone();
         editor_task_queue::global().submit(
             editor_task_queue::TaskDescription::new(
-                "Recording a Blueprint class's assets",
+                rust_i18n::t!("Blueprint.Task.RecordAssets").to_string(),
                 "Blueprint",
                 editor_task_queue::TaskDuration::Short,
             ),
@@ -401,15 +402,16 @@ impl BlueprintEditorPanel {
         let class_path = self
             .current_class_path
             .as_ref()
-            .ok_or("No class loaded - cannot compile")?;
+            .ok_or(rust_i18n::t!("Blueprint.Compile.NoClass").to_string())?;
 
         // Ensure variables are persisted first
         self.save_variables_to_class()?;
         self.generate_vars_module()?;
 
         let events_dir = class_path.join("events");
-        engine_fs::virtual_fs::create_dir_all(&events_dir)
-            .map_err(|e| format!("Failed to create events directory: {}", e))?;
+        engine_fs::virtual_fs::create_dir_all(&events_dir).map_err(|e| {
+            rust_i18n::t!("Blueprint.Compile.EventsDirFailed", error = e.to_string()).to_string()
+        })?;
 
         let has_events = self.main_canvas().is_some_and(|canvas| {
             canvas
@@ -420,7 +422,7 @@ impl BlueprintEditorPanel {
                 .any(|n| Self::node_type_is_event(&n.node_type))
         });
         if !has_events {
-            return Err("No event nodes found in graph".to_string());
+            return Err(rust_i18n::t!("Blueprint.Compile.NoEvents").to_string());
         }
 
         let blueprint_name = crate::features::class_dirs::class_name_of(class_path)
@@ -434,8 +436,14 @@ impl BlueprintEditorPanel {
 
         // Write all events into a single file
         let events_file = events_dir.join("events.rs");
-        engine_fs::virtual_fs::write_file(&events_file, generated.as_bytes())
-            .map_err(|e| format!("Failed to write events.rs: {}", e))?;
+        engine_fs::virtual_fs::write_file(&events_file, generated.as_bytes()).map_err(|e| {
+            rust_i18n::t!(
+                "Blueprint.Compile.WriteFailed",
+                file = "events.rs",
+                error = e.to_string()
+            )
+            .to_string()
+        })?;
 
         // Write mod.rs that re-exports everything from events.rs
         let now = chrono::Local::now();
@@ -452,8 +460,14 @@ impl BlueprintEditorPanel {
             version
         );
         let mod_path = events_dir.join("mod.rs");
-        engine_fs::virtual_fs::write_file(&mod_path, mod_content.as_bytes())
-            .map_err(|e| format!("Failed to write mod.rs: {}", e))?;
+        engine_fs::virtual_fs::write_file(&mod_path, mod_content.as_bytes()).map_err(|e| {
+            rust_i18n::t!(
+                "Blueprint.Compile.WriteFailed",
+                file = "mod.rs",
+                error = e.to_string()
+            )
+            .to_string()
+        })?;
 
         // ── Update <Class>/mod.rs ─────────────────────────────────────────────
         // Overwrite the class root module so it cleanly declares vars + events
@@ -515,7 +529,7 @@ impl BlueprintEditorPanel {
         let result = panel_entity.update(cx, |panel, cx| {
             panel.compilation_status = CompilationStatus {
                 state: CompilationState::Compiling,
-                message: "Compiling blueprint...".to_string(),
+                message: rust_i18n::t!("Blueprint.Status.Compiling").to_string(),
                 progress: 0.0,
                 is_compiling: true,
             };
@@ -524,13 +538,16 @@ impl BlueprintEditorPanel {
                 .current_class_path
                 .as_ref()
                 .map(|p| p.display().to_string())
-                .unwrap_or_else(|| "<no class loaded>".to_string());
+                .unwrap_or_else(|| rust_i18n::t!("Blueprint.History.NoClass").to_string());
 
             panel.push_compilation_history(
                 CompilationState::Compiling,
-                "prepare",
-                "Compilation started",
-                Some(format!("Class path: {}", class_path_display)),
+                rust_i18n::t!("Blueprint.History.StagePrepare").to_string(),
+                rust_i18n::t!("Blueprint.History.Started").to_string(),
+                Some(
+                    rust_i18n::t!("Blueprint.History.ClassPath", path = class_path_display)
+                        .to_string(),
+                ),
             );
 
             // ── Validation stage (#656): bad graphs never reach codegen ────
@@ -547,25 +564,31 @@ impl BlueprintEditorPanel {
                 } else {
                     CompilationState::Compiling
                 },
-                "validate",
-                format!("Graph validation: {}", report.summary()),
+                rust_i18n::t!("Blueprint.History.StageValidate").to_string(),
+                rust_i18n::t!(
+                    "Blueprint.History.GraphValidation",
+                    summary = report.summary()
+                )
+                .to_string(),
                 None,
             );
             if report.has_errors() {
                 panel.compilation_status = CompilationStatus {
                     state: CompilationState::Error,
-                    message: format!(
-                        "✗ Validation failed: {} — see Problems",
-                        report.summary()
-                    ),
+                    message: rust_i18n::t!(
+                        "Blueprint.Status.ValidationFailed",
+                        summary = report.summary()
+                    )
+                    .to_string(),
                     progress: 0.0,
                     is_compiling: false,
                 };
                 cx.notify();
-                return Err(format!(
-                    "Validation failed ({}). Fix the errors listed in the Problems panel.",
-                    report.summary()
-                ));
+                return Err(rust_i18n::t!(
+                    "Blueprint.History.FixErrors",
+                    summary = report.summary()
+                )
+                .to_string());
             }
 
             use crate::core::types::CompileMode;
@@ -573,27 +596,22 @@ impl BlueprintEditorPanel {
                 CompileMode::DirectRust => {
                     panel.push_compilation_history(
                         CompilationState::Compiling,
-                        "build",
-                        "Generating Rust event modules",
-                        Some(
-                            "Steps: validate event nodes, compile graph, write events/events.rs, write events/mod.rs, refresh vars module"
-                                .to_string(),
-                        ),
+                        rust_i18n::t!("Blueprint.History.StageBuild").to_string(),
+                        rust_i18n::t!("Blueprint.History.GeneratingRust").to_string(),
+                        Some(rust_i18n::t!("Blueprint.History.GeneratingRustSteps").to_string()),
                     );
                     cx.notify();
 
-                    panel.compile_to_class_directory(cx).map(|_| None::<PathBuf>)
+                    panel
+                        .compile_to_class_directory(cx)
+                        .map(|_| None::<PathBuf>)
                 }
                 CompileMode::BytecodeVm => {
                     panel.push_compilation_history(
                         CompilationState::Compiling,
-                        "build",
-                        "Compiling to an engine script module",
-                        Some(
-                            "Steps: build graph description, compile to a script module \
-                             (the project's target/pulsar/scripts/<class id>/module.json)"
-                                .to_string(),
-                        ),
+                        rust_i18n::t!("Blueprint.History.StageBuild").to_string(),
+                        rust_i18n::t!("Blueprint.History.CompilingScript").to_string(),
+                        Some(rust_i18n::t!("Blueprint.History.CompilingScriptSteps").to_string()),
                     );
                     cx.notify();
 
@@ -626,26 +644,32 @@ impl BlueprintEditorPanel {
                                     .as_ref()
                                     .map(|p| p.join("events").join("mod.rs").display().to_string())
                                     .unwrap_or_else(|| "events/mod.rs".to_string());
-                                format!(
-                                    "Duration: {} ms | Outputs: {}, {}",
-                                    elapsed_ms, output_events, output_mod
+                                rust_i18n::t!(
+                                    "Blueprint.History.DurationRust",
+                                    ms = elapsed_ms,
+                                    events = output_events,
+                                    module = output_mod
                                 )
+                                .to_string()
                             }
                             CompileMode::BytecodeVm => {
                                 let out = maybe_path
                                     .map(|p| p.display().to_string())
-                                    .unwrap_or_else(|| "the project's module store".to_string());
-                                format!(
-                                    "Duration: {} ms | Output: {} | \
-                                     Run `cargo run` in your project to execute via the VM runtime",
-                                    elapsed_ms, out
+                                    .unwrap_or_else(|| {
+                                        rust_i18n::t!("Blueprint.History.ModuleStore").to_string()
+                                    });
+                                rust_i18n::t!(
+                                    "Blueprint.History.DurationScript",
+                                    ms = elapsed_ms,
+                                    output = out
                                 )
+                                .to_string()
                             }
                         };
 
                         panel.compilation_status = CompilationStatus {
                             state: CompilationState::Success,
-                            message: "✓ Compilation successful".to_string(),
+                            message: rust_i18n::t!("Blueprint.Status.Success").to_string(),
                             progress: 1.0,
                             is_compiling: false,
                         };
@@ -657,8 +681,8 @@ impl BlueprintEditorPanel {
 
                         panel.push_compilation_history(
                             CompilationState::Success,
-                            "complete",
-                            "Compilation successful",
+                            rust_i18n::t!("Blueprint.History.StageComplete").to_string(),
+                            rust_i18n::t!("Blueprint.History.Successful").to_string(),
                             Some(detail),
                         );
 
@@ -673,19 +697,24 @@ impl BlueprintEditorPanel {
 
                         panel.compilation_status = CompilationStatus {
                             state: CompilationState::Error,
-                            message: format!("✗ Compilation failed: {}", error_text),
+                            message: rust_i18n::t!("Blueprint.Status.Failed", error = error_text)
+                                .to_string(),
                             progress: 0.0,
                             is_compiling: false,
                         };
 
                         panel.push_compilation_history(
                             CompilationState::Error,
-                            "error",
-                            "Compilation failed",
-                            Some(format!(
-                                "Duration: {} ms | Reason: {}",
-                                elapsed_ms, error_text
-                            )),
+                            rust_i18n::t!("Blueprint.History.StageError").to_string(),
+                            rust_i18n::t!("Blueprint.History.FailedTitle").to_string(),
+                            Some(
+                                rust_i18n::t!(
+                                    "Blueprint.History.FailedDetail",
+                                    ms = elapsed_ms,
+                                    error = error_text
+                                )
+                                .to_string(),
+                            ),
                         );
 
                         cx.notify();
@@ -697,15 +726,15 @@ impl BlueprintEditorPanel {
             let _ = panel_entity.update(cx, |panel, cx| {
                 panel.compilation_status = CompilationStatus {
                     state: CompilationState::Error,
-                    message: "✗ Compilation failed: panel closed".to_string(),
+                    message: rust_i18n::t!("Blueprint.Status.PanelClosed").to_string(),
                     progress: 0.0,
                     is_compiling: false,
                 };
                 panel.push_compilation_history(
                     CompilationState::Error,
-                    "error",
-                    "Compilation aborted",
-                    Some("Editor panel closed before compile completed".to_string()),
+                    rust_i18n::t!("Blueprint.History.StageError").to_string(),
+                    rust_i18n::t!("Blueprint.History.Aborted").to_string(),
+                    Some(rust_i18n::t!("Blueprint.History.AbortedDetail").to_string()),
                 );
                 cx.notify();
             });

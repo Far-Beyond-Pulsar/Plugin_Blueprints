@@ -21,7 +21,7 @@ impl VariablesRenderer {
             .icon(IconName::Plus)
             .ghost()
             .compact()
-            .tooltip("Add Variable (Ctrl+Shift+V)")
+            .tooltip(rust_i18n::t!("Blueprint.Variables.Add").to_string())
             .on_click(cx.listener(|panel, _, window, cx| {
                 panel.start_creating_variable(window, cx);
             }))
@@ -69,7 +69,7 @@ impl VariablesRenderer {
             layout: HierarchyLayout::Panel,
 
             // Panel header
-            title: Some("Variables".to_string()),
+            title: Some(rust_i18n::t!("Blueprint.Panel.Variables").to_string()),
             header_buttons: vec![add_button],
 
             // No root drop zone for variables
@@ -79,7 +79,7 @@ impl VariablesRenderer {
             widget_title: None,
             widget_icon: None,
             widget_add_button: None,
-            empty_message: "No variables yet\nClick + to create one".to_string(),
+            empty_message: rust_i18n::t!("Blueprint.Variables.Empty").to_string(),
 
             // Drag-and-drop options
             disable_nesting: true, // Variables are a flat list - no nesting
@@ -148,7 +148,7 @@ impl VariablesRenderer {
                     .text_sm()
                     .font_semibold()
                     .text_color(cx.theme().foreground)
-                    .child("New Variable"),
+                    .child(rust_i18n::t!("Blueprint.Variables.New").to_string()),
             )
             .child(
                 v_flex()
@@ -160,7 +160,7 @@ impl VariablesRenderer {
                                 div()
                                     .text_xs()
                                     .text_color(cx.theme().muted_foreground)
-                                    .child("Name"),
+                                    .child(rust_i18n::t!("Blueprint.Common.Name").to_string()),
                             )
                             .child(TextInput::new(&panel.variable_name_input)),
                     )
@@ -171,7 +171,7 @@ impl VariablesRenderer {
                                 div()
                                     .text_xs()
                                     .text_color(cx.theme().muted_foreground)
-                                    .child("Type"),
+                                    .child(rust_i18n::t!("Blueprint.Common.Type").to_string()),
                             )
                             .child(Dropdown::new(&panel.variable_type_dropdown)),
                     ),
@@ -183,7 +183,7 @@ impl VariablesRenderer {
                     .child(
                         Button::new("cancel-var")
                             .ghost()
-                            .label("Cancel")
+                            .label(rust_i18n::t!("Blueprint.Variables.Cancel").to_string())
                             .on_click(cx.listener(|panel, _, _, cx| {
                                 panel.cancel_creating_variable(cx);
                             })),
@@ -191,7 +191,7 @@ impl VariablesRenderer {
                     .child(
                         Button::new("create-var")
                             .primary()
-                            .label("Create")
+                            .label(rust_i18n::t!("Blueprint.Variables.Create").to_string())
                             .on_click(cx.listener(|panel, _, _, cx| {
                                 panel.complete_creating_variable(cx);
                             })),

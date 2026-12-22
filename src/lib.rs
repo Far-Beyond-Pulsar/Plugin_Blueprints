@@ -15,6 +15,8 @@
 //! - **ui**: Reusable UI components and panels
 //! - **io**: File I/O and persistence
 
+rust_i18n::i18n!("locales", fallback = "en");
+
 use gpui::*;
 use plugin_editor_api::*;
 use serde_json::json;
@@ -30,10 +32,10 @@ mod examples;
 mod features;
 pub mod io;
 mod palette_catalog;
-pub mod std_nodes;
-mod theme;
 mod settings;
 mod shared_graphs;
+pub mod std_nodes;
+mod theme;
 mod ui_components;
 pub mod validation;
 
@@ -43,8 +45,8 @@ pub use core::events::*;
 pub use core::graph::{CustomEventField, EventDefinition};
 pub use core::types::*;
 pub use editor::panel::BlueprintEditorPanel;
-pub use palette_catalog::palette_nodes_from_files;
 pub use features::viewport::parse_hex_color;
+pub use palette_catalog::palette_nodes_from_files;
 
 #[cfg(feature = "builtin")]
 mod builtin_provider;
@@ -68,7 +70,7 @@ pub(crate) fn blueprint_file_type() -> FileTypeDefinition {
     FileTypeDefinition {
         id: FileTypeId::new("class"),
         extension: "class".to_string(),
-        display_name: "Blueprint Class".to_string(),
+        display_name: rust_i18n::t!("Blueprint.FileType.Class").to_string(),
         icon: ui::IconName::Component,
         color: gpui::rgb(0x9C27B0).into(),
         structure: FileStructure::FolderBased {
@@ -129,7 +131,7 @@ impl EditorPlugin for BlueprintEditorPlugin {
     fn editors(&self) -> Vec<EditorMetadata> {
         vec![EditorMetadata {
             id: EditorId::new("blueprint-editor"),
-            display_name: "Blueprint Editor".into(),
+            display_name: rust_i18n::t!("Blueprint.Editor.Title").to_string(),
             supported_file_types: vec![FileTypeId::new("class")],
         }]
     }

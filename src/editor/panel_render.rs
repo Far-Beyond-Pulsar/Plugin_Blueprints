@@ -43,7 +43,7 @@ impl Panel for BlueprintEditorPanel {
             .child(div().text_sm().child(if let Some(title) = &self.tab_title {
                 title.clone()
             } else {
-                "Blueprint Editor".to_string()
+                rust_i18n::t!("Blueprint.Editor.Title").to_string()
             }))
             .into_any_element()
     }
@@ -106,17 +106,31 @@ impl BlueprintEditorPanel {
                                 _ => cx.theme().foreground,
                             })
                             .child(match self.compilation_status.state {
-                                CompilationState::Idle => "Compiler Output",
-                                CompilationState::Compiling => "⟳ Compiling...",
-                                CompilationState::Success => "✓ Build Succeeded",
-                                CompilationState::Error => "✗ Build Failed",
+                                CompilationState::Idle => {
+                                    rust_i18n::t!("Blueprint.Compiler.Output").to_string()
+                                }
+                                CompilationState::Compiling => {
+                                    rust_i18n::t!("Blueprint.Compiler.Compiling").to_string()
+                                }
+                                CompilationState::Success => {
+                                    rust_i18n::t!("Blueprint.Compiler.Succeeded").to_string()
+                                }
+                                CompilationState::Error => {
+                                    rust_i18n::t!("Blueprint.Compiler.Failed").to_string()
+                                }
                             }),
                     )
                     .child(
                         div()
                             .text_xs()
                             .text_color(cx.theme().muted_foreground)
-                            .child(format!("{} entries", self.compilation_history.len())),
+                            .child(
+                                rust_i18n::t!(
+                                    "Blueprint.Compiler.Entries",
+                                    count = self.compilation_history.len()
+                                )
+                                .to_string(),
+                            ),
                     ),
             )
             .child(
@@ -134,7 +148,7 @@ impl BlueprintEditorPanel {
                                 .justify_center()
                                 .text_xs()
                                 .text_color(cx.theme().muted_foreground)
-                                .child("No compilation messages yet."),
+                                .child(rust_i18n::t!("Blueprint.Compiler.NoMessages").to_string()),
                         )
                     })
                     .when(!history_entries.is_empty(), |this| {
@@ -376,16 +390,26 @@ impl BlueprintEditorPanel {
                                     .text_sm()
                                     .font_weight(gpui::FontWeight::SEMIBOLD)
                                     .text_color(cx.theme().foreground)
-                                    .child("Graph Index"),
+                                    .child(rust_i18n::t!("Blueprint.Find.Heading").to_string()),
                             )
                             .child(
                                 div()
                                     .text_xs()
                                     .text_color(cx.theme().muted_foreground)
                                     .child(if query.is_empty() {
-                                        format!("{} nodes across {} tabs", total_nodes, tab_count)
+                                        rust_i18n::t!(
+                                            "Blueprint.Find.NodesAcrossTabs",
+                                            nodes = total_nodes,
+                                            tabs = tab_count
+                                        )
+                                        .to_string()
                                     } else {
-                                        format!("{} of {} nodes", filtered.len(), total_nodes)
+                                        rust_i18n::t!(
+                                            "Blueprint.Find.Filtered",
+                                            shown = filtered.len(),
+                                            total = total_nodes
+                                        )
+                                        .to_string()
                                     }),
                             ),
                     )
@@ -417,7 +441,7 @@ impl BlueprintEditorPanel {
                                 .justify_center()
                                 .text_xs()
                                 .text_color(cx.theme().muted_foreground)
-                                .child("No nodes in any subgraph."),
+                                .child(rust_i18n::t!("Blueprint.Find.NoNodes").to_string()),
                         )
                     })
                     .when(!filtered.is_empty(), |this| {
@@ -624,7 +648,7 @@ impl BlueprintEditorPanel {
                     div()
                         .text_xs()
                         .text_color(cx.theme().muted_foreground)
-                        .child("Tabs"),
+                        .child(rust_i18n::t!("Blueprint.Tabs.Heading").to_string()),
                 ),
             )
     }
@@ -652,7 +676,7 @@ impl Render for BlueprintEditorPanel {
                             div()
                                 .text_lg()
                                 .text_color(cx.theme().danger)
-                                .child("Blueprint could not be opened"),
+                                .child(rust_i18n::t!("Blueprint.Load.Failed").to_string()),
                         )
                         .child(
                             div()
@@ -678,7 +702,11 @@ impl Render for BlueprintEditorPanel {
                 if let Some(workspace) = &self.workspace {
                     el.child(workspace.clone())
                 } else {
-                    el.child(div().child("Initializing workspace..."))
+                    el.child(
+                        div().child(
+                            rust_i18n::t!("Blueprint.Load.InitializingWorkspace").to_string(),
+                        ),
+                    )
                 }
             }))
             .when(self.file_loading, |this| {
@@ -698,7 +726,7 @@ impl Render for BlueprintEditorPanel {
                                     div()
                                         .text_sm()
                                         .text_color(cx.theme().foreground)
-                                        .child("Loading Blueprint…"),
+                                        .child(rust_i18n::t!("Blueprint.Load.Loading").to_string()),
                                 )
                                 .child(
                                     div()
