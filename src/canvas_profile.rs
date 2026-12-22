@@ -33,6 +33,8 @@ use crate::core::types::PinDataType;
 pub const MENU_OPEN_GRAPH: &str = "blueprint.open_graph";
 pub const MENU_BREAKPOINT: &str = "blueprint.breakpoint";
 pub const MENU_COLLAPSE: &str = "blueprint.collapse";
+/// Followed by the choice to point an orphaned event node at.
+pub const MENU_RETARGET: &str = "blueprint.retarget:";
 /// Catalogue entry that creates a custom event instead of a node; the editor
 /// handles it when it is picked.
 pub const ADD_CUSTOM_EVENT: &str = "__add_custom_event__";
@@ -72,11 +74,28 @@ pub struct ProfileData {
     /// A family node's pins and compile snapshot follow its parameters through
     /// [`BlueprintProfile`]'s `pin_commands`.
     pub event_families: HashMap<String, engine_backend::EventFamily>,
+    /// Whether [`Self::event_families`] has been read for a class: until then
+    /// no family node is judged orphaned.
+    pub families_loaded: bool,
+    /// The class [`Self::event_families`] was read for.
+    pub class_dir: Option<std::path::PathBuf>,
     /// Bumped whenever [`Self::extra_catalog`] is replaced.
     pub catalog_version: u64,
 }
 
 pub type SharedProfileData = Arc<RwLock<ProfileData>>;
+
+/// What the family node `node` lost, once the class's families are known.
+fn orphan_of(
+    data: &SharedProfileData,
+    node: &NodeInstance,
+) -> Option<crate::features::events::retarget::Orphan> {
+    let data = data.read().unwrap_or_else(|e| e.into_inner());
+    if !data.families_loaded {
+        return None;
+    }
+    crate::features::events::retarget::orphan(node, &data.event_families)
+}
 
 /// Blueprint's pin type judgement, on the canvas document's pin types.
 #[derive(Clone, Copy, Debug, Default)]
@@ -230,6 +249,19 @@ impl Presenter for BlueprintPresenter {
             let title = crate::features::events::asset_events::family_node_title(&node.properties);
             let mut p = NodePresentation::card(title, rgba(0xc0, 0x39, 0x2b, 1.0));
             p.icon = Some('📡');
+            if let Some(orphan) = orphan_of(&self.data, node) {
+                use crate::features::events::retarget::Gone;
+                p.accent = rgba(0xf5, 0x9e, 0x0b, 1.0);
+                p.icon = Some('⚠');
+                p.subtitle = Some(
+                    match orphan.gone {
+                        Gone::Action => "action gone",
+                        Gone::Component => "component gone",
+                    }
+                    .to_owned(),
+                );
+                p.min_width = 240.0;
+            }
             p
         } else if let Some(title) = self.subgraph_title(ty) {
             let mut p = NodePresentation::card(title, rgba(0x9b, 0x59, 0xb6, 1.0));
@@ -660,6 +692,24 @@ impl GraphProfile for BlueprintProfile {
         if self.macro_target(node).is_some() {
             items.push(MenuItem::new(MENU_OPEN_GRAPH, "Open Graph"));
         }
+        if let Some(orphan) = orphan_of(&self.presenter.data, node) {
+            if !orphan.targets.is_empty() {
+                let mut header = MenuItem::new(
+                    "blueprint.retarget",
+                    format!("Retarget `{}` to", orphan.name),
+                )
+                .disabled()
+                .separated();
+                header.children = orphan
+                    .targets
+                    .iter()
+                    .map(|(choice, label)| {
+                        MenuItem::new(format!("{MENU_RETARGET}{choice}"), label.clone())
+                    })
+                    .collect();
+                items.push(header);
+            }
+        }
         items
     }
 
@@ -680,6 +730,10 @@ impl GraphProfile for BlueprintProfile {
                 id: item.to_string(),
                 target: target.clone(),
             }],
+            (MenuTarget::Node(_), _) if item.starts_with(MENU_RETARGET) => vec![Action::Custom {
+                id: item.to_string(),
+                target: target.clone(),
+            }],
             _ => Vec::new(),
         }
     }
@@ -695,16 +749,12 @@ pub fn datatype_from_str(s: &str) -> DataType {
     }
 }
 
-/// Commands that bring a family node's snapshot and pins in line with its
-/// parameters: the properties the compiler reads (`events`, `lowering`), and
-/// its pins, keeping wires on pins that survive. Nothing when the parameters
-/// do not resolve (the node keeps what it had) or nothing changed.
-pub fn family_commands(
+/// The parameter values a family node carries, defaulted where it has none.
+pub fn family_values(
     family: &engine_backend::EventFamily,
     node: &NodeInstance,
-) -> Vec<graphy::GraphCommand> {
-    use crate::features::events::asset_events::{family_output_pins, family_properties};
-    let values: engine_backend::ParamValues = family
+) -> engine_backend::ParamValues {
+    family
         .params
         .iter()
         .map(|param| {
@@ -718,7 +768,19 @@ pub fn family_commands(
                 .unwrap_or_else(|| param.default.clone());
             (param.name.clone(), current)
         })
-        .collect();
+        .collect()
+}
+
+/// Commands that bring a family node's snapshot and pins in line with its
+/// parameters: the properties the compiler reads (`events`, `lowering`), and
+/// its pins, keeping wires on pins that survive. Nothing when the parameters
+/// do not resolve (the node keeps what it had) or nothing changed.
+pub fn family_commands(
+    family: &engine_backend::EventFamily,
+    node: &NodeInstance,
+) -> Vec<graphy::GraphCommand> {
+    use crate::features::events::asset_events::{family_output_pins, family_properties};
+    let values = family_values(family, node);
     let Ok(resolved) = (family.resolve)(family, &values) else {
         return Vec::new();
     };
@@ -729,6 +791,11 @@ pub fn family_commands(
         .unwrap_or_default();
     let mut commands = Vec::new();
     for (key, text) in family_properties(family, &values, &resolved, class) {
+        // `self` is only where a new node starts: who a node listens to is not
+        // part of what its parameters resolve to.
+        if key == "scope" && node.properties.contains_key("scope") {
+            continue;
+        }
         let same = node
             .properties
             .get(&key)

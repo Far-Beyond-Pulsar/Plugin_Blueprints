@@ -14,6 +14,7 @@
 //! Node shapes come from `blueprint_compiler::palette::event_nodes`, which
 //! is what the compiler reads back.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use blueprint_compiler::palette::{event_nodes, EventNode, PaletteEvent};
@@ -23,9 +24,32 @@ use pulsar_script_vm::{EventField, EventSignature, Module, Type};
 use crate::core::definitions::{NodeDefinition, PinDefinition};
 use crate::core::types::{PinDataType, PinType};
 
+#[cfg(test)]
+thread_local! {
+    /// How many descriptors this thread has converted ([`signature_of`]).
+    pub(super) static CONVERSIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// A filter for the descriptors whose script name (`namespace::name`) is in
+/// `used`, deciding without converting them.
+pub(super) fn used_events(used: &HashSet<String>) -> impl FnMut(&EventDescriptor) -> bool + '_ {
+    let mut name = String::new();
+    move |descriptor| {
+        name.clear();
+        if let Some(namespace) = &descriptor.namespace {
+            name.push_str(namespace);
+            name.push_str("::");
+        }
+        name.push_str(&descriptor.name);
+        used.contains(&name)
+    }
+}
+
 /// A script's view of an engine descriptor (`u64` fields are entities).
 /// `None` for events with fields scripts cannot hold (raw bytes).
 pub fn signature_of(descriptor: &EventDescriptor) -> Option<EventSignature> {
+    #[cfg(test)]
+    CONVERSIONS.with(|count| count.set(count.get() + 1));
     let fields = descriptor
         .fields
         .iter()
@@ -190,28 +214,14 @@ const INPUT_CACHE: std::time::Duration = std::time::Duration::from_secs(3);
 /// brings to the character at possession. "Send"/"Broadcast" nodes are not
 /// offered: input events are the runtime's to raise.
 pub fn input_events(class_path: Option<&Path>) -> Vec<PaletteEvent> {
-    use std::sync::Mutex;
-    use std::time::Instant;
-    static CACHE: Mutex<Option<(PathBuf, Instant, Vec<EventDescriptor>)>> = Mutex::new(None);
+    input_palette_events(&input_descriptors(class_path))
+}
 
-    let Some(root) = class_path.and_then(crate::features::class_dirs::project_root_of) else {
-        return Vec::new();
-    };
-    let descriptors = {
-        let mut cache = CACHE.lock().unwrap_or_else(|p| p.into_inner());
-        match cache.as_ref() {
-            Some((cached, at, found)) if *cached == root && at.elapsed() < INPUT_CACHE => {
-                found.clone()
-            }
-            _ => {
-                let found = read_input_events(&root);
-                *cache = Some((root, Instant::now(), found.clone()));
-                found
-            }
-        }
-    };
+fn input_palette_events<'a>(
+    descriptors: impl IntoIterator<Item = &'a EventDescriptor>,
+) -> Vec<PaletteEvent> {
     descriptors
-        .iter()
+        .into_iter()
         .filter_map(|descriptor| {
             let action = descriptor.name.split('.').next().unwrap_or_default();
             Some(PaletteEvent {
@@ -221,6 +231,26 @@ pub fn input_events(class_path: Option<&Path>) -> Vec<PaletteEvent> {
             })
         })
         .collect()
+}
+
+/// The descriptors of [`input_events`], not yet converted.
+fn input_descriptors(class_path: Option<&Path>) -> Vec<EventDescriptor> {
+    use std::sync::Mutex;
+    use std::time::Instant;
+    static CACHE: Mutex<Option<(PathBuf, Instant, Vec<EventDescriptor>)>> = Mutex::new(None);
+
+    let Some(root) = class_path.and_then(crate::features::class_dirs::project_root_of) else {
+        return Vec::new();
+    };
+    let mut cache = CACHE.lock().unwrap_or_else(|p| p.into_inner());
+    match cache.as_ref() {
+        Some((cached, at, found)) if *cached == root && at.elapsed() < INPUT_CACHE => found.clone(),
+        _ => {
+            let found = read_input_events(&root);
+            *cache = Some((root, Instant::now(), found.clone()));
+            found
+        }
+    }
 }
 
 /// This class's own custom events, as the compiler will declare them.
@@ -368,16 +398,28 @@ pub fn event_node_definitions_slow(
 /// events the class's components get from the assets they name
 /// (`asset_events`: of the in-memory prefab while its inspector has unsaved
 /// edits, of the saved one in a project compile).
+///
+/// Of the input actions' and the assets' events (five per action) only those
+/// the nodes of `graph` name are resolved.
 pub fn known_event_signatures_with_components_and_assets(
     class_path: Option<&Path>,
     component_events: &[plugin_editor_api::ComponentEventMetadata],
     asset_events: &[engine_backend::AssetEvents],
+    graph: &graphy::GraphDescription,
 ) -> Vec<EventSignature> {
+    let used = blueprint_compiler::referenced_events(graph);
+    let inputs = input_descriptors(class_path);
+    let mut is_used = used_events(&used);
     let mut signatures = builtin_events()
         .into_iter()
         .chain(project_events(class_path))
-        .chain(input_events(class_path))
-        .chain(super::asset_events::palette_events(asset_events))
+        .chain(input_palette_events(
+            inputs.iter().filter(|descriptor| is_used(*descriptor)),
+        ))
+        .chain(super::asset_events::palette_events_where(
+            asset_events,
+            used_events(&used),
+        ))
         .map(|event| event.signature)
         .collect::<Vec<_>>();
     signatures.extend(component_event_signatures(component_events));

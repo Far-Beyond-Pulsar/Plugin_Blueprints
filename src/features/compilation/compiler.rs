@@ -240,6 +240,7 @@ impl BlueprintEditorPanel {
             Some(class_path.as_path()),
             &self.component_event_metadata,
             &asset_events,
+            &graph,
         );
         let source = blueprint_compiler::ClassSource {
             name: &class_name,
