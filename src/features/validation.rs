@@ -371,6 +371,7 @@ pub(crate) fn compile_asset(
             class_dir,
             component_events,
             &asset_events,
+            &graph,
         );
     let source = blueprint_compiler::ClassSource {
         name: &class_name,

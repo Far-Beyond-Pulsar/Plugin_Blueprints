@@ -2694,6 +2694,35 @@ pub fn is_asset_owned_event(event_name: &str) -> bool {
     event_name.contains("::")
 }
 
+/// Every engine event name a node of `graph` looks up: what
+/// [`ClassSource::known_events`] has to hold for the graph to compile. A name
+/// left out of it that is not listed here is never asked for, so a host need
+/// only resolve these.
+pub fn referenced_events(graph: &GraphDescription) -> HashSet<String> {
+    let mut names = HashSet::new();
+    for node in graph.nodes.values() {
+        let node_type = node.node_type.as_str();
+        if node_type == "event::on_each" || node_type.starts_with("event::family::") {
+            if let Some(Json::String(spec)) = node.properties.get("events") {
+                names.extend(
+                    spec.split(',')
+                        .filter_map(|pair| pair.split_once('='))
+                        .map(|(_, event)| event.trim().to_owned()),
+                );
+            }
+        } else if let Some(event) = component_event_name(node_type) {
+            names.insert(event);
+        } else if let Some((_, event)) = node_type
+            .strip_prefix("event::")
+            .and_then(|rest| rest.split_once("::"))
+        {
+            // `on`, `send`, `broadcast` and `to_class`.
+            names.insert(event.to_owned());
+        }
+    }
+    names
+}
+
 /// Return the canonical `ComponentType.event_name` for a component event node.
 /// Older saved graphs used `event:on_component:` with either `:` or `.` before
 /// the event name; current graphs use `event::on_component::Component.event`.

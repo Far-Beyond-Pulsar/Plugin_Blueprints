@@ -215,6 +215,8 @@ impl BlueprintEditorPanel {
                 data.slow_catalog = entries;
                 data.slow_definitions = definitions;
                 data.event_families = families;
+                data.families_loaded = class_path.is_some();
+                data.class_dir = class_path.clone();
                 data.catalog_version += 1;
                 Ok(())
             },
