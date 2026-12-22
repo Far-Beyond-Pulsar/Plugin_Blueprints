@@ -308,7 +308,8 @@ impl PropertiesRenderer {
         let mut values = engine_backend::ParamValues::new();
         for param in &family.params {
             // The node is bound to its primary choice (the action): it is not
-            // offered as a parameter, the palette has a node for each.
+            // offered as a parameter while it exists, the palette has a node
+            // for each.
             let bound = crate::features::events::asset_events::primary_choice(family)
                 .is_some_and(|primary| primary.name == param.name);
             let current = node
@@ -366,11 +367,16 @@ impl PropertiesRenderer {
                     .child(label)
                     .on_click(move |_, _window, cx| {
                         entity.update(cx, |canvas, cx| {
-                            canvas.update_family_param(&node_id, &key, next.clone(), cx);
+                            if bound {
+                                canvas.retarget_node(&node_id, &next, cx);
+                            } else {
+                                canvas.update_family_param(&node_id, &key, next.clone(), cx);
+                            }
                         });
                     })
             });
-            if bound {
+            // Shown only to retarget a node whose choice is gone.
+            if bound && param.options.iter().any(|option| option.id == current) {
                 continue;
             }
             body = body.child(

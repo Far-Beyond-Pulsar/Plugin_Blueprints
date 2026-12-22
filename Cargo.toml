@@ -29,6 +29,8 @@ engine_fs = { workspace = true }
 # Traits: the project's trait index, conformance, and this plugin's Blueprint source.
 pulsar_traits = { workspace = true }
 editor_task_queue = { workspace = true }
+# Orphaned event nodes in the Problems panel.
+pulsar_findings = { workspace = true }
 ui_types_common = { workspace = true }
 # The canvas's editor settings.
 pulsar_settings = { workspace = true }

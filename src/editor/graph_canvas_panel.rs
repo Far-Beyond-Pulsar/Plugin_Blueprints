@@ -20,15 +20,30 @@ use ui_common::reflected_properties_panel::PropertyStateManager;
 
 use crate::canvas_profile::{
     BlueprintProfile, SharedProfileData, ADD_CUSTOM_EVENT, MENU_BREAKPOINT, MENU_COLLAPSE,
+    MENU_RETARGET,
 };
 use crate::editor::panel::BlueprintEditorPanel;
 use crate::editor::tabs::TabDoc;
+use crate::features::events::retarget::{self, NodeRequest};
 use crate::features::undo::Command;
 use crate::io::canvas_doc::{self, AuthoredSidecar};
 
 /// A coordinate as the person's grid settings place it.
 fn snap(v: f64) -> f64 {
     crate::settings::current().snap(v)
+}
+
+/// A canvas's entries in the Problems panel, gone when the canvas is.
+struct NodeProblems {
+    source: String,
+    /// What their buttons send to the canvas.
+    send: Arc<dyn Fn(NodeRequest) + Send + Sync>,
+}
+
+impl Drop for NodeProblems {
+    fn drop(&mut self) {
+        pulsar_findings::publish(&self.source, Vec::new());
+    }
 }
 
 /// One open tab's canvas.
@@ -88,6 +103,8 @@ pub struct GraphCanvasPanel {
     /// undo steps; counted down as their `Edited` events arrive.
     silent_edits: usize,
 
+    node_problems: NodeProblems,
+
     pub subscriptions: Vec<Subscription>,
 }
 
@@ -131,6 +148,26 @@ impl GraphCanvasPanel {
         };
         cx.subscribe_in(&canvas, window, Self::on_canvas_event)
             .detach();
+        cx.observe(&canvas, |this, _, cx| this.publish_node_problems(cx))
+            .detach();
+        let (requests, incoming) = smol::channel::unbounded();
+        let node_problems = NodeProblems {
+            source: format!("Blueprint nodes#{}", cx.entity_id().as_u64()),
+            send: Arc::new(move |request| {
+                let _ = requests.try_send(request);
+            }),
+        };
+        cx.spawn(async move |this, cx| {
+            while let Ok(request) = incoming.recv().await {
+                if this
+                    .update(cx, |this, cx| this.run_node_request(request, cx))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
         // What we select and drag here is shown to the others in a session.
         cx.subscribe(&canvas, |this, _, presence: &CanvasPresence, cx| {
             let what = serde_json::json!({ "g": this.id, "p": presence }).to_string();
@@ -217,6 +254,7 @@ impl GraphCanvasPanel {
             dragging_macro: None,
             macro_pin_add_mode: None,
             silent_edits: 0,
+            node_problems,
             subscriptions: Vec::new(),
         }
     }
@@ -514,6 +552,11 @@ impl GraphCanvasPanel {
                     self.collapse_selected_nodes(cx);
                 }
             }
+            (item, MenuTarget::Node(node)) => {
+                if let Some(choice) = item.strip_prefix(MENU_RETARGET) {
+                    self.retarget_node(node, choice, cx);
+                }
+            }
             _ => {}
         }
         cx.notify();
@@ -764,6 +807,8 @@ impl GraphCanvasPanel {
             commands.extend(crate::canvas_profile::family_commands(&family, node));
         }
         self.apply_system("Update input events", commands, cx);
+        // What is orphaned follows the catalogue even when no node changed.
+        self.refresh_presentation(cx);
     }
 
     /// Runs [`Self::reconcile_family_nodes`] when the palette's catalogue has
@@ -815,6 +860,54 @@ impl GraphCanvasPanel {
             }
         }
         let _ = self.apply("Edit event", commands, cx);
+    }
+
+    /// Points an event family node whose action is gone at `choice`, as one
+    /// undo step. Wires on pins that survive stay.
+    pub fn retarget_node(&mut self, node_id: &str, choice: &str, cx: &mut Context<Self>) {
+        let Some(node) = self.graph(cx).nodes.get(node_id).cloned() else {
+            return;
+        };
+        let Some(commands) =
+            crate::features::events::asset_events::family_of_node_type(&node.node_type)
+                .and_then(|id| self.bp_profile.event_family(id))
+                .and_then(|family| retarget::retarget_commands(&family, &node, choice))
+        else {
+            return;
+        };
+        let _ = self.apply("Retarget event", commands, cx);
+    }
+
+    /// Lists this graph's orphaned event nodes in the Problems panel.
+    fn publish_node_problems(&mut self, cx: &mut Context<Self>) {
+        let found = {
+            let data = self.profile_data.read().unwrap_or_else(|e| e.into_inner());
+            match &data.class_dir {
+                Some(class_dir) if data.families_loaded => retarget::findings(
+                    self.graph(cx),
+                    &data.event_families,
+                    class_dir,
+                    &self.id,
+                    &self.node_problems.send,
+                ),
+                _ => Vec::new(),
+            }
+        };
+        pulsar_findings::publish(&self.node_problems.source, found);
+    }
+
+    /// A Problems panel button of this canvas was pressed.
+    fn run_node_request(&mut self, request: NodeRequest, cx: &mut Context<Self>) {
+        match request {
+            NodeRequest::Show { node } => {
+                if self.graph(cx).nodes.contains_key(&node) {
+                    self.canvas
+                        .update(cx, |c, cx| c.select_nodes([node.clone()], cx));
+                    self.animate_pan_to_node(&node, cx);
+                }
+            }
+            NodeRequest::Retarget { node, choice } => self.retarget_node(&node, &choice, cx),
+        }
     }
 
     // ── View ───────────────────────────────────────────────────────────────
