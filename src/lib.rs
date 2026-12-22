@@ -33,6 +33,7 @@ mod palette_catalog;
 pub mod std_nodes;
 mod theme;
 mod settings;
+mod shared_graphs;
 mod ui_components;
 pub mod validation;
 
@@ -322,6 +323,8 @@ pub fn build(p: &mut pulsar_plugins::PluginBuilder) {
     });
     // Its one language registration: identity, class marker, compiler.
     p.add(LANGUAGE);
+    // Its canvas and compiler, for graphs in other plugins' files.
+    shared_graphs::build(p);
     #[cfg(feature = "builtin")]
     builtin_provider::build(p);
 }

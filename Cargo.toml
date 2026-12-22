@@ -60,6 +60,8 @@ pulsar_std         = { workspace = true }
 graphy = { workspace = true }
 # Graph -> engine script module compiler (this repository's `compiler/`).
 blueprint_compiler = { path = "compiler" }
+# What other plugins read of this one.
+blueprint_api = { path = "api" }
 pulsar_script_vm = { workspace = true }
 # Exports a compiled class as Rust (the Rust compile target).
 pulsar_script_codegen = { workspace = true }
