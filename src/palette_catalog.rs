@@ -189,20 +189,11 @@ impl BlueprintEditorPanel {
                     data: shared.clone(),
                     generation,
                 };
-                ctx.set_phase("Reading the components' assets");
-                let asset_events = crate::features::events::asset_events::of_prefab(
-                    class_path.as_deref(),
-                    &prefab,
-                );
-                ctx.set_phase("Reading other classes' events and the project's input");
-                let slow = engine_events::event_node_definitions_slow(
-                    class_path.as_deref(),
-                    &asset_events,
-                );
-                let families = crate::features::events::asset_events::families(&asset_events);
-                let mut entries = Vec::new();
-                let mut definitions = HashMap::new();
-                push_event_categories(&mut entries, &mut definitions, slow);
+                let FileNodes {
+                    entries,
+                    definitions,
+                    families,
+                } = file_nodes(class_path.as_deref(), &prefab, |phase| ctx.set_phase(phase));
 
                 let mut data = shared.write().unwrap_or_else(|e| e.into_inner());
                 if data.catalog_generation != generation {
@@ -229,6 +220,43 @@ impl BlueprintEditorPanel {
             },
         );
     }
+}
+
+/// The Add-menu nodes that need files read, as [`file_nodes`] answers them.
+struct FileNodes {
+    entries: Vec<CatalogEntry>,
+    definitions: HashMap<String, NodeDefinition>,
+    families: HashMap<String, engine_backend::EventFamily>,
+}
+
+/// Reads the nodes of the class at `class_path` that are not known from memory:
+/// what its components' assets declare, other classes' events and the project's
+/// input actions. `phase` hears what is being read.
+fn file_nodes(
+    class_path: Option<&std::path::Path>,
+    prefab: &pulsar_class::PrefabAsset,
+    phase: impl Fn(&str),
+) -> FileNodes {
+    phase("Reading the components' assets");
+    let asset_events = crate::features::events::asset_events::of_prefab(class_path, prefab);
+    phase("Reading other classes' events and the project's input");
+    let slow = engine_events::event_node_definitions_slow(class_path, &asset_events);
+    let (mut entries, mut definitions) = (Vec::new(), HashMap::new());
+    push_event_categories(&mut entries, &mut definitions, slow);
+    FileNodes {
+        entries,
+        definitions,
+        families: crate::features::events::asset_events::families(&asset_events),
+    }
+}
+
+/// The ids of the Add-menu nodes that opening the class at `class_dir`, or
+/// editing its components, reads files for: one palette rebuild, without the
+/// editor around it (its budget: `event_budgets.txt` of the installed tests).
+pub fn palette_nodes_from_files(class_dir: &std::path::Path) -> Result<Vec<String>, String> {
+    let prefab = pulsar_class::PrefabAsset::load_from_dir(class_dir)?;
+    let nodes = file_nodes(Some(class_dir), &prefab, |_| {});
+    Ok(nodes.entries.into_iter().map(|entry| entry.definition).collect())
 }
 
 /// Clears the profile's loading flag when a palette load ends, however it ends

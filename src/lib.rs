@@ -42,6 +42,7 @@ pub use core::events::*;
 pub use core::graph::{CustomEventField, EventDefinition};
 pub use core::types::*;
 pub use editor::panel::BlueprintEditorPanel;
+pub use palette_catalog::palette_nodes_from_files;
 pub use features::viewport::parse_hex_color;
 
 #[cfg(feature = "builtin")]
