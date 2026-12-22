@@ -254,31 +254,6 @@ pub fn local_events(
         .collect()
 }
 
-/// What the compiler checks event nodes against: built-ins and other
-/// classes' events.
-pub fn known_event_signatures(class_path: Option<&Path>) -> Vec<EventSignature> {
-    builtin_events()
-        .into_iter()
-        .chain(project_events(class_path))
-        .chain(input_events(class_path))
-        .chain(super::asset_events::palette_events(&super::asset_events::of_class(class_path)))
-        .map(|e| e.signature)
-        .collect()
-}
-
-/// Typed component event signatures from the host catalog, combined with
-/// built-in and project-defined events for graph validation/linking. The
-/// host snapshot is authoritative across editor DLL boundaries.
-pub fn known_event_signatures_with_components(
-    class_path: Option<&Path>,
-    component_events: &[plugin_editor_api::ComponentEventMetadata],
-) -> Vec<EventSignature> {
-    known_event_signatures(class_path)
-        .into_iter()
-        .chain(component_event_signatures(component_events))
-        .collect()
-}
-
 /// The editor's event definitions as compiler input.
 pub fn event_sources(
     defs: &[crate::core::graph::EventDefinition],
@@ -370,7 +345,7 @@ pub fn event_node_definitions_slow(
         .collect::<Vec<_>>();
     // Input actions: entry points only, and not those a family node of the
     // class already offers (its player input component's actions). They stay
-    // in `known_event_signatures`, so graphs that use them still compile.
+    // in `known_event_signatures_with_components_and_assets`, so graphs that use them still compile.
     let in_families = super::asset_events::family_event_names(asset_events);
     let flat_inputs: Vec<_> = input_events(class_path)
         .into_iter()
@@ -387,8 +362,12 @@ pub fn event_node_definitions_slow(
     definitions
 }
 
-/// Compile against the events the class's components get from the assets they
-/// name right now (the in-memory prefab while its inspector has unsaved edits).
+/// What the compiler checks event nodes against: the built-in and the other
+/// classes' events, the host's typed component events (`component_events`; the
+/// host's snapshot is authoritative across editor DLL boundaries) and the
+/// events the class's components get from the assets they name
+/// (`asset_events`: of the in-memory prefab while its inspector has unsaved
+/// edits, of the saved one in a project compile).
 pub fn known_event_signatures_with_components_and_assets(
     class_path: Option<&Path>,
     component_events: &[plugin_editor_api::ComponentEventMetadata],

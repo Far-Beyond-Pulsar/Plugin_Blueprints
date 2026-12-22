@@ -13,6 +13,11 @@ use std::path::Path;
 /// Returns `Ok(())` when no class files exist or all of them compile cleanly;
 /// returns `Err(summary)` listing each failing class otherwise. Used by PiE's
 /// build preflight so bad graphs stop Play before the project dylib builds.
+///
+/// The game it guards runs the stored modules, so a class that compiles and
+/// whose module is missing or stale (its graph changed since, or an action it
+/// listens to was renamed or retyped: `class_dirs::module_is_current`) has the
+/// new module stored.
 pub fn validate_project_classes(root: &Path) -> Result<(), String> {
     validate_project_classes_with_component_events(root, &[])
 }
@@ -31,6 +36,7 @@ pub fn validate_project_classes_with_component_events(
     for class_dir in project_class_dirs(root) {
         class_files.insert(class_dir.join("graph_save.json"));
     }
+    let classes = class_files.clone();
     // Also support callers that pass a class directory directly.
     let direct_graph = root.join("graph_save.json");
     if engine_fs::virtual_fs::is_file(&direct_graph) {
@@ -87,12 +93,15 @@ pub fn validate_project_classes_with_component_events(
                 }
             })
             .and_then(|asset| {
-                let mut problems = validate_asset_with_component_events(
+                let compiled = compile_asset(
                     &asset,
                     path.parent(),
+                    crate::features::compilation::compiler::script_natives(),
                     component_events,
                     trait_index.as_ref(),
                 );
+                let mut problems: Vec<String> =
+                    compiled.problems.into_iter().map(|(_, message)| message).collect();
                 if let (Some(index), Ok(value)) = (&trait_index, serde_json::to_value(&asset)) {
                     problems.extend(
                         crate::features::traits::source::check_blueprint(index.db(), &value)
@@ -103,10 +112,21 @@ pub fn validate_project_classes_with_component_events(
                             .map(|issue| format!("trait {}: {}", issue.trait_name, issue.message)),
                     );
                 }
-                if problems.is_empty() {
-                    Ok(())
-                } else {
-                    Err(problems.join("\n    "))
+                if !problems.is_empty() {
+                    return Err(problems.join("\n    "));
+                }
+                match (path.parent(), compiled.module) {
+                    (Some(dir), Some(module))
+                        if classes.contains(&path)
+                            && !crate::features::class_dirs::module_is_current(
+                                dir,
+                                &compiled.inputs,
+                            ) =>
+                    {
+                        tracing::info!(class = %dir.display(), "stale Blueprint module recompiled");
+                        store_compiled(dir, &module, &compiled.inputs)
+                    }
+                    _ => Ok(()),
                 }
             });
 
@@ -254,37 +274,14 @@ fn check_graphy_graph(graph: &graphy::GraphDescription, report: &mut ValidationR
     let _ = graphy::ExecutionRouting::build_from_graph(graph);
 }
 
-/// Validate a saved [`crate::io::formats::BlueprintAsset`] end-to-end:
-/// structural checks, macro expansion and a script module compile dry-run.
-///
-/// `class_dir` is the class's directory (`src/classes/<Class>`): its name
-/// qualifies the class's custom events and its siblings' compiled modules
-/// supply the other classes' events.
-fn validate_asset_with_component_events(
-    asset: &crate::io::formats::BlueprintAsset,
-    class_dir: Option<&std::path::Path>,
-    component_events: &[plugin_editor_api::ComponentEventMetadata],
-    traits: Option<&pulsar_traits::TraitIndex>,
-) -> Vec<String> {
-    compile_asset(
-        asset,
-        class_dir,
-        crate::features::compilation::compiler::script_natives(),
-        component_events,
-        traits,
-    )
-    .problems
-    .into_iter()
-    .map(|(_, message)| message)
-    .collect()
-}
-
 /// What compiling one saved class produced.
 pub(crate) struct AssetCompile {
     /// The module, when the class compiled with no problem at all.
     pub module: Option<pulsar_script_vm::Module>,
     /// Every problem, as `(graph node, message)`.
     pub problems: Vec<(Option<String>, String)>,
+    /// What the module takes from the assets the class's components name.
+    pub inputs: crate::features::events::asset_events::ModuleInputs,
 }
 
 /// Compile a saved class the way Play runs it: structural checks, the
@@ -301,7 +298,7 @@ pub(crate) fn compile_asset(
     let mut report = ValidationReport::default();
     check_ui_graph(&asset.main_graph, &mut report);
 
-    let graph = match blueprint_compiler::authored::expand_graph(
+    let mut graph = match blueprint_compiler::authored::expand_graph(
         &asset.main_graph,
         asset
             .subgraphs
@@ -314,9 +311,18 @@ pub(crate) fn compile_asset(
             return AssetCompile {
                 module: None,
                 problems: report.diagnostics.into_iter().map(|m| (None, m)).collect(),
+                inputs: Default::default(),
             };
         }
     };
+    // As the editor's own compile does: a family node's saved snapshot is
+    // brought in line with the live catalog, so a renamed or retyped action
+    // compiles as it is now and not as it was when the graph was saved.
+    let asset_events = crate::features::events::asset_events::of_class(class_dir);
+    crate::features::events::asset_events::reconcile_family_nodes(
+        &mut graph,
+        &crate::features::events::asset_events::families(&asset_events),
+    );
     check_graphy_graph(&graph, &mut report);
     let mut problems: Vec<(Option<String>, String)> =
         report.diagnostics.into_iter().map(|m| (None, m)).collect();
@@ -361,9 +367,10 @@ pub(crate) fn compile_asset(
         ));
     }
     let known_events =
-        crate::features::events::engine_events::known_event_signatures_with_components(
+        crate::features::events::engine_events::known_event_signatures_with_components_and_assets(
             class_dir,
             component_events,
+            &asset_events,
         );
     let source = blueprint_compiler::ClassSource {
         name: &class_name,
@@ -385,6 +392,7 @@ pub(crate) fn compile_asset(
     AssetCompile {
         module: module.filter(|_| problems.is_empty()),
         problems,
+        inputs: crate::features::events::asset_events::module_inputs(&asset_events, &graph),
     }
 }
 
@@ -439,10 +447,21 @@ fn compile_class_dir(
             })
             .collect());
     };
+    store_compiled(dir, &module, &compiled.inputs).map_err(fail)
+}
+
+/// Store a class's compiled module in its project's module store, and record
+/// the assets it depends on.
+fn store_compiled(
+    dir: &Path,
+    module: &pulsar_script_vm::Module,
+    inputs: &crate::features::events::asset_events::ModuleInputs,
+) -> Result<(), String> {
     let json = module
         .to_json()
-        .map_err(|e| fail(format!("failed to serialise module: {e}")))?;
-    crate::features::class_dirs::store_module(dir, json.as_bytes()).map_err(fail)?;
+        .map_err(|e| format!("failed to serialise module: {e}"))?;
+    crate::features::class_dirs::store_module(dir, json.as_bytes(), inputs)?;
+    crate::features::events::asset_events::record_dependencies(dir, &inputs.assets);
     Ok(())
 }
 

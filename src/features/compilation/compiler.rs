@@ -93,7 +93,7 @@ impl BlueprintEditorPanel {
         target: crate::features::validation::ValidationTarget,
         cx: &App,
     ) -> crate::features::validation::ValidationReport {
-        use crate::features::validation::{check_ui_graph_diagnostics, ValidationReport};
+        use crate::features::validation::{ValidationReport, check_ui_graph_diagnostics};
 
         let mut report = ValidationReport {
             target: Some(target),
@@ -163,8 +163,18 @@ impl BlueprintEditorPanel {
 
     /// Compile the class to an engine script module: the one language-neutral
     /// result both compile targets are built from (see `blueprint_compiler`).
-    /// `Err` carries every diagnostic.
-    fn compile_module(&self, cx: &App) -> Result<pulsar_script_vm::Module, String> {
+    /// `Err` carries every diagnostic. Also returns what the module takes from
+    /// the assets the class's components name.
+    fn compile_module(
+        &self,
+        cx: &App,
+    ) -> Result<
+        (
+            pulsar_script_vm::Module,
+            crate::features::events::asset_events::ModuleInputs,
+        ),
+        String,
+    > {
         let class_path = self
             .current_class_path
             .as_ref()
@@ -221,7 +231,10 @@ impl BlueprintEditorPanel {
             &crate::features::events::asset_events::families(&asset_events),
         );
         if reconciled > 0 {
-            tracing::info!(reconciled, "input event nodes brought in line with their mapping");
+            tracing::info!(
+                reconciled,
+                "input event nodes brought in line with their mapping"
+            );
         }
         let known_events = crate::features::events::engine_events::known_event_signatures_with_components_and_assets(
             Some(class_path.as_path()),
@@ -236,10 +249,13 @@ impl BlueprintEditorPanel {
             known_events: &known_events,
             version: 0,
         };
-        blueprint_compiler::compile(&source, script_natives()).map_err(|diagnostics| {
-            let lines: Vec<String> = diagnostics.iter().map(ToString::to_string).collect();
-            format!("Script module compilation failed:\n{}", lines.join("\n"))
-        })
+        let module =
+            blueprint_compiler::compile(&source, script_natives()).map_err(|diagnostics| {
+                let lines: Vec<String> = diagnostics.iter().map(ToString::to_string).collect();
+                format!("Script module compilation failed:\n{}", lines.join("\n"))
+            })?;
+        let inputs = crate::features::events::asset_events::module_inputs(&asset_events, &graph);
+        Ok((module, inputs))
     }
 
     /// Compile the class to an engine script module and store it in the
@@ -255,7 +271,7 @@ impl BlueprintEditorPanel {
         // The host owns the one-language rule: a class that is another
         // language's (or two) is refused before anything is overwritten.
         pulsar_class::check_owned(class_path, crate::LANGUAGE_ID)?;
-        let module = self.compile_module(cx).inspect_err(|_| {
+        let (module, inputs) = self.compile_module(cx).inspect_err(|_| {
             // Never leave a module from an older graph behind.
             crate::features::class_dirs::remove_module(class_path);
         })?;
@@ -263,8 +279,24 @@ impl BlueprintEditorPanel {
         let json = module
             .to_json()
             .map_err(|e| format!("Failed to serialise module: {e}"))?;
-        let out_path = crate::features::class_dirs::store_module(class_path, json.as_bytes())?;
+        let out_path =
+            crate::features::class_dirs::store_module(class_path, json.as_bytes(), &inputs)?;
         tracing::info!("Script module written to {}", out_path.display());
+        let class_dir = class_path.clone();
+        editor_task_queue::global().submit(
+            editor_task_queue::TaskDescription::new(
+                "Recording a Blueprint class's assets",
+                "Blueprint",
+                editor_task_queue::TaskDuration::Short,
+            ),
+            move |_| {
+                crate::features::events::asset_events::record_dependencies(
+                    &class_dir,
+                    &inputs.assets,
+                );
+                Ok(())
+            },
+        );
         Ok(out_path)
     }
 
@@ -289,7 +321,7 @@ impl BlueprintEditorPanel {
             .as_deref()
             .and_then(crate::features::class_dirs::class_name_of)
             .unwrap_or_else(|| "compiled_blueprint".to_owned());
-        let module = self.compile_module(cx)?;
+        let (module, _) = self.compile_module(cx)?;
         let mut source = pulsar_script_codegen::actor::generate_actor(
             &blueprint_name,
             &module,
