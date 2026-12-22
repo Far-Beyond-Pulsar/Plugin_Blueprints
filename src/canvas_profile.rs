@@ -791,6 +791,11 @@ pub fn family_commands(
         .unwrap_or_default();
     let mut commands = Vec::new();
     for (key, text) in family_properties(family, &values, &resolved, class) {
+        // `self` is only where a new node starts: who a node listens to is not
+        // part of what its parameters resolve to.
+        if key == "scope" && node.properties.contains_key("scope") {
+            continue;
+        }
         let same = node
             .properties
             .get(&key)

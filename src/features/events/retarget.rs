@@ -125,16 +125,7 @@ pub fn retarget_commands(
         key: param.name.clone(),
         value: Some(serde_json::Value::String(choice.to_owned())),
     }];
-    // Who the node listens to is not part of what it listens for.
-    let keep_scope = node.properties.contains_key("scope");
-    commands.extend(
-        family_commands(family, &edited)
-            .into_iter()
-            .filter(|command| {
-                !(keep_scope
-                    && matches!(command, GraphCommand::SetProperty { key, .. } if key == "scope"))
-            }),
-    );
+    commands.extend(family_commands(family, &edited));
     Some(commands)
 }
 
@@ -368,6 +359,23 @@ mod tests {
                 .and_then(|v| v.as_str()),
             Some("move")
         );
+    }
+
+    /// A parameter edit and a reconcile both refresh a node through
+    /// `family_commands`.
+    #[test]
+    fn refreshing_a_family_node_keeps_its_scope() {
+        let families = families();
+        let mut graph = graph();
+        let node = graph.nodes.get_mut("on").unwrap();
+        node.set_property("action", serde_json::Value::String("jump".into()));
+        let changed =
+            crate::features::events::asset_events::reconcile_family_nodes(&mut graph, &families);
+        assert_eq!(changed, 1);
+        let node = &graph.nodes["on"];
+        let property = |key: &str| node.properties.get(key).and_then(|v| v.as_str());
+        assert_eq!(property("title"), Some("On IA_Jump"), "refreshed");
+        assert_eq!(property("scope"), Some("global"));
     }
 
     #[test]
