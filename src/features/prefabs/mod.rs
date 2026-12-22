@@ -156,16 +156,14 @@ impl BlueprintEditorPanel {
         }
 
         if !REGISTRY.has_class(class_name) {
-            self.compilation_status.message = format!(
-                "Unknown reflected class '{}' - use a class from pulsar_reflection::REGISTRY",
-                class_name
-            );
+            self.compilation_status.message =
+                rust_i18n::t!("Blueprint.Components.UnknownClass", name = class_name).to_string();
             return;
         }
 
         let Some(instance) = REGISTRY.create_instance(class_name) else {
             self.compilation_status.message =
-                format!("Failed to create reflected component '{}'.", class_name);
+                rust_i18n::t!("Blueprint.Components.CreateFailed", name = class_name).to_string();
             return;
         };
 

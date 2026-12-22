@@ -180,7 +180,7 @@ impl BlueprintEditorPanel {
         let prefab = self.prefab_asset.clone();
         editor_task_queue::global().submit(
             editor_task_queue::TaskDescription::new(
-                "Loading Blueprint palette events",
+                rust_i18n::t!("Blueprint.Task.LoadingPalette").to_string(),
                 "Blueprint",
                 editor_task_queue::TaskDuration::Short,
             ),
@@ -239,9 +239,9 @@ fn file_nodes(
     prefab: &pulsar_class::PrefabAsset,
     phase: impl Fn(&str),
 ) -> FileNodes {
-    phase("Reading the components' assets");
+    phase(&rust_i18n::t!("Blueprint.Task.ReadingComponentAssets").to_string());
     let asset_events = crate::features::events::asset_events::of_prefab(class_path, prefab);
-    phase("Reading other classes' events and the project's input");
+    phase(&rust_i18n::t!("Blueprint.Task.ReadingEvents").to_string());
     let slow = engine_events::event_node_definitions_slow(class_path, &asset_events);
     let (mut entries, mut definitions) = (Vec::new(), HashMap::new());
     push_event_categories(&mut entries, &mut definitions, slow);
@@ -258,7 +258,11 @@ fn file_nodes(
 pub fn palette_nodes_from_files(class_dir: &std::path::Path) -> Result<Vec<String>, String> {
     let prefab = pulsar_class::PrefabAsset::load_from_dir(class_dir)?;
     let nodes = file_nodes(Some(class_dir), &prefab, |_| {});
-    Ok(nodes.entries.into_iter().map(|entry| entry.definition).collect())
+    Ok(nodes
+        .entries
+        .into_iter()
+        .map(|entry| entry.definition)
+        .collect())
 }
 
 /// Clears the profile's loading flag when a palette load ends, however it ends
@@ -411,6 +415,9 @@ mod tests {
         });
         let data = shared.read().unwrap();
         assert!(!data.catalog_loading);
-        assert!(data.catalog_version > before, "the picker is told to look again");
+        assert!(
+            data.catalog_version > before,
+            "the picker is told to look again"
+        );
     }
 }

@@ -46,13 +46,13 @@ impl PropertiesRenderer {
         cx: &mut Context<T>,
     ) -> AnyElement {
         let summary = [
-            (node_count, "node"),
-            (comment_count, "comment"),
-            (tie_count, "zip tie"),
+            (node_count, "Blueprint.Selection.Nodes"),
+            (comment_count, "Blueprint.Selection.Comments"),
+            (tie_count, "Blueprint.Selection.ZipTies"),
         ]
         .into_iter()
         .filter(|(count, _)| *count != 0)
-        .map(|(count, label)| format!("{count} {label}{}", if count == 1 { "" } else { "s" }))
+        .map(|(count, key)| rust_i18n::t!(key, count = count).to_string())
         .collect::<Vec<_>>()
         .join(", ");
         v_flex()
@@ -69,7 +69,9 @@ impl PropertiesRenderer {
                 div()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
-                    .child(format!("{summary} selected")),
+                    .child(
+                        rust_i18n::t!("Blueprint.Selection.Summary", list = summary).to_string(),
+                    ),
             )
             .into_any_element()
     }
@@ -118,7 +120,7 @@ impl PropertiesRenderer {
                 div()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
-                    .child("Select a node to view its properties"),
+                    .child(rust_i18n::t!("Blueprint.Properties.SelectNode").to_string()),
             )
             .into_any_element()
     }
@@ -213,16 +215,16 @@ impl PropertiesRenderer {
         let badge_color: gpui::Hsla = rgba_to_hsla(pin.data_type.display_color()).into();
 
         let type_label = if pin.data_type.is_execution() {
-            "Execution".to_string()
+            rust_i18n::t!("Blueprint.Properties.Execution").to_string()
         } else if pin.data_type.is_wildcard() {
-            "Wildcard".to_string()
+            rust_i18n::t!("Blueprint.Properties.Wildcard").to_string()
         } else {
             pin.data_type.type_name.clone()
         };
 
         use pulsar_reflection::prims::style;
         let name = if pin.name.is_empty() {
-            "Unnamed pin".to_owned()
+            rust_i18n::t!("Blueprint.Properties.UnnamedPin").to_string()
         } else {
             pin.name.clone()
         };

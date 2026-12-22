@@ -37,7 +37,7 @@ impl ToolbarRenderer {
         let blueprint_name = panel
             .tab_title
             .clone()
-            .unwrap_or_else(|| "Blueprint Editor".to_string());
+            .unwrap_or_else(|| rust_i18n::t!("Blueprint.Editor.Title").to_string());
         let compile_mode = panel.compile_mode.clone();
         let compact = window.bounds().size.width < px(900.0);
 
@@ -76,11 +76,12 @@ impl ToolbarRenderer {
         let active = panel.active_canvas().map(|canvas| canvas.read(cx));
         let history = active.map(|canvas| canvas.history.clone());
         let mut menus = plugin_editor_api::EditorMenuStrip::new("blueprint-editor-menus").menu(
-            plugin_editor_api::EditorMenu::new("Edit").undo_redo(
-                "Undo",
-                "Redo",
-                history.map(|history| history as _),
-            ),
+            plugin_editor_api::EditorMenu::new(rust_i18n::t!("Blueprint.Common.Edit").to_string())
+                .undo_redo(
+                    rust_i18n::t!("Blueprint.Common.Undo").to_string(),
+                    rust_i18n::t!("Blueprint.Common.Redo").to_string(),
+                    history.map(|history| history as _),
+                ),
         );
         if let Some(canvas) = active {
             menus = menus.action_context(canvas.focus_handle.clone());
@@ -89,24 +90,24 @@ impl ToolbarRenderer {
         let panel_entity = cx.entity().clone();
         let mode_label = compile_mode.label();
         let show_minimap_label = if show_minimap {
-            "Hide Minimap"
+            rust_i18n::t!("Blueprint.Toolbar.HideMinimap").to_string()
         } else {
-            "Show Minimap"
+            rust_i18n::t!("Blueprint.Toolbar.ShowMinimap").to_string()
         };
         let show_debug_label = if show_debug {
-            "Hide Debug Overlay"
+            rust_i18n::t!("Blueprint.Toolbar.HideDebug").to_string()
         } else {
-            "Show Debug Overlay"
+            rust_i18n::t!("Blueprint.Toolbar.ShowDebug").to_string()
         };
         let show_controls_label = if show_controls {
-            "Hide Graph Controls"
+            rust_i18n::t!("Blueprint.Toolbar.HideControls").to_string()
         } else {
-            "Show Graph Controls"
+            rust_i18n::t!("Blueprint.Toolbar.ShowControls").to_string()
         };
         let connection_label = if electronic_connections {
-            "Use Curved Connections"
+            rust_i18n::t!("Blueprint.Toolbar.CurvedConnections").to_string()
         } else {
-            "Use Electronic Connections"
+            rust_i18n::t!("Blueprint.Toolbar.ElectronicConnections").to_string()
         };
 
         h_flex()
@@ -127,11 +128,11 @@ impl ToolbarRenderer {
                     .icon(IconName::FloppyDisk)
                     .disabled(is_saving)
                     .tooltip(if is_saving {
-                        "Saving Blueprint…"
+                        rust_i18n::t!("Blueprint.Toolbar.Saving").to_string()
                     } else if is_dirty {
-                        "Save Blueprint (Ctrl+S) · Unsaved changes"
+                        rust_i18n::t!("Blueprint.Toolbar.SaveUnsaved").to_string()
                     } else {
-                        "Save Blueprint (Ctrl+S)"
+                        rust_i18n::t!("Blueprint.Toolbar.Save").to_string()
                     })
                     .on_click(cx.listener(|panel, _, window, cx| {
                         panel.plugin_save(window, cx);
@@ -143,14 +144,14 @@ impl ToolbarRenderer {
                     .icon(compile_icon)
                     .when(!compact, |button| {
                         button.label(if is_compiling {
-                            "Compiling…"
+                            rust_i18n::t!("Blueprint.Toolbar.Compiling").to_string()
                         } else {
-                            "Compile"
+                            rust_i18n::t!("Blueprint.Toolbar.Compile").to_string()
                         })
                     })
                     .loading(is_compiling)
                     .disabled(is_compiling)
-                    .tooltip("Compile Blueprint (F7)")
+                    .tooltip(rust_i18n::t!("Blueprint.Toolbar.CompileTooltip").to_string())
                     .on_click(cx.listener(|panel, _, _window, cx| {
                         panel.start_compilation(cx);
                     }));
@@ -167,7 +168,7 @@ impl ToolbarRenderer {
                     .ghost()
                     .small()
                     .icon(IconName::Message)
-                    .tooltip("Add Comment to Graph")
+                    .tooltip(rust_i18n::t!("Blueprint.Toolbar.AddComment").to_string())
                     .on_click(cx.listener(|panel, _, _window, cx| {
                         if let Some(canvas) = panel.active_canvas().cloned() {
                             canvas.update(cx, |canvas, cx| canvas.create_comment_at_center(cx));
@@ -179,7 +180,7 @@ impl ToolbarRenderer {
                     .ghost()
                     .small()
                     .icon(IconName::Search)
-                    .tooltip("Find in Blueprint (Ctrl+F)")
+                    .tooltip(rust_i18n::t!("Blueprint.Toolbar.Find").to_string())
                     .on_click(cx.listener(|panel, _, window, cx| {
                         panel.focus_find_panel(window, cx);
                     })),
@@ -198,7 +199,13 @@ impl ToolbarRenderer {
                                 .bg(cx.theme().danger.opacity(0.12))
                                 .text_xs()
                                 .text_color(cx.theme().danger)
-                                .child(format!("{} breakpoints", bp_count)),
+                                .child(
+                                    rust_i18n::t!(
+                                        "Blueprint.Toolbar.Breakpoints",
+                                        count = bp_count
+                                    )
+                                    .to_string(),
+                                ),
                         )
                     })
                     .when(debug_is_paused, |toolbar| {
@@ -207,7 +214,9 @@ impl ToolbarRenderer {
                                 .ghost()
                                 .small()
                                 .icon(IconName::Play)
-                                .tooltip("Continue Execution (F5)")
+                                .tooltip(
+                                    rust_i18n::t!("Blueprint.Toolbar.ContinueTooltip").to_string(),
+                                )
                                 .on_click(cx.listener(|panel, _, _, cx| {
                                     if let Some(canvas) = panel.active_canvas().cloned() {
                                         canvas.update(cx, |canvas, cx| canvas.debug_continue(cx));
@@ -220,7 +229,7 @@ impl ToolbarRenderer {
                             .ghost()
                             .small()
                             .icon(IconName::ArrowLeft)
-                            .tooltip("Step Back (Shift+F10)")
+                            .tooltip(rust_i18n::t!("Blueprint.Toolbar.StepBackTooltip").to_string())
                             .disabled(!debug_can_back)
                             .on_click(cx.listener(|panel, _, _, cx| {
                                 if let Some(canvas) = panel.active_canvas().cloned() {
@@ -233,7 +242,9 @@ impl ToolbarRenderer {
                             .ghost()
                             .small()
                             .icon(IconName::ArrowRight)
-                            .tooltip("Step Forward (F10)")
+                            .tooltip(
+                                rust_i18n::t!("Blueprint.Toolbar.StepForwardTooltip").to_string(),
+                            )
                             .disabled(!debug_can_fwd)
                             .on_click(cx.listener(|panel, _, _, cx| {
                                 if let Some(canvas) = panel.active_canvas().cloned() {
@@ -246,8 +257,8 @@ impl ToolbarRenderer {
                             .danger()
                             .small()
                             .icon(IconName::X)
-                            .label("Stop")
-                            .tooltip("Stop Debug Session (Shift+F5)")
+                            .label(rust_i18n::t!("Blueprint.Toolbar.Stop").to_string())
+                            .tooltip(rust_i18n::t!("Blueprint.Toolbar.StopTooltip").to_string())
                             .on_click(cx.listener(|panel, _, _, cx| {
                                 if let Some(canvas) = panel.active_canvas().cloned() {
                                     canvas.update(cx, |canvas, cx| canvas.debug_stop(cx));
@@ -260,18 +271,24 @@ impl ToolbarRenderer {
                     .ghost()
                     .small()
                     .icon(IconName::Settings)
-                    .tooltip("Blueprint settings and graph options")
+                    .tooltip(rust_i18n::t!("Blueprint.Toolbar.MoreTooltip").to_string())
                     .popup_menu_with_anchor(Corner::BottomRight, move |menu, _, _| {
                         let mut menu = menu
-                            .menu_handler_with_icon("Reload Blueprint", IconName::Refresh, {
-                                let panel = panel_entity.clone();
-                                move |window, cx| {
-                                    let _ = panel
-                                        .update(cx, |panel, cx| panel.plugin_reload(window, cx));
-                                }
-                            })
                             .menu_handler_with_icon(
-                                format!("Compile Mode: {mode_label}"),
+                                rust_i18n::t!("Blueprint.Toolbar.Reload").to_string(),
+                                IconName::Refresh,
+                                {
+                                    let panel = panel_entity.clone();
+                                    move |window, cx| {
+                                        let _ = panel.update(cx, |panel, cx| {
+                                            panel.plugin_reload(window, cx)
+                                        });
+                                    }
+                                },
+                            )
+                            .menu_handler_with_icon(
+                                rust_i18n::t!("Blueprint.Toolbar.CompileMode", mode = mode_label)
+                                    .to_string(),
                                 IconName::Flash,
                                 {
                                     let panel = panel_entity.clone();
@@ -284,7 +301,7 @@ impl ToolbarRenderer {
                                 },
                             )
                             .separator()
-                            .menu_handler_with_icon(show_minimap_label, IconName::Map, {
+                            .menu_handler_with_icon(show_minimap_label.clone(), IconName::Map, {
                                 let panel = panel_entity.clone();
                                 move |_, cx| {
                                     let _ = panel.update(cx, |panel, cx| {
@@ -293,7 +310,7 @@ impl ToolbarRenderer {
                                     });
                                 }
                             })
-                            .menu_handler_with_icon(show_debug_label, IconName::Bug, {
+                            .menu_handler_with_icon(show_debug_label.clone(), IconName::Bug, {
                                 let panel = panel_entity.clone();
                                 move |_, cx| {
                                     let _ = panel.update(cx, |panel, cx| {
@@ -302,81 +319,110 @@ impl ToolbarRenderer {
                                     });
                                 }
                             })
-                            .menu_handler_with_icon(show_controls_label, IconName::Settings, {
-                                let panel = panel_entity.clone();
-                                move |_, cx| {
-                                    let _ = panel.update(cx, |panel, cx| {
-                                        panel.show_graph_controls = !panel.show_graph_controls;
-                                        cx.notify();
-                                    });
-                                }
-                            })
-                            .menu_handler_with_icon(connection_label, IconName::GitBranch, {
-                                let panel = panel_entity.clone();
-                                move |_, cx| {
-                                    let _ = panel.update(cx, |panel, cx| {
-                                        if let Some(canvas) = panel.active_canvas().cloned() {
-                                            canvas.update(cx, |canvas, cx| {
-                                                canvas.toggle_angular_wires(cx);
-                                            });
-                                        }
-                                        cx.notify();
-                                    });
-                                }
-                            });
+                            .menu_handler_with_icon(
+                                show_controls_label.clone(),
+                                IconName::Settings,
+                                {
+                                    let panel = panel_entity.clone();
+                                    move |_, cx| {
+                                        let _ = panel.update(cx, |panel, cx| {
+                                            panel.show_graph_controls = !panel.show_graph_controls;
+                                            cx.notify();
+                                        });
+                                    }
+                                },
+                            )
+                            .menu_handler_with_icon(
+                                connection_label.clone(),
+                                IconName::GitBranch,
+                                {
+                                    let panel = panel_entity.clone();
+                                    move |_, cx| {
+                                        let _ = panel.update(cx, |panel, cx| {
+                                            if let Some(canvas) = panel.active_canvas().cloned() {
+                                                canvas.update(cx, |canvas, cx| {
+                                                    canvas.toggle_angular_wires(cx);
+                                                });
+                                            }
+                                            cx.notify();
+                                        });
+                                    }
+                                },
+                            );
 
                         if debug_session_active && compact {
                             menu = menu.separator();
                             if debug_is_paused {
-                                menu = menu.menu_handler_with_icon("Continue", IconName::Play, {
-                                    let panel = panel_entity.clone();
-                                    move |_, cx| {
-                                        let _ = panel.update(cx, |panel, cx| {
-                                            if let Some(canvas) = panel.active_canvas().cloned() {
-                                                canvas.update(cx, |canvas, cx| {
-                                                    canvas.debug_continue(cx)
-                                                });
-                                            }
-                                        });
-                                    }
-                                });
+                                menu = menu.menu_handler_with_icon(
+                                    rust_i18n::t!("Blueprint.Toolbar.Continue").to_string(),
+                                    IconName::Play,
+                                    {
+                                        let panel = panel_entity.clone();
+                                        move |_, cx| {
+                                            let _ = panel.update(cx, |panel, cx| {
+                                                if let Some(canvas) = panel.active_canvas().cloned()
+                                                {
+                                                    canvas.update(cx, |canvas, cx| {
+                                                        canvas.debug_continue(cx)
+                                                    });
+                                                }
+                                            });
+                                        }
+                                    },
+                                );
                             }
                             menu = menu
-                                .menu_handler_with_icon("Step Back", IconName::ArrowLeft, {
-                                    let panel = panel_entity.clone();
-                                    move |_, cx| {
-                                        let _ = panel.update(cx, |panel, cx| {
-                                            if let Some(canvas) = panel.active_canvas().cloned() {
-                                                canvas.update(cx, |canvas, cx| {
-                                                    canvas.debug_step_backward(cx)
-                                                });
-                                            }
-                                        });
-                                    }
-                                })
-                                .menu_handler_with_icon("Step Forward", IconName::ArrowRight, {
-                                    let panel = panel_entity.clone();
-                                    move |_, cx| {
-                                        let _ = panel.update(cx, |panel, cx| {
-                                            if let Some(canvas) = panel.active_canvas().cloned() {
-                                                canvas.update(cx, |canvas, cx| {
-                                                    canvas.debug_step_forward(cx)
-                                                });
-                                            }
-                                        });
-                                    }
-                                })
-                                .menu_handler_with_icon("Stop Debug Session", IconName::X, {
-                                    let panel = panel_entity.clone();
-                                    move |_, cx| {
-                                        let _ = panel.update(cx, |panel, cx| {
-                                            if let Some(canvas) = panel.active_canvas().cloned() {
-                                                canvas
-                                                    .update(cx, |canvas, cx| canvas.debug_stop(cx));
-                                            }
-                                        });
-                                    }
-                                });
+                                .menu_handler_with_icon(
+                                    rust_i18n::t!("Blueprint.Toolbar.StepBack").to_string(),
+                                    IconName::ArrowLeft,
+                                    {
+                                        let panel = panel_entity.clone();
+                                        move |_, cx| {
+                                            let _ = panel.update(cx, |panel, cx| {
+                                                if let Some(canvas) = panel.active_canvas().cloned()
+                                                {
+                                                    canvas.update(cx, |canvas, cx| {
+                                                        canvas.debug_step_backward(cx)
+                                                    });
+                                                }
+                                            });
+                                        }
+                                    },
+                                )
+                                .menu_handler_with_icon(
+                                    rust_i18n::t!("Blueprint.Toolbar.StepForward").to_string(),
+                                    IconName::ArrowRight,
+                                    {
+                                        let panel = panel_entity.clone();
+                                        move |_, cx| {
+                                            let _ = panel.update(cx, |panel, cx| {
+                                                if let Some(canvas) = panel.active_canvas().cloned()
+                                                {
+                                                    canvas.update(cx, |canvas, cx| {
+                                                        canvas.debug_step_forward(cx)
+                                                    });
+                                                }
+                                            });
+                                        }
+                                    },
+                                )
+                                .menu_handler_with_icon(
+                                    rust_i18n::t!("Blueprint.Toolbar.StopSession").to_string(),
+                                    IconName::X,
+                                    {
+                                        let panel = panel_entity.clone();
+                                        move |_, cx| {
+                                            let _ = panel.update(cx, |panel, cx| {
+                                                if let Some(canvas) = panel.active_canvas().cloned()
+                                                {
+                                                    canvas.update(cx, |canvas, cx| {
+                                                        canvas.debug_stop(cx)
+                                                    });
+                                                }
+                                            });
+                                        }
+                                    },
+                                );
                         }
                         menu
                     }),

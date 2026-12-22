@@ -46,7 +46,7 @@ impl PrefabHierarchyRenderer {
             .anchor(Corner::TopRight)
             .trigger(
                 Button::new("prefab_component_add")
-                    .label("Add Component")
+                    .label(rust_i18n::t!("Blueprint.Components.Add").to_string())
                     .icon(IconName::Component)
                     .small(),
             )
@@ -111,7 +111,7 @@ impl PrefabHierarchyRenderer {
             widget_title: None,
             widget_icon: None,
             widget_add_button: None,
-            empty_message: "No components\nClick + to add one".to_string(),
+            empty_message: rust_i18n::t!("Blueprint.Components.Empty").to_string(),
 
             // Drag-and-drop options
             disable_nesting: false, // Components CAN be nested

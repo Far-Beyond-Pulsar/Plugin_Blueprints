@@ -61,7 +61,11 @@ impl GraphCanvasPanel {
             let mid2 = mid.clone();
             let name_input = name_input_shared.clone();
             let type_dd = type_dd_shared.clone();
-            let dir_label = if is_input { "Input" } else { "Output" };
+            let pin_heading = if is_input {
+                rust_i18n::t!("Blueprint.Canvas.AddInputPin").to_string()
+            } else {
+                rust_i18n::t!("Blueprint.Canvas.AddOutputPin").to_string()
+            };
 
             h_flex()
                 .gap(px(6.0))
@@ -74,7 +78,7 @@ impl GraphCanvasPanel {
                     div()
                         .text_size(px(10.0))
                         .text_color(cx.theme().muted_foreground)
-                        .child(format!("+ {} pin:", dir_label)),
+                        .child(pin_heading),
                 )
                 .child(
                     div()
@@ -131,7 +135,7 @@ impl GraphCanvasPanel {
                                 cx.notify();
                             });
                         })
-                        .child("✓ Add"),
+                        .child(rust_i18n::t!("Blueprint.Canvas.ConfirmAdd").to_string()),
                 )
                 // Cancel
                 .child(
@@ -168,7 +172,7 @@ impl GraphCanvasPanel {
                             .text_size(px(10.0))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(cx.theme().success)
-                            .child("INPUTS"),
+                            .child(rust_i18n::t!("Blueprint.Canvas.InputsHeading").to_string()),
                     )
                     .child(
                         div()
@@ -190,7 +194,7 @@ impl GraphCanvasPanel {
                                     cx.notify();
                                 });
                             })
-                            .child("+ Add"),
+                            .child(rust_i18n::t!("Blueprint.Canvas.Add").to_string()),
                     ),
             );
             for pin in &macro_def.interface.inputs {
@@ -262,7 +266,7 @@ impl GraphCanvasPanel {
                             .text_size(px(10.0))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(cx.theme().warning)
-                            .child("OUTPUTS"),
+                            .child(rust_i18n::t!("Blueprint.Canvas.OutputsHeading").to_string()),
                     )
                     .child(
                         div()
@@ -284,7 +288,7 @@ impl GraphCanvasPanel {
                                     cx.notify();
                                 });
                             })
-                            .child("+ Add"),
+                            .child(rust_i18n::t!("Blueprint.Canvas.Add").to_string()),
                     ),
             );
             for pin in &macro_def.interface.outputs {
@@ -369,7 +373,10 @@ impl GraphCanvasPanel {
                                     .text_size(px(11.0))
                                     .font_weight(gpui::FontWeight::BOLD)
                                     .text_color(gpui::rgba(0xC084FCFF))
-                                    .child("📦 Macro Interface"),
+                                    .child(
+                                        rust_i18n::t!("Blueprint.Canvas.MacroInterface")
+                                            .to_string(),
+                                    ),
                             )
                             .child(
                                 div()
@@ -461,7 +468,10 @@ impl GraphCanvasPanel {
                                             .text_size(px(12.0))
                                             .text_color(gpui::rgba(0xFF6666FF))
                                             .font_weight(gpui::FontWeight::BOLD)
-                                            .child("⏹ BREAKPOINT"),
+                                            .child(
+                                                rust_i18n::t!("Blueprint.Debug.Breakpoint")
+                                                    .to_string(),
+                                            ),
                                     )
                                     .child(
                                         div()
@@ -474,12 +484,15 @@ impl GraphCanvasPanel {
                                 div()
                                     .text_size(px(11.0))
                                     .text_color(cx.theme().muted_foreground)
-                                    .child(format!(
-                                        "Frame {}/{} · Step {}",
-                                        current_idx + 1,
-                                        total_frames,
-                                        frame_step
-                                    )),
+                                    .child(
+                                        rust_i18n::t!(
+                                            "Blueprint.Debug.Frame",
+                                            current = current_idx + 1,
+                                            total = total_frames,
+                                            step = frame_step
+                                        )
+                                        .to_string(),
+                                    ),
                             ),
                     )
                     // ── Pin values ───────────────────────────────────────────────
@@ -521,7 +534,7 @@ impl GraphCanvasPanel {
                                 .py(px(8.0))
                                 .text_size(px(11.0))
                                 .text_color(cx.theme().muted_foreground)
-                                .child("No data pins on this node"),
+                                .child(rust_i18n::t!("Blueprint.Debug.NoPins").to_string()),
                         )
                     })
                     // ── Control bar ──────────────────────────────────────────────
@@ -561,7 +574,7 @@ impl GraphCanvasPanel {
                                             }
                                         })
                                     })
-                                    .child("◀ History"),
+                                    .child(rust_i18n::t!("Blueprint.Debug.History").to_string()),
                             )
                             // ▶ Step — advances the executor by one graph node.
                             // Only active when execution is suspended (is_paused).
@@ -592,7 +605,7 @@ impl GraphCanvasPanel {
                                             }
                                         })
                                     })
-                                    .child("Step →"),
+                                    .child(rust_i18n::t!("Blueprint.Debug.Step").to_string()),
                             )
                             // ▶▶ Continue (only if paused)
                             .when(is_paused, |el| {
@@ -613,7 +626,10 @@ impl GraphCanvasPanel {
                                                 });
                                             }
                                         })
-                                        .child("▶ Continue"),
+                                        .child(
+                                            rust_i18n::t!("Blueprint.Debug.ContinueButton")
+                                                .to_string(),
+                                        ),
                                 )
                             })
                             // flex spacer
@@ -635,7 +651,7 @@ impl GraphCanvasPanel {
                                             });
                                         }
                                     })
-                                    .child("■ Stop"),
+                                    .child(rust_i18n::t!("Blueprint.Debug.StopButton").to_string()),
                             ),
                     ),
             );

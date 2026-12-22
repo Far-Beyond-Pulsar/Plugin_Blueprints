@@ -44,7 +44,8 @@ pub struct BlueprintEditorPanel {
     pub implemented_trait_catalog_loaded: bool,
     pub implemented_trait_catalog_loading: bool,
     pub implemented_trait_catalog_refresh_pending: bool,
-    pub implemented_trait_status: Option<String>,
+    /// The message and whether it reports a failure.
+    pub implemented_trait_status: Option<(String, bool)>,
     pub implemented_trait_picker:
         Entity<SearchableList<crate::features::traits::TraitAssetSummary>>,
 
@@ -423,7 +424,7 @@ impl BlueprintEditorPanel {
         engine_classes.sort();
         let prefab_component_list = cx.new(|cx| {
             SearchableList::new(window, cx, engine_classes, |name| name.to_string())
-                .with_empty_text("No components found")
+                .with_empty_text(rust_i18n::t!("Blueprint.Panel.NoComponentsFound").to_string())
                 .with_max_width(px(260.0))
                 .with_max_height(px(320.0))
                 .with_icon_getter(|_| ui::IconName::Component)
@@ -448,7 +449,7 @@ impl BlueprintEditorPanel {
                 Vec::<crate::features::traits::TraitAssetSummary>::new(),
                 |asset| format!("{} · {} · {}", asset.display_name, asset.name, asset.path),
             )
-            .with_empty_text("No additional traits are available for this Blueprint")
+            .with_empty_text(rust_i18n::t!("Blueprint.Panel.NoAdditionalTraits").to_string())
             .with_max_width(px(380.0))
             .with_max_height(px(360.0))
             .with_icon_getter(|_| ui::IconName::Code)
@@ -479,8 +480,10 @@ impl BlueprintEditorPanel {
         })
         .detach();
 
-        let rename_input: Entity<InputState> =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Rename..."));
+        let rename_input: Entity<InputState> = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(rust_i18n::t!("Blueprint.Panel.RenamePlaceholder").to_string())
+        });
         // Commit rename on blur or Enter
         cx.subscribe_in(
             &rename_input,
@@ -508,8 +511,10 @@ impl BlueprintEditorPanel {
         .detach();
 
         // ── Find panel search input ────────────────────────────────────────────
-        let find_search_input: Entity<InputState> =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Search nodes…"));
+        let find_search_input: Entity<InputState> = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(rust_i18n::t!("Blueprint.Panel.SearchNodesPlaceholder").to_string())
+        });
         cx.subscribe_in(
             &find_search_input,
             window,
@@ -545,8 +550,10 @@ impl BlueprintEditorPanel {
             class_variables: Vec::new(),
             selected_variable: None,
             is_creating_variable: false,
-            variable_name_input: cx
-                .new(|cx| InputState::new(window, cx).placeholder("Variable name...")),
+            variable_name_input: cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder(rust_i18n::t!("Blueprint.Variables.NamePlaceholder").to_string())
+            }),
             variable_type_dropdown: cx
                 .new(|cx| ui::dropdown::DropdownState::new(Vec::new(), None, window, cx)),
             dragging_variable: None,

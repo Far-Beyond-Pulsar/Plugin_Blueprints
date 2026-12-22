@@ -137,33 +137,39 @@ impl HierarchyItem for MacroHierarchyItem {
         let panel2 = panel.clone();
         let mid2 = macro_id.clone();
 
-        menu.menu_handler("Rename Macro", move |_window, cx| {
-            if let Some(p) = panel.upgrade() {
-                p.update(cx, |panel, cx| {
-                    let current = panel
-                        .subgraphs
-                        .iter()
-                        .find(|m| m.id == macro_id)
-                        .map(|m| m.name.clone())
-                        .unwrap_or_default();
-                    panel.renaming_target = Some(RenameTarget::Macro(macro_id.clone()));
-                    panel.rename_input.update(cx, |input, cx| {
-                        input.set_value(current, _window, cx);
-                        input.focus(_window, cx);
+        menu.menu_handler(
+            rust_i18n::t!("Blueprint.Macros.Rename").to_string(),
+            move |_window, cx| {
+                if let Some(p) = panel.upgrade() {
+                    p.update(cx, |panel, cx| {
+                        let current = panel
+                            .subgraphs
+                            .iter()
+                            .find(|m| m.id == macro_id)
+                            .map(|m| m.name.clone())
+                            .unwrap_or_default();
+                        panel.renaming_target = Some(RenameTarget::Macro(macro_id.clone()));
+                        panel.rename_input.update(cx, |input, cx| {
+                            input.set_value(current, _window, cx);
+                            input.focus(_window, cx);
+                        });
+                        let name = format!("macros/@{macro_id}/name");
+                        panel.share.caret(&panel.rename_input, &name, _window, cx);
+                        cx.notify();
                     });
-                    let name = format!("macros/@{macro_id}/name");
-                    panel.share.caret(&panel.rename_input, &name, _window, cx);
-                    cx.notify();
-                });
-            }
-        })
-        .menu_handler("Delete Macro", move |_window, cx| {
-            if let Some(p) = panel2.upgrade() {
-                p.update(cx, |panel, cx| {
-                    panel.delete_local_macro(&mid2, cx);
-                });
-            }
-        })
+                }
+            },
+        )
+        .menu_handler(
+            rust_i18n::t!("Blueprint.Macros.Delete").to_string(),
+            move |_window, cx| {
+                if let Some(p) = panel2.upgrade() {
+                    p.update(cx, |panel, cx| {
+                        panel.delete_local_macro(&mid2, cx);
+                    });
+                }
+            },
+        )
     }
 }
 

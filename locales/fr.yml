@@ -1,0 +1,254 @@
+# Blueprint Editor translations - fr
+
+Blueprint.Common.Name...: Nom...
+Blueprint.Common.Type...: Type...
+Blueprint.Common.Edit: Édition
+Blueprint.Common.Undo: Annuler
+Blueprint.Common.Redo: Rétablir
+Blueprint.Common.Name: Nom
+Blueprint.Common.Type: Type
+Blueprint.Common.Position: Position
+Blueprint.Common.Size: Taille
+Blueprint.Common.Color: Couleur
+Blueprint.Common.Event: Événement
+Blueprint.Common.Variable: Variable
+Blueprint.Common.Comment: Commentaire
+Blueprint.Common.Inputs: Entrées
+Blueprint.Common.Outputs: Sorties
+Blueprint.Common.Remove: Retirer
+Blueprint.Common.Refresh: Actualiser
+Blueprint.Editor.Title: Éditeur de Blueprint
+Blueprint.FileType.Class: Classe Blueprint
+Blueprint.Settings.Namespace: Le canevas de graphe Blueprint
+Blueprint.Settings.SnapDescription: Les nœuds et commentaires s'alignent sur la grille lorsqu'on les place ou les déplace. Désactivé, ils restent où on les pose
+Blueprint.Settings.SnapLabel: Aligner sur la grille
+Blueprint.Settings.GridDescription: L'espacement, en unités de graphe, auquel l'alignement arrondit
+Blueprint.Settings.GridLabel: Espacement de la grille
+Blueprint.Canvas.AddInputPin: "+ Broche d'entrée :"
+Blueprint.Canvas.AddOutputPin: "+ Broche de sortie :"
+Blueprint.Canvas.ConfirmAdd: ✓ Ajouter
+Blueprint.Canvas.Add: + Ajouter
+Blueprint.Canvas.InputsHeading: ENTRÉES
+Blueprint.Canvas.OutputsHeading: SORTIES
+Blueprint.Canvas.MacroInterface: 📦 Interface de la macro
+Blueprint.Debug.Breakpoint: ⏹ POINT D'ARRÊT
+Blueprint.Debug.Frame: Image %{current}/%{total} · Étape %{step}
+Blueprint.Debug.NoPins: Aucune broche de données sur ce nœud
+Blueprint.Debug.History: ◀ Historique
+Blueprint.Debug.Step: Pas →
+Blueprint.Debug.ContinueButton: ▶ Continuer
+Blueprint.Debug.StopButton: ■ Arrêter
+Blueprint.Graph.CommentPlaceholder: Texte du commentaire...
+Blueprint.Graph.StraightLengthPlaceholder: Longueur droite (unités de graphe)
+Blueprint.Panel.NoComponentsFound: Aucun composant trouvé
+Blueprint.Panel.NoAdditionalTraits: Aucun autre trait n'est disponible pour ce Blueprint
+Blueprint.Panel.RenamePlaceholder: Renommer...
+Blueprint.Panel.SearchNodesPlaceholder: Rechercher des nœuds…
+Blueprint.Variables.NamePlaceholder: Nom de la variable...
+Blueprint.Compiler.Output: Sortie du compilateur
+Blueprint.Compiler.Compiling: ⟳ Compilation...
+Blueprint.Compiler.Succeeded: ✓ Compilation réussie
+Blueprint.Compiler.Failed: ✗ Échec de la compilation
+Blueprint.Compiler.Entries: "%{count} entrées"
+Blueprint.Compiler.NoMessages: Aucun message de compilation pour le moment.
+Blueprint.Find.Heading: Index des graphes
+Blueprint.Find.NodesAcrossTabs: "%{nodes} nœuds dans %{tabs} onglets"
+Blueprint.Find.Filtered: "%{shown} sur %{total} nœuds"
+Blueprint.Find.NoNodes: Aucun nœud dans les sous-graphes.
+Blueprint.Tabs.Heading: Onglets
+Blueprint.Load.Failed: Impossible d'ouvrir le Blueprint
+Blueprint.Load.InitializingWorkspace: Initialisation de l'espace de travail...
+Blueprint.Load.Loading: Chargement du Blueprint…
+Blueprint.Toolbar.HideMinimap: Masquer la mini-carte
+Blueprint.Toolbar.ShowMinimap: Afficher la mini-carte
+Blueprint.Toolbar.HideDebug: Masquer la surcouche de débogage
+Blueprint.Toolbar.ShowDebug: Afficher la surcouche de débogage
+Blueprint.Toolbar.HideControls: Masquer les commandes du graphe
+Blueprint.Toolbar.ShowControls: Afficher les commandes du graphe
+Blueprint.Toolbar.CurvedConnections: Utiliser des connexions courbes
+Blueprint.Toolbar.ElectronicConnections: Utiliser des connexions de type circuit
+Blueprint.Toolbar.Saving: Enregistrement du Blueprint…
+Blueprint.Toolbar.SaveUnsaved: Enregistrer le Blueprint (Ctrl+S) · Modifications non enregistrées
+Blueprint.Toolbar.Save: Enregistrer le Blueprint (Ctrl+S)
+Blueprint.Toolbar.Compiling: Compilation…
+Blueprint.Toolbar.Compile: Compiler
+Blueprint.Toolbar.CompileTooltip: Compiler le Blueprint (F7)
+Blueprint.Toolbar.AddComment: Ajouter un commentaire au graphe
+Blueprint.Toolbar.Find: Rechercher dans le Blueprint (Ctrl+F)
+Blueprint.Toolbar.Breakpoints: "%{count} points d'arrêt"
+Blueprint.Toolbar.ContinueTooltip: Continuer l'exécution (F5)
+Blueprint.Toolbar.StepBackTooltip: Pas en arrière (Maj+F10)
+Blueprint.Toolbar.StepForwardTooltip: Pas en avant (F10)
+Blueprint.Toolbar.Stop: Arrêter
+Blueprint.Toolbar.StopTooltip: Arrêter la session de débogage (Maj+F5)
+Blueprint.Toolbar.MoreTooltip: Paramètres du Blueprint et options du graphe
+Blueprint.Toolbar.Reload: Recharger le Blueprint
+Blueprint.Toolbar.CompileMode: "Mode de compilation : %{mode}"
+Blueprint.Toolbar.Continue: Continuer
+Blueprint.Toolbar.StepBack: Pas en arrière
+Blueprint.Toolbar.StepForward: Pas en avant
+Blueprint.Toolbar.StopSession: Arrêter la session de débogage
+Blueprint.Panel.Variables: Variables
+Blueprint.Panel.Traits: Traits
+Blueprint.Panel.Macros: Macros
+Blueprint.Panel.Events: Événements
+Blueprint.Panel.Compiler: Compilateur
+Blueprint.Panel.Find: Rechercher
+Blueprint.Panel.Properties: Propriétés
+Blueprint.Panel.Components: Composants
+Blueprint.Panel.SaveData: Données d'enregistrement
+Blueprint.Panel.EditorUnavailable: Éditeur indisponible
+Blueprint.SaveData.BuildFailed: "Impossible de créer l'aperçu d'enregistrement : %{error}"
+Blueprint.SaveData.SerializeFailed: "Impossible de sérialiser l'aperçu d'enregistrement : %{error}"
+Blueprint.SaveData.Heading: Données d'enregistrement du Blueprint
+Blueprint.SaveData.Preview: Aperçu en direct différé · version de format %{version} · %{count} sous-graphes
+Blueprint.SaveData.UnusedCollapsed: "%{count} graphe(s) réduit(s) inutilisé(s)"
+Blueprint.SaveData.RemoveNamed: Retirer %{name}
+Blueprint.SaveData.GraphSummary: "%{nodes} nœuds · %{connections} connexions · %{comments} commentaires"
+Blueprint.SaveData.EntrySummary: "%{count} entrées"
+Blueprint.Properties.Component: Composant
+Blueprint.Properties.Macro: Macro
+Blueprint.Properties.Node: Nœud
+Blueprint.Properties.ZipTie: Serre-câble
+Blueprint.Properties.Multiple: Plusieurs
+Blueprint.Properties.None: Aucun
+Blueprint.Properties.ClassMissing: Cette classe de composant n'est pas disponible dans le registre de réflexion.
+Blueprint.Properties.VariableInfo: Infos sur la variable
+Blueprint.Properties.DefaultValue: Valeur par défaut
+Blueprint.Properties.EventParameters: Paramètres de l'événement
+Blueprint.Properties.NodeInfo: Infos sur le nœud
+Blueprint.Properties.NodeId: ID du nœud
+Blueprint.Properties.StraightLength: Longueur du passage droit (unités de graphe)
+Blueprint.Properties.ClampedWires: Câbles serrés
+Blueprint.Properties.CommentProperties: Propriétés du commentaire
+Blueprint.Properties.NoCommentEditor: Aucun éditeur de commentaire disponible
+Blueprint.Properties.NoColorPicker: Sélecteur de couleur indisponible
+Blueprint.Properties.CommentInfo: Infos sur le commentaire
+Blueprint.Properties.CommentId: ID du commentaire
+Blueprint.Properties.ContainedNodes: Nœuds contenus
+Blueprint.Properties.CustomEvent: Événement personnalisé
+Blueprint.Properties.ReturnType: Type de retour
+Blueprint.Properties.EventInfo: Infos sur l'événement
+Blueprint.Properties.Fields: Champs
+Blueprint.Properties.NoFields: Aucun champ
+Blueprint.Properties.AddField: Ajouter un champ
+Blueprint.Properties.MacroInfo: Infos sur la macro
+Blueprint.Properties.Nodes: Nœuds
+Blueprint.Properties.AddInput: Ajouter une entrée
+Blueprint.Properties.AddOutput: Ajouter une sortie
+Blueprint.Properties.NoInputs: Aucune entrée
+Blueprint.Properties.NoOutputs: Aucune sortie
+Blueprint.Properties.SelectNode: Sélectionnez un nœud pour voir ses propriétés
+Blueprint.Properties.Execution: Exécution
+Blueprint.Properties.Wildcard: Générique
+Blueprint.Properties.UnnamedPin: Broche sans nom
+Blueprint.Selection.Nodes: "Nœuds : %{count}"
+Blueprint.Selection.Comments: "Commentaires : %{count}"
+Blueprint.Selection.ZipTies: "Serre-câbles : %{count}"
+Blueprint.Selection.Summary: Sélection — %{list}
+Blueprint.Events.Rename: Renommer l'événement
+Blueprint.Events.Delete: Supprimer l'événement
+Blueprint.Events.Create: Créer un événement
+Blueprint.Events.CustomHeading: Événements personnalisés
+Blueprint.Events.Empty: "Aucun événement personnalisé\nCliquez sur + pour en créer un"
+Blueprint.Macros.Rename: Renommer la macro
+Blueprint.Macros.Delete: Supprimer la macro
+Blueprint.Macros.Create: Créer une macro
+Blueprint.Macros.LocalHeading: Macros locales
+Blueprint.Macros.Empty: "Aucune macro locale\nCliquez sur + pour en créer une"
+Blueprint.Variables.Delete: Supprimer la variable
+Blueprint.Variables.Add: Ajouter une variable (Ctrl+Maj+V)
+Blueprint.Variables.Empty: "Aucune variable\nCliquez sur + pour en créer une"
+Blueprint.Variables.New: Nouvelle variable
+Blueprint.Variables.Cancel: Annuler
+Blueprint.Variables.Create: Créer
+Blueprint.Components.Add: Ajouter un composant
+Blueprint.Components.Empty: "Aucun composant\nCliquez sur + pour en ajouter un"
+Blueprint.Components.UnknownClass: "Classe réfléchie inconnue '%{name}' : utilisez une classe de pulsar_reflection::REGISTRY"
+Blueprint.Components.CreateFailed: Impossible de créer le composant réfléchi '%{name}'.
+Blueprint.Traits.Add: Ajouter un trait
+Blueprint.Traits.Heading: Traits implémentés
+Blueprint.Traits.Loading: Chargement des traits…
+Blueprint.Traits.Note: Les affectations sont propres à chaque Blueprint ; un trait peut être réutilisé par plusieurs Blueprints.
+Blueprint.Traits.Assigned: Affectés
+Blueprint.Traits.NoneImplemented: Aucun trait implémenté pour le moment.
+Blueprint.Traits.Missing: "Trait manquant : %{reference}"
+Blueprint.Traits.NotAvailable: Le trait '%{id}' n'est pas disponible dans ce projet
+Blueprint.Traits.Orphaned: Trait retiré. %{count} nœud(s) d'événement placés qu'il fournissait sont orphelins et ne compileront pas tant qu'ils ne sont pas supprimés ou que le trait n'est pas rajouté.
+Blueprint.Traits.NoFilePath: Impossible d'enregistrer la sélection de traits sans chemin de fichier Blueprint
+Blueprint.Traits.SavedNext: Sélection de traits modifiée ; elle sera enregistrée au prochain enregistrement
+Blueprint.Traits.Saving: Enregistrement de la sélection de traits…
+Blueprint.Traits.NoProjectRoot: La racine du projet n'est pas disponible pour la recherche de traits
+Blueprint.Traits.ScanFailed: "Impossible d'analyser les traits du projet : %{error}"
+Blueprint.Orphan.ActionGone: "`%{name}` a disparu"
+Blueprint.Orphan.ComponentGone: "`%{name}` ne propose plus `%{family}`"
+Blueprint.Orphan.ActionDetail: Un nœud `%{family}` écoute `%{name}`, que plus rien ne propose (renommé ou supprimé). Réaffectez le nœud ou restaurez `%{name}`.
+Blueprint.Orphan.ComponentDetail: Les événements d'un nœud `%{family}` proviennent d'un composant que la classe n'a plus, ou dont l'asset est illisible. Restaurez `%{name}` ou supprimez le nœud.
+Blueprint.Orphan.ShowNode: Afficher le nœud
+Blueprint.Orphan.RetargetTo: Réaffecter à %{target}
+Blueprint.Orphan.RetargetMenu: Réaffecter `%{name}` à
+Blueprint.Orphan.ActionSubtitle: action disparue
+Blueprint.Orphan.ComponentSubtitle: composant disparu
+Blueprint.Menu.ToggleBreakpoint: Activer/désactiver le point d'arrêt  ⏹
+Blueprint.Menu.Uncollapse: Développer le nœud
+Blueprint.Menu.Collapse: Réduire en un nœud
+Blueprint.Menu.OpenGraph: Ouvrir le graphe
+Blueprint.Menu.AddCustomEvent: Ajouter un événement personnalisé
+Blueprint.Menu.AddCustomEventDescription: Créer une nouvelle définition d'événement personnalisé
+Blueprint.Status.Ready: Prêt à compiler
+Blueprint.Status.Compiling: Compilation du Blueprint...
+Blueprint.Status.ValidationFailed: "✗ Échec de la validation : %{summary} — voir Problèmes"
+Blueprint.Status.Success: ✓ Compilation réussie
+Blueprint.Status.Failed: "✗ Échec de la compilation : %{error}"
+Blueprint.Status.PanelClosed: "✗ Échec de la compilation : panneau fermé"
+Blueprint.History.StagePrepare: préparation
+Blueprint.History.StageValidate: validation
+Blueprint.History.StageBuild: compilation
+Blueprint.History.StageComplete: terminé
+Blueprint.History.StageError: erreur
+Blueprint.History.Started: Compilation démarrée
+Blueprint.History.ClassPath: "Chemin de la classe : %{path}"
+Blueprint.History.NoClass: <aucune classe chargée>
+Blueprint.History.GraphValidation: "Validation du graphe : %{summary}"
+Blueprint.History.FixErrors: Échec de la validation (%{summary}). Corrigez les erreurs du panneau Problèmes.
+Blueprint.History.GeneratingRust: Génération des modules d'événements Rust
+Blueprint.History.GeneratingRustSteps: "Étapes : valider les nœuds d'événement, compiler le graphe, écrire events/events.rs, écrire events/mod.rs, actualiser le module vars"
+Blueprint.History.CompilingScript: Compilation en module de script du moteur
+Blueprint.History.CompilingScriptSteps: "Étapes : construire la description du graphe, compiler en module de script (target/pulsar/scripts/<class id>/module.json du projet)"
+Blueprint.History.DurationRust: "Durée : %{ms} ms | Sorties : %{events}, %{module}"
+Blueprint.History.DurationScript: "Durée : %{ms} ms | Sortie : %{output} | Exécutez `cargo run` dans votre projet pour l’exécuter avec la VM"
+Blueprint.History.ModuleStore: le magasin de modules du projet
+Blueprint.History.Successful: Compilation réussie
+Blueprint.History.FailedTitle: Échec de la compilation
+Blueprint.History.FailedDetail: "Durée : %{ms} ms | Raison : %{error}"
+Blueprint.History.Aborted: Compilation interrompue
+Blueprint.History.AbortedDetail: Le panneau de l'éditeur a été fermé avant la fin de la compilation
+Blueprint.Validation.Passed: toutes les vérifications réussies
+Blueprint.Validation.OneError: 1 erreur
+Blueprint.Validation.Errors: "%{count} erreurs"
+Blueprint.Compile.NoClass: Aucune classe chargée — compilation impossible
+Blueprint.Compile.ScriptFailed: "Échec de la compilation du module de script :\n%{errors}"
+Blueprint.Compile.NoEvents: Aucun nœud d'événement dans le graphe
+Blueprint.Compile.EventsDirFailed: "Impossible de créer le dossier events : %{error}"
+Blueprint.Compile.WriteFailed: "Impossible d'écrire %{file} : %{error}"
+Blueprint.Task.RecordAssets: Enregistrement des assets d'une classe Blueprint
+Blueprint.Save.Blocked: "Enregistrement bloqué, car la source du Blueprint n'a pas pu être chargée : %{error}"
+Blueprint.Save.NoPath: "Échec de l'enregistrement : aucun chemin de fichier"
+Blueprint.Save.Failed: "Échec de l'enregistrement : %{error}"
+Blueprint.Save.ReloadFailed: "Échec du rechargement : %{error}"
+Blueprint.Save.Cancelled: Enregistrement du Blueprint annulé
+Blueprint.Save.NoResult: La tâche d'enregistrement du Blueprint s'est terminée sans résultat
+Blueprint.Save.NoReason: La tâche d'enregistrement du Blueprint a échoué sans indiquer de raison
+Blueprint.Task.SaveBlueprint: "Enregistrer le Blueprint : %{file}"
+Blueprint.Task.WaitingSnapshot: En attente de l'instantané de l'éditeur
+Blueprint.Task.PreparingGraph: Préparation des données du graphe Blueprint
+Blueprint.Task.WritingGraph: Écriture du graphe Blueprint
+Blueprint.Task.WritingPrefab: Écriture du fichier annexe du préfab
+Blueprint.Task.RefreshingIndex: Actualisation de l'index des Blueprints
+Blueprint.Task.Saved: Blueprint enregistré
+Blueprint.Task.LoadingPalette: Chargement des événements de la palette Blueprint
+Blueprint.Task.ReadingComponentAssets: Lecture des assets des composants
+Blueprint.Task.ReadingEvents: Lecture des événements des autres classes et des entrées du projet
+Blueprint.Save.NoSnapshot: L'instantané d'enregistrement du Blueprint n'a pas été fourni
+Blueprint.Graph.ExecOnly: les broches d'exécution ne se connectent qu'à des broches d'exécution
+Blueprint.Graph.CannotConnect: "%{from} ne peut pas se connecter à %{to}"

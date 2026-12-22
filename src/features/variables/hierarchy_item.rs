@@ -136,13 +136,16 @@ impl HierarchyItem for VariableHierarchyItem {
         let var_name = self.variable.name.clone();
         let panel = self.panel.clone();
 
-        menu.menu_handler("Delete Variable", move |_window, cx| {
-            if let Some(panel) = panel.upgrade() {
-                panel.update(cx, |panel, cx| {
-                    panel.remove_variable(&var_name, cx);
-                });
-            }
-        })
+        menu.menu_handler(
+            rust_i18n::t!("Blueprint.Variables.Delete").to_string(),
+            move |_window, cx| {
+                if let Some(panel) = panel.upgrade() {
+                    panel.update(cx, |panel, cx| {
+                        panel.remove_variable(&var_name, cx);
+                    });
+                }
+            },
+        )
     }
 }
 

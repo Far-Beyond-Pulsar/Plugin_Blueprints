@@ -17,8 +17,10 @@ impl BlueprintEditorPanel {
     pub fn start_creating_variable(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.is_creating_variable = true;
 
-        self.variable_name_input =
-            cx.new(|cx| ui::input::InputState::new(window, cx).placeholder("Variable name..."));
+        self.variable_name_input = cx.new(|cx| {
+            ui::input::InputState::new(window, cx)
+                .placeholder(rust_i18n::t!("Blueprint.Variables.NamePlaceholder").to_string())
+        });
 
         let available_types = self.get_available_types();
         let type_items: Vec<TypeItem> = available_types

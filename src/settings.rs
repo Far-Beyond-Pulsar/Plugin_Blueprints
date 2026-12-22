@@ -50,29 +50,34 @@ impl CanvasSettings {
 }
 
 pub(crate) fn schema() -> NamespaceSchema {
-    NamespaceSchema::new("Blueprint Editor", "The Blueprint graph canvas")
-        .setting(
-            SNAP,
-            SchemaEntry::new(
-                "Nodes and comments snap to the grid when they are placed or moved. Off, \
-                 they stay where they are put",
-                true,
-            )
-            .label("Snap to Grid")
-            .page("Canvas")
-            .field_type(FieldType::Checkbox),
+    NamespaceSchema::new(
+        "Blueprint Editor",
+        rust_i18n::t!("Blueprint.Settings.Namespace").to_string(),
+    )
+    .setting(
+        SNAP,
+        SchemaEntry::new(
+            rust_i18n::t!("Blueprint.Settings.SnapDescription").to_string(),
+            true,
         )
-        .setting(
-            GRID,
-            SchemaEntry::new("The spacing, in graph units, that snapping rounds to", "10")
-                .label("Grid Spacing")
-                .page("Canvas")
-                .field_type(FieldType::Dropdown {
-                    options: ["5", "10", "20", "40"]
-                        .map(|size| DropdownOption::new(size, size))
-                        .to_vec(),
-                }),
+        .label(rust_i18n::t!("Blueprint.Settings.SnapLabel").to_string())
+        .page("Canvas")
+        .field_type(FieldType::Checkbox),
+    )
+    .setting(
+        GRID,
+        SchemaEntry::new(
+            rust_i18n::t!("Blueprint.Settings.GridDescription").to_string(),
+            "10",
         )
+        .label(rust_i18n::t!("Blueprint.Settings.GridLabel").to_string())
+        .page("Canvas")
+        .field_type(FieldType::Dropdown {
+            options: ["5", "10", "20", "40"]
+                .map(|size| DropdownOption::new(size, size))
+                .to_vec(),
+        }),
+    )
 }
 
 /// The person's settings now (the defaults while the group is not registered).
