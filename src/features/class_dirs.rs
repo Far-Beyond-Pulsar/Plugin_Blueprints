@@ -6,6 +6,7 @@
 //! folder name without the `.class` extension. The engine's
 //! `pulsar_class` registry finds classes by the same rules.
 
+use crate::features::events::asset_events::ModuleInputs;
 use engine_fs::virtual_fs as vfs;
 use std::path::{Path, PathBuf};
 
@@ -144,13 +145,31 @@ pub fn source_files(dir: &Path) -> Vec<PathBuf> {
     .collect()
 }
 
-/// Store `module_json` as `dir`'s compiled module, written by this language.
-/// Returns where it went.
-pub fn store_module(dir: &Path, module_json: &[u8]) -> Result<PathBuf, String> {
+/// The hash of everything the class at `dir` compiles from: its own files and
+/// the events its components' assets declare.
+fn source_hash(dir: &Path, inputs: &ModuleInputs) -> String {
+    pulsar_class::modules::source_hash_with(&source_files(dir), &inputs.declared)
+}
+
+/// Store `module_json` as `dir`'s compiled module, written by this language
+/// from the class's files and `inputs`. Returns where it went. The caller also
+/// records the assets the class depends on
+/// (`asset_events::record_dependencies`; blocking, so off the UI thread).
+pub fn store_module(
+    dir: &Path,
+    module_json: &[u8],
+    inputs: &ModuleInputs,
+) -> Result<PathBuf, String> {
     let (entry, store) =
         class_and_store(dir).ok_or_else(|| format!("{} is in no project", dir.display()))?;
-    let hash = pulsar_class::modules::source_hash(&source_files(dir));
-    store.write(&entry, LANGUAGE_ID, hash, module_json)
+    store.write(&entry, LANGUAGE_ID, source_hash(dir, inputs), module_json)
+}
+
+/// Whether `dir`'s stored module was compiled from the class's files as they
+/// are now and from `inputs`.
+pub fn module_is_current(dir: &Path, inputs: &ModuleInputs) -> bool {
+    class_and_store(dir)
+        .is_some_and(|(entry, store)| store.is_current(&entry.id, &source_hash(dir, inputs)))
 }
 
 /// Remove `dir`'s compiled module (its graph no longer compiles: no module

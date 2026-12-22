@@ -16,7 +16,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use blueprint_compiler::palette::PaletteEvent;
-use engine_backend::{component_events, AssetEvents, ComponentData};
+use engine_backend::{AssetEvents, ComponentData, component_events};
 use pulsar_class::prefab::PrefabAsset;
 
 use super::engine_events::{pin, signature_of};
@@ -224,6 +224,112 @@ pub fn reconcile_family_nodes(
     changed
 }
 
+/// What a compiled module takes from the assets its class's components name:
+/// nothing of it is in the class's own files.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ModuleInputs {
+    /// Every event those assets declare, as text: part of the module's source
+    /// hash ([`crate::features::class_dirs::source_hash`]), so a renamed or
+    /// retyped action makes the module stale.
+    pub declared: String,
+    /// The assets the class depends on: the ones its components name, and of
+    /// the assets those lead to (a mapping's actions) the ones a node of the
+    /// graph names.
+    pub assets: Vec<engine_backend::AssetKey>,
+}
+
+/// The [`ModuleInputs`] of a class whose components get `sets` and whose graph
+/// is `graph`.
+pub fn module_inputs(sets: &[AssetEvents], graph: &graphy::GraphDescription) -> ModuleInputs {
+    let named: HashSet<&str> = graph
+        .nodes
+        .values()
+        .flat_map(|node| node.properties.values())
+        .filter_map(|value| value.as_str())
+        .collect();
+    let mut inputs = ModuleInputs::default();
+    for asset in sets.iter().flat_map(|set| {
+        set.assets
+            .iter()
+            .filter(|asset| asset.kind == set.used.kind || named.contains(asset.id.as_str()))
+    }) {
+        if !inputs.assets.contains(asset) {
+            inputs.assets.push(asset.clone());
+        }
+    }
+    let mut declared: Vec<String> = palette_events(sets)
+        .into_iter()
+        .map(|event| {
+            let fields: Vec<String> = event
+                .signature
+                .fields
+                .iter()
+                .map(|field| format!("{}:{:?}", field.name, field.ty))
+                .collect();
+            format!("{}({})", event.signature.name, fields.join(","))
+        })
+        .collect();
+    // An event's fields are the runtime's, whatever its action's value type:
+    // the type is in the family's options.
+    declared.extend(
+        sets.iter()
+            .flat_map(|set| &set.catalog.families)
+            .flat_map(|family| family.params.iter().map(move |param| (family, param)))
+            .flat_map(|(family, param)| {
+                param.options.iter().map(move |option| {
+                    format!(
+                        "{}.{}={}:{}:{}",
+                        family.id, param.name, option.id, option.label, option.detail
+                    )
+                })
+            }),
+    );
+    declared.sort();
+    declared.dedup();
+    inputs.declared = declared.join("\n");
+    inputs
+}
+
+/// The kind a Blueprint class is recorded under as the source of asset
+/// dependencies.
+pub const CLASS_ASSET_KIND: &str = "blueprint_class";
+
+/// Record in the project's file index which assets the class at `class_dir`
+/// depends on, so "Used By" on an action or an animation graph lists the class
+/// (`ProjectFileIndex::asset_used_by`). The index is derived data: a failure is
+/// logged and the next compile records them again. Blocks on the index.
+pub fn record_dependencies(class_dir: &Path, assets: &[engine_backend::AssetKey]) {
+    let Some(root) = crate::features::class_dirs::project_root_of(class_dir) else {
+        return;
+    };
+    let Some((entry, _)) = crate::features::class_dirs::class_and_store(class_dir) else {
+        return;
+    };
+    let class_id = entry.id.as_str();
+    let Ok(Some(index)) = engine_fs::open_project_file_index(&root) else {
+        return;
+    };
+    let graph = class_dir.join(blueprint_compiler::GRAPH_FILE);
+    let dependencies: Vec<engine_fs::AssetDep> = assets
+        .iter()
+        .map(|asset| engine_fs::AssetDep {
+            source_kind: CLASS_ASSET_KIND.to_owned(),
+            source_id: class_id.to_owned(),
+            target_kind: asset.kind.to_owned(),
+            target_id: asset.id.clone(),
+            role: "hard".to_owned(),
+            via: "events".to_owned(),
+            expect: String::new(),
+        })
+        .collect();
+    let recorded = index
+        .refresh_path(&graph)
+        .and_then(|_| index.replace_asset_deps(&graph, CLASS_ASSET_KIND, class_id, &dependencies));
+    if let Err(error) = recorded {
+        tracing::debug!(class = %class_dir.display(), "asset dependencies not recorded: {error:#}");
+    }
+}
+
 /// The node type of a family.
 pub fn family_node_type(family_id: &str) -> String {
     format!("{FAMILY_PREFIX}{family_id}")
@@ -401,6 +507,7 @@ mod tests {
                 kind: "any",
                 asset_id: "id".into(),
             },
+            assets: Arc::from([]),
             catalog: Arc::new(ComponentEventCatalog {
                 events,
                 families: Vec::new(),
@@ -558,21 +665,36 @@ mod tests {
         assert_eq!(nodes.len(), 2, "one per choice, once per class and family");
         let titles: Vec<_> = nodes.iter().map(|(_, node)| node.name.as_str()).collect();
         assert_eq!(titles, ["On narrow", "On wide"]);
-        let wide = nodes.iter().find(|(_, node)| node.name == "On wide").unwrap();
+        let wide = nodes
+            .iter()
+            .find(|(_, node)| node.name == "On wide")
+            .unwrap();
         assert_eq!(wide.1.id, "event::family::thing.pick:wide");
-        assert_eq!(wide.1.properties.get("thing").map(String::as_str), Some("wide"));
+        assert_eq!(
+            wide.1.properties.get("thing").map(String::as_str),
+            Some("wide")
+        );
         assert!(
-            wide.1.outputs.iter().any(|p| p.id == "Value" && format!("{:?}", p.data_type).contains("Vec3")),
+            wide.1
+                .outputs
+                .iter()
+                .any(|p| p.id == "Value" && format!("{:?}", p.data_type).contains("Vec3")),
             "its value pin is typed from its choice"
         );
         assert_eq!(family_of_node_type(&wide.1.id), Some("thing.pick"));
         let (category, node) = &nodes[0];
         assert_eq!(category, "Events/Components/Widget/Pickers");
         assert_eq!(node.id, "event::family::thing.pick:narrow");
-        assert_eq!(node.properties.get("title").map(String::as_str), Some("On narrow"));
+        assert_eq!(
+            node.properties.get("title").map(String::as_str),
+            Some("On narrow")
+        );
         assert!(node.is_event);
         assert_eq!(
-            node.inputs.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
+            node.inputs
+                .iter()
+                .map(|p| p.id.as_str())
+                .collect::<Vec<_>>(),
             ["component_ref"],
             "dragged off a component reference like any component event"
         );
@@ -684,7 +806,10 @@ mod tests {
     #[test]
     fn a_family_node_is_titled_from_what_it_was_saved_with() {
         assert_eq!(
-            family_node_title(&props(&[("title", "On Move"), ("events", "Triggered=input::Jump.triggered")])),
+            family_node_title(&props(&[
+                ("title", "On Move"),
+                ("events", "Triggered=input::Jump.triggered")
+            ])),
             "On Move",
             "the saved title wins"
         );
@@ -727,8 +852,9 @@ mod tests {
         assert_eq!(property("title"), Some("On wide"));
         assert_eq!(property("events"), Some("up=thing::wide.up"));
         assert!(
-            node.outputs.iter().any(|p| p.id == "Value"
-                && format!("{:?}", p.data_type()).contains("Vec3")),
+            node.outputs
+                .iter()
+                .any(|p| p.id == "Value" && format!("{:?}", p.data_type()).contains("Vec3")),
             "its value pin follows the action's type now"
         );
 
@@ -747,7 +873,11 @@ mod tests {
         assert_eq!(reconcile_family_nodes(&mut graph, &families), 0);
         let after = graph.nodes.values().next().unwrap();
         assert_eq!(after.properties, before.properties);
-        assert_eq!(after.outputs.len(), before.outputs.len(), "keeps its pins and wires");
+        assert_eq!(
+            after.outputs.len(),
+            before.outputs.len(),
+            "keeps its pins and wires"
+        );
     }
 
     #[test]
