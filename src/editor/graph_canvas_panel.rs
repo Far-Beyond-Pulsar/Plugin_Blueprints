@@ -864,7 +864,7 @@ impl GraphCanvasPanel {
                 commands.extend(crate::canvas_profile::family_commands(&family, edited));
             }
         }
-        let _ = self.apply("Edit event", commands, cx);
+        let _ = self.apply("Blueprint.Undo.EditEvent", commands, cx);
     }
 
     /// Points an event family node whose action is gone at `choice`, as one
@@ -880,7 +880,7 @@ impl GraphCanvasPanel {
         else {
             return;
         };
-        let _ = self.apply("Retarget event", commands, cx);
+        let _ = self.apply("Blueprint.Undo.RetargetEvent", commands, cx);
     }
 
     /// Lists this graph's orphaned event nodes in the Problems panel.
@@ -1109,7 +1109,7 @@ impl GraphCanvasPanel {
             .is_some_and(|c| c.color != color)
         {
             let _ = self.apply(
-                "Edit comment colour",
+                "Blueprint.Undo.CommentColor",
                 vec![GraphCommand::EditComment {
                     index,
                     text: None,

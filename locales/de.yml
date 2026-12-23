@@ -252,3 +252,9 @@ Blueprint.Task.ReadingEvents: Ereignisse anderer Klassen und die Projekteingaben
 Blueprint.Save.NoSnapshot: Der Schnappschuss zum Speichern des Blueprints wurde nicht geliefert
 Blueprint.Graph.ExecOnly: Ausführungs-Pins lassen sich nur mit Ausführungs-Pins verbinden
 Blueprint.Graph.CannotConnect: "%{from} kann nicht mit %{to} verbunden werden"
+Blueprint.Undo.EditEvent: "Ereignis bearbeiten"
+Blueprint.Undo.RetargetEvent: "Ereignis neu zuweisen"
+Blueprint.Undo.CommentColor: "Kommentarfarbe bearbeiten"
+Blueprint.Undo.ExpandCollapsed: "Eingeklappten Graphen ausklappen"
+Blueprint.Undo.CollapseToNode: "Zu Knoten zusammenklappen"
+Blueprint.Panel.SearchNodeProperties: "Knoteneigenschaften suchen…"

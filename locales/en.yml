@@ -252,3 +252,9 @@ Blueprint.Task.ReadingEvents: Reading other classes' events and the project's in
 Blueprint.Save.NoSnapshot: Blueprint save snapshot was not provided
 Blueprint.Graph.ExecOnly: execution pins only connect to execution pins
 Blueprint.Graph.CannotConnect: "%{from} cannot connect to %{to}"
+Blueprint.Undo.EditEvent: "Edit event"
+Blueprint.Undo.RetargetEvent: "Retarget event"
+Blueprint.Undo.CommentColor: "Edit comment colour"
+Blueprint.Undo.ExpandCollapsed: "Expand collapsed graph"
+Blueprint.Undo.CollapseToNode: "Collapse to node"
+Blueprint.Panel.SearchNodeProperties: "Search node properties…"

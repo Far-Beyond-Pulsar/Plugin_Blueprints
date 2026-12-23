@@ -252,3 +252,9 @@ Blueprint.Task.ReadingEvents: 正在读取其他类的事件和项目输入
 Blueprint.Save.NoSnapshot: 未提供用于保存 Blueprint 的快照
 Blueprint.Graph.ExecOnly: 执行引脚只能连接到执行引脚
 Blueprint.Graph.CannotConnect: "%{from} 无法连接到 %{to}"
+Blueprint.Undo.EditEvent: "编辑事件"
+Blueprint.Undo.RetargetEvent: "更改事件目标"
+Blueprint.Undo.CommentColor: "编辑注释颜色"
+Blueprint.Undo.ExpandCollapsed: "展开折叠的图表"
+Blueprint.Undo.CollapseToNode: "折叠为节点"
+Blueprint.Panel.SearchNodeProperties: "搜索节点属性…"

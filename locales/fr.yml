@@ -252,3 +252,9 @@ Blueprint.Task.ReadingEvents: Lecture des événements des autres classes et des
 Blueprint.Save.NoSnapshot: L'instantané d'enregistrement du Blueprint n'a pas été fourni
 Blueprint.Graph.ExecOnly: les broches d'exécution ne se connectent qu'à des broches d'exécution
 Blueprint.Graph.CannotConnect: "%{from} ne peut pas se connecter à %{to}"
+Blueprint.Undo.EditEvent: "Modifier l'événement"
+Blueprint.Undo.RetargetEvent: "Réaffecter l'événement"
+Blueprint.Undo.CommentColor: "Modifier la couleur du commentaire"
+Blueprint.Undo.ExpandCollapsed: "Développer le graphe réduit"
+Blueprint.Undo.CollapseToNode: "Réduire en un nœud"
+Blueprint.Panel.SearchNodeProperties: "Rechercher dans les propriétés du nœud…"
