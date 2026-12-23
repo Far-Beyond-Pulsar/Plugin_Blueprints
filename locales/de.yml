@@ -115,6 +115,11 @@ Blueprint.Properties.None: Keine
 Blueprint.Properties.ClassMissing: Diese Komponentenklasse ist in der Reflection-Registry nicht verfügbar.
 Blueprint.Properties.VariableInfo: Variableninfo
 Blueprint.Properties.DefaultValue: Standardwert
+Blueprint.Properties.Replicated: Repliziert
+Blueprint.Properties.ReplicatedOff: Aus
+Blueprint.Properties.ReplicatedEveryone: An alle
+Blueprint.Properties.OnChange: Bei Änderung
+Blueprint.Properties.OnChangeNothing: Nichts
 Blueprint.Properties.EventParameters: Ereignisparameter
 Blueprint.Properties.NodeInfo: Knoteninfo
 Blueprint.Properties.NodeId: Knoten-ID

@@ -40,6 +40,11 @@ impl BlueprintEditorPanel {
             == Some(uid);
 
         self.local_event_defs.retain(|d| d.uid != uid);
+        for variable in &mut self.class_variables {
+            if variable.on_change.as_deref() == Some(uid) {
+                variable.on_change = None;
+            }
+        }
         if was_selected {
             self.selected_event = None;
         }

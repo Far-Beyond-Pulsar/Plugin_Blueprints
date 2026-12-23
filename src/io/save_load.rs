@@ -128,6 +128,8 @@ impl BlueprintSaveSnapshot {
                 data_type: graphy_blueprint::DataType::from_type_str(&variable.var_type),
                 default_value: variable.default_value.clone(),
                 description: variable.description.clone(),
+                replicated: variable.replicated,
+                on_change: variable.on_change.clone(),
             })
             .collect();
 
@@ -787,6 +789,8 @@ impl BlueprintEditorPanel {
                 name: v.name.clone(),
                 var_type: v.data_type.to_string(),
                 default_value: v.default_value.clone(),
+                replicated: v.replicated,
+                on_change: v.on_change.clone(),
             })
             .collect();
 
