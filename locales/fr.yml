@@ -118,8 +118,18 @@ Blueprint.Properties.DefaultValue: Valeur par défaut
 Blueprint.Properties.Replicated: Répliquée
 Blueprint.Properties.ReplicatedOff: Non
 Blueprint.Properties.ReplicatedEveryone: À tous
+Blueprint.Properties.ReplicatedOwner: À son propriétaire
 Blueprint.Properties.OnChange: Au changement
 Blueprint.Properties.OnChangeNothing: Rien
+Blueprint.Properties.Multiplayer: Multijoueur
+Blueprint.Properties.RunsOn: S'exécute sur
+Blueprint.Properties.RunsOnHere: L'endroit de l'appel
+Blueprint.Properties.RunsOnServer: Le serveur
+Blueprint.Properties.RunsOnOwner: Le propriétaire
+Blueprint.Properties.RunsOnEveryone: Tous
+Blueprint.Properties.Delivery: Livraison
+Blueprint.Properties.DeliveryAlways: Arrive toujours
+Blueprint.Properties.DeliveryMayGetLost: Peut se perdre
 Blueprint.Properties.EventParameters: Paramètres de l'événement
 Blueprint.Properties.NodeInfo: Infos sur le nœud
 Blueprint.Properties.NodeId: ID du nœud

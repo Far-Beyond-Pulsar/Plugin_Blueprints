@@ -361,6 +361,8 @@ pub(crate) fn compile_asset(
                 .iter()
                 .map(|f| (f.name.clone(), f.type_name.clone()))
                 .collect(),
+            runs_on: crate::features::compilation::compiler::runs_on(e.runs_on),
+            unreliable: e.unreliable,
         })
         .collect();
     // Trait events a Blueprint declares are part of what it compiles with.

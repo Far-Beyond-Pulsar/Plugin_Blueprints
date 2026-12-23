@@ -11,32 +11,32 @@ use ui::button::Button;
 use ui::menu::popup_menu::{PopupMenuExt as _, PopupMenuItem};
 use ui::Sizable as _;
 
-/// Writes one choice into the variable.
-type Choose = fn(&mut ClassVariable, Option<String>);
-
 impl PropertiesRenderer {
     pub(super) fn render_variable_replication(
         var: &ClassVariable,
         cx: &mut Context<BlueprintEditorPanel>,
     ) -> AnyElement {
         let text = |key: &str| rust_i18n::t!(key).to_string();
-        let everyone = text("Blueprint.Properties.ReplicatedEveryone");
         let options = vec![
-            (None, text("Blueprint.Properties.ReplicatedOff")),
-            (Some("everyone".to_owned()), everyone),
+            (
+                VariableReplication::Off,
+                text("Blueprint.Properties.ReplicatedOff"),
+            ),
+            (
+                VariableReplication::Everyone,
+                text("Blueprint.Properties.ReplicatedEveryone"),
+            ),
+            (
+                VariableReplication::Owner,
+                text("Blueprint.Properties.ReplicatedOwner"),
+            ),
         ];
-        let chosen = (!var.replicated.is_off()).then(|| "everyone".to_owned());
         Self::variable_choice(
             "variable-replicated",
             &text("Blueprint.Properties.Replicated"),
-            (options, chosen),
+            (options, var.replicated),
             &var.id,
-            |var, choice| {
-                var.replicated = match choice {
-                    Some(_) => VariableReplication::Everyone,
-                    None => VariableReplication::Off,
-                };
-            },
+            |var, choice| var.replicated = choice,
             cx,
         )
     }
@@ -62,20 +62,35 @@ impl PropertiesRenderer {
         )
     }
 
-    /// A row with a menu of `options`; the chosen one is written into the
-    /// variable with this id, wherever it is in the list by then.
-    fn variable_choice(
+    /// [`Self::choice_row`] whose choice is written into the variable with
+    /// this id, wherever it is in the list by then.
+    fn variable_choice<T: Clone + PartialEq + 'static>(
         element: &'static str,
         label: &str,
-        (options, chosen): (Vec<(Option<String>, String)>, Option<String>),
+        choices: (Vec<(T, String)>, T),
         variable: &str,
-        choose: Choose,
+        choose: fn(&mut ClassVariable, T),
+        cx: &mut Context<BlueprintEditorPanel>,
+    ) -> AnyElement {
+        let variable = variable.to_owned();
+        let write = move |panel: &mut BlueprintEditorPanel, new, cx: &mut Context<_>| {
+            panel.edit_variable(&variable, |var| choose(var, new), cx);
+        };
+        Self::choice_row(element, label, choices, write, cx)
+    }
+
+    /// A row with a menu of `options`, that hands the chosen one to `write`.
+    pub(super) fn choice_row<T: Clone + PartialEq + 'static>(
+        element: &'static str,
+        label: &str,
+        (options, chosen): (Vec<(T, String)>, T),
+        write: impl Fn(&mut BlueprintEditorPanel, T, &mut Context<BlueprintEditorPanel>) + 'static,
         cx: &mut Context<BlueprintEditorPanel>,
     ) -> AnyElement {
         let shown = options.iter().find(|(value, _)| *value == chosen);
         // What it names is gone: the compiler says so too.
         let shown = shown.map_or_else(|| "?".to_owned(), |(_, label)| label.clone());
-        let (panel, variable) = (cx.entity().downgrade(), variable.to_owned());
+        let (panel, write) = (cx.entity().downgrade(), std::rc::Rc::new(write));
         let menu = Button::new(element)
             .label(shown)
             .dropdown_caret(true)
@@ -83,14 +98,12 @@ impl PropertiesRenderer {
             .small()
             .popup_menu(move |menu, _, _| {
                 options.iter().fold(menu, |menu, (value, label)| {
-                    let (panel, variable, new) = (panel.clone(), variable.clone(), value.clone());
+                    let (panel, write, new) = (panel.clone(), write.clone(), value.clone());
                     let item = PopupMenuItem::new(label.clone())
                         .checked(*value == chosen)
                         .on_click(move |_, _, cx| {
                             // The panel may be closed by now.
-                            let _ = panel.update(cx, |panel, cx| {
-                                panel.edit_variable(&variable, |var| choose(var, new.clone()), cx);
-                            });
+                            let _ = panel.update(cx, |panel, cx| write(panel, new.clone(), cx));
                         });
                     menu.item(item)
                 })

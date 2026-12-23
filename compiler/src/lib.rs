@@ -76,9 +76,9 @@ use std::collections::{HashMap, HashSet};
 use graphy::{ConnectionType, DataType, GraphDescription, NodeInstance};
 use pulsar_script_vm::{
     verify, BinOp, CollOp, Constant, DebugInfo, EventDecl, EventField, EventRef, EventSignature,
-    Function, Import, Instr, Module, NativeRegistry, Param, Reg, RegisterSource, ReplicateTo,
-    Replicated, Signature, SourceLoc, Subscription, SubscriptionScope, Type, TypeRegistry, UnOp,
-    Variable, Watched,
+    Function, Import, Instr, Module, NativeRegistry, Param, Reg, RegisterSource, Remote,
+    ReplicateTo, Replicated, RunsOn, Signature, SourceLoc, Subscription, SubscriptionScope, Type,
+    TypeRegistry, UnOp, Variable, Watched, REMOTE_NATIVE,
 };
 use serde_json::Value as Json;
 
@@ -136,7 +136,7 @@ pub struct VariableSource {
 }
 
 /// A custom event the class declares (the editor's event definitions).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EventSource {
     /// The editor's id: its handler node is `on_<uid>`.
     pub uid: String,
@@ -144,6 +144,11 @@ pub struct EventSource {
     pub name: String,
     /// `(field name, Blueprint type name)`.
     pub fields: Vec<(String, String)>,
+    /// Where a call of it runs in a multiplayer game; `None` is where it is
+    /// called.
+    pub runs_on: Option<RunsOn>,
+    /// A call to another machine is not sent again when it got lost.
+    pub unreliable: bool,
 }
 
 /// Everything needed to compile one Blueprint class.
@@ -171,6 +176,11 @@ fn missing_family_event(family: &str, event: &str) -> String {
     format!(
         "`{subject}` is gone: this `{family}` node listens to `{event}`, which nothing offers \n         now (renamed or removed); point the node at another `{family}` or restore `{subject}`"
     )
+}
+
+/// The function that handles the custom event with this uid.
+fn handler_name(uid: &str) -> String {
+    format!("on_{}", uid.replace('-', "_"))
 }
 
 /// The engine name of event `event` declared by class `class`.
@@ -577,7 +587,17 @@ impl<'a> Compiler<'a> {
                 );
                 continue;
             };
-            let name = format!("on_{}", uid.replace('-', "_"));
+            if event.runs_on.is_some() {
+                self.error(
+                    None,
+                    format!(
+                        "variable `{}` runs `{}` when it changes: that event may not run on another machine, because everyone who is told of the change runs it",
+                        var.name, event.name
+                    ),
+                );
+                continue;
+            }
+            let name = handler_name(uid);
             match self.events.iter().position(|handler| handler.name == name) {
                 Some(handler) if event.fields.is_empty() => self.module.watched.push(Watched {
                     variable: index,
@@ -599,6 +619,44 @@ impl<'a> Compiler<'a> {
                 ),
             }
         }
+    }
+
+    /// Handler `index` of an event that runs on another machine begins by
+    /// asking whether this call runs here ([`REMOTE_NATIVE`]).
+    fn open_remote(&mut self, f: &mut Func, index: usize) {
+        let handler = &self.events[index];
+        let mut declared = self.source.events.iter();
+        let Some(event) = declared.find(|event| handler_name(&event.uid) == handler.name) else {
+            return;
+        };
+        let Some(runs_on) = event.runs_on else {
+            return;
+        };
+        let remote = Remote {
+            function: index as u32,
+            runs_on,
+            reliable: !event.unreliable,
+        };
+        let (name, params) = (handler.name.clone(), handler.params.clone());
+        let name = self.konst(f, Constant::Str(name));
+        let how = self.konst(f, Constant::Int(remote.how()));
+        let args = (0..params.len()).map(|index| index as Reg);
+        let args = [name, how].into_iter().chain(args).collect();
+        let types = [Type::Str, Type::Int].into_iter().chain(params);
+        let sig = Signature::new(types.map(Param::new), Type::Bool);
+        let here = f.reg(Type::Bool);
+        // One signature for each function: a tag tells them apart.
+        let native = format!("{REMOTE_NATIVE}@{index}");
+        self.call_with_sig(f, &native, sig, args, Some(here));
+        self.module.remote.push(remote);
+        self.if_else(
+            f,
+            here,
+            |_, _| {},
+            |_, f| {
+                f.emit(Instr::Return { value: None });
+            },
+        );
     }
 
     /// A per-instance variable backing one node's hidden state.
@@ -1167,6 +1225,7 @@ impl<'a> Compiler<'a> {
                     }
                 }
             }
+            self.open_remote(&mut f, index);
             // A family node's data outputs are typed values built from the raw
             // event's fields (a `Vec2` from `x`, `y`), once, before its chain.
             for node in &nodes {
@@ -1796,7 +1855,7 @@ impl<'a> Compiler<'a> {
             Some(Json::String(uid)) => uid.clone(),
             _ => return self.error(Some(id), "custom event call without an event"),
         };
-        let target = format!("on_{}", uid.replace('-', "_"));
+        let target = handler_name(&uid);
         let Some(index) = self.events.iter().position(|e| e.name == target) else {
             return self.error(Some(id), "custom event has no handler in this graph");
         };

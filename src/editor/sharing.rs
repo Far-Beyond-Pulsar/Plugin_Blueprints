@@ -98,6 +98,8 @@ impl SharedModel for BlueprintEditorPanel {
                     "name": def.name,
                     "fields": fields,
                     "return_type": def.return_type,
+                    "runs_on": def.runs_on,
+                    "unreliable": def.unreliable,
                 })
             })
             .collect();
@@ -573,6 +575,12 @@ fn event_from_model(entry: &Value) -> Option<EventDefinition> {
             })
             .collect(),
         return_type: text(entry, "return_type"),
+        // Absent from the model of an older editor.
+        runs_on: entry
+            .get("runs_on")
+            .and_then(|value| serde_json::from_value(value.clone()).ok())
+            .unwrap_or_default(),
+        unreliable: entry["unreliable"].as_bool().unwrap_or_default(),
     })
 }
 

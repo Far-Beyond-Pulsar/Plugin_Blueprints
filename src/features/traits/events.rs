@@ -102,6 +102,7 @@ pub fn event_sources(specs: &[TraitMethodSpec]) -> Vec<blueprint_compiler::Event
                 uid: format!("trait:{}:{}", spec.trait_id, spec.name),
                 name: spec.name.clone(),
                 fields: spec.params.clone(),
+                ..Default::default()
             })
         })
         .collect()

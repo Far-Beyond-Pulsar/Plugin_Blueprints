@@ -34,6 +34,17 @@ pub(crate) fn replicate_to(
     }
 }
 
+/// Where the compiled class runs a custom event; `None` where it is called.
+pub(crate) fn runs_on(saved: graphy_blueprint::EventRunsOn) -> Option<pulsar_script_vm::RunsOn> {
+    use graphy_blueprint::EventRunsOn as Saved;
+    match saved {
+        Saved::Here => None,
+        Saved::Server => Some(pulsar_script_vm::RunsOn::Server),
+        Saved::Owner => Some(pulsar_script_vm::RunsOn::Owner),
+        Saved::Everyone => Some(pulsar_script_vm::RunsOn::Everyone),
+    }
+}
+
 // ── BlueprintEditorPanel helpers ──────────────────────────────────────────────
 
 impl BlueprintEditorPanel {
