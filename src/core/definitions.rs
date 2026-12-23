@@ -709,6 +709,8 @@ pub fn uncatalogued_title(node_type: &str) -> String {
     match parts.as_slice() {
         ["comp_get_prop", class, property] => format!("Get {}", property_title(class, property)),
         ["comp_set_prop", class, property] => format!("Set {}", property_title(class, property)),
+        // The key after the method is the asset source's own.
+        ["asset_call", _, method, ..] => words(method),
         ["comp_call", class, method] => REGISTRY
             .get_methods(class)
             .and_then(|methods| {
@@ -748,6 +750,7 @@ mod title_tests {
     fn a_title_never_shows_the_node_types_path() {
         for (node_type, title) in [
             ("comp_call::NoSuchComponent::set_move", "Set Move"),
+            ("asset_call::Gadget::set_level::dial::a1.set", "Set Level"),
             ("comp_get_prop::NoSuchComponent::walk_speed", "Get Walk Speed"),
             ("comp_set_prop::NoSuchComponent::walk_speed", "Set Walk Speed"),
             ("get_component_ref::SoundEffectComponent::0", "Get SoundEffectComponent"),
