@@ -45,6 +45,11 @@
 //!   `get_component_ref` with a `slot_id` property (a prefab slot UUID)
 //!   reads a hidden `__slot:<uuid>` handle variable instead, which the
 //!   engine fills once when the instance is bound to its placed class.
+//! - **Asset calls**: `asset_call::C::m::<key>` is a call of `C::m` that a
+//!   component's asset offers. It lowers like `comp_call::C::m`; the
+//!   arguments the node was made with are its properties. Without an exec
+//!   input it is pure and called where its value is used. Whether the asset
+//!   still offers it is the host's check.
 //! - **Scene lookups**: `find_object_by_stable_id`, `find_object_by_name` and
 //!   `object_ref_literal` produce an entity through `world::find_by_*`.
 //! - **Engine events** (#924): the class's custom events are declared as
@@ -287,6 +292,17 @@ pub fn script_type(type_name: &str) -> Option<Type> {
             }
         }
     })
+}
+
+/// Node type prefix of a call a component's asset offers:
+/// `asset_call::<Component>::<method>::<key>`.
+pub const ASSET_CALL_PREFIX: &str = "asset_call::";
+
+/// `(component class, method, key)` of an asset call's node type. The key is
+/// the source's own and may hold `::`.
+pub fn asset_call_parts(node_type: &str) -> Option<(&str, &str, &str)> {
+    let mut parts = node_type.strip_prefix(ASSET_CALL_PREFIX)?.splitn(3, "::");
+    Some((parts.next()?, parts.next()?, parts.next()?))
 }
 
 /// Node type prefix of a trait method call: `trait::call::<trait id>::<method>`.
@@ -1378,6 +1394,10 @@ impl<'a> Compiler<'a> {
                 }
                 None => self.error(Some(id), "malformed method node"),
             }
+            return self.follow_all_exec(f, id);
+        }
+        if let Some((class, method, _)) = asset_call_parts(ty) {
+            self.component_call(f, node, class, method);
             return self.follow_all_exec(f, id);
         }
         let is_value_node = ty.starts_with("comp_get_prop::")
@@ -2691,6 +2711,24 @@ impl<'a> Compiler<'a> {
             };
             let sig = self.native_sig(id, &format!("{class}::{method}"))?;
             self.output_reg(f, id, pin, sig.ret)
+        } else if let Some((class, method, _)) = asset_call_parts(ty) {
+            let sig = self.native_sig(id, &format!("{class}::{method}"))?;
+            if pin != "return_value" || sig.ret == Type::Unit {
+                self.error(
+                    Some(id),
+                    format!("`{class}::{method}` has no output `{pin}`"),
+                );
+                return None;
+            }
+            if node_has_exec_input(node) {
+                // Impure: the value from its last execution.
+                self.output_reg(f, id, pin, sig.ret)
+            } else {
+                // Pure: called again for each node that reads it.
+                let reg = self.component_call(f, node, class, method)?;
+                f.outputs.remove(&key);
+                reg
+            }
         } else if let Some(name) = ty.strip_prefix("native::") {
             let Some(native) = self.natives.get(name).cloned() else {
                 self.error(Some(id), format!("`{name}` is not available to scripts"));

@@ -1,8 +1,10 @@
-//! Events a class's components get from the assets they name.
+//! Events and calls a class's components get from the assets they name.
 //!
 //! A component that names an asset in a property (`AssetRef<K>`) raises the
 //! events that asset kind's source declares: an animator, the notifies of its
-//! graph; a player input component, the actions of its mapping. Which
+//! graph; a player input component, the actions of its mapping. A source may
+//! also offer calls: methods of the component with some arguments filled in
+//! from the asset, drawn here as typed `asset_call::` nodes. Which
 //! properties are asset references comes from reflection, who answers for a
 //! kind from the plugin registry (`engine_backend::AssetEventSource`); this
 //! module only reads the class's prefab, asks, and draws what comes back.
@@ -15,10 +17,12 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use blueprint_compiler::palette::PaletteEvent;
-use engine_backend::{component_events, AssetEvents, ComponentData};
+use blueprint_compiler::asset_call_parts;
+use blueprint_compiler::palette::{pin_type_name, PaletteEvent};
+use engine_backend::{component_events, AssetEvents, CatalogCall, ComponentData};
 use plugin_editor_api::pulsar_events::gamma::EventDescriptor;
 use pulsar_class::prefab::PrefabAsset;
+use pulsar_script_vm::{NativeRegistry, Type};
 
 use super::engine_events::{pin, signature_of};
 use crate::core::definitions::NodeDefinition;
@@ -147,6 +151,149 @@ pub fn node_definitions(sets: &[AssetEvents]) -> Vec<(String, NodeDefinition)> {
     }
     nodes.sort_by(|a, b| (&a.0, &a.1.name).cmp(&(&b.0, &b.1.name)));
     nodes
+}
+
+// ---- calls -------------------------------------------------------------------
+
+/// The call `key` among those the `class` components get.
+fn offered<'a>(sets: &'a [AssetEvents], class: &str, key: &str) -> Option<&'a CatalogCall> {
+    sets.iter()
+        .filter(|set| set.used.class_name == class)
+        .flat_map(|set| set.calls.iter())
+        .find(|call| call.key == key)
+}
+
+/// A node for each call the assets offer. Its pins are the parameters of the
+/// method's registered signature in `natives` that the call leaves open, so
+/// they cannot disagree with it; a call of a method nobody registered has no
+/// node. A method without side effects has no exec pins.
+pub fn call_node_definitions(
+    sets: &[AssetEvents],
+    natives: &NativeRegistry,
+) -> Vec<(String, NodeDefinition)> {
+    let mut seen = HashSet::new();
+    let mut nodes = Vec::new();
+    for set in sets {
+        let class = &set.used.class_name;
+        for call in set.calls.iter() {
+            let Some(native) = natives.get(&format!("{class}::{}", call.method)) else {
+                continue;
+            };
+            // The first parameter is the component.
+            let params: Vec<_> = native
+                .param_names
+                .iter()
+                .zip(&native.sig.params)
+                .skip(1)
+                .collect();
+            let filled = |name: &str| call.bound.iter().any(|(bound, _)| bound == name);
+            if !call
+                .bound
+                .iter()
+                .all(|(bound, _)| params.iter().any(|(name, _)| *name == bound))
+            {
+                continue;
+            }
+            let id = format!(
+                "{}{class}::{}::{}",
+                blueprint_compiler::ASSET_CALL_PREFIX,
+                call.method,
+                call.key
+            );
+            if !seen.insert(id.clone()) {
+                continue;
+            }
+            let pure = native.flags.side_effect_free;
+            let mut inputs = Vec::new();
+            let mut outputs = Vec::new();
+            if !pure {
+                inputs.push(pin("exec", "execution", PinType::Input));
+                outputs.push(pin("exec_out", "execution", PinType::Output));
+            }
+            inputs.push(pin("component_ref", class, PinType::Input));
+            inputs.extend(
+                params
+                    .iter()
+                    .filter(|(name, _)| !filled(name))
+                    .map(|(name, param)| pin(name, &pin_type_name(&param.ty), PinType::Input)),
+            );
+            if native.sig.ret != Type::Unit {
+                outputs.push(pin(
+                    "return_value",
+                    &pin_type_name(&native.sig.ret),
+                    PinType::Output,
+                ));
+            }
+            let mut properties: HashMap<String, String> = call.bound.iter().cloned().collect();
+            properties.extend(call.view.properties.iter().cloned());
+            properties.insert("title".to_owned(), call.label.clone());
+            properties.insert("component_type".to_owned(), class.clone());
+            properties.insert("asset".to_owned(), set.used.asset_id.clone());
+            nodes.push((
+                format!("Components/{class}/{}", call.view.group),
+                NodeDefinition {
+                    id,
+                    name: call.label.clone(),
+                    icon: "▶".to_owned(),
+                    description: call.view.description.clone(),
+                    documentation: call.view.documentation.clone(),
+                    inputs,
+                    outputs,
+                    properties,
+                    color: Some("#3498DB".to_owned()),
+                    is_event: false,
+                },
+            ));
+        }
+    }
+    nodes.sort_by(|a, b| (&a.0, &a.1.name).cmp(&(&b.0, &b.1.name)));
+    nodes
+}
+
+/// `(node, message)` for every asset call of `graph` that the class's assets
+/// no longer offer as it was made. A call whose method is not registered is
+/// left to the compiler, which says which plugin provides it. A disabled
+/// plugin's methods can still be registered: its calls say so here.
+pub fn check_asset_calls(
+    graph: &graphy::GraphDescription,
+    sets: &[AssetEvents],
+    natives: &NativeRegistry,
+) -> Vec<(String, String)> {
+    let mut problems = Vec::new();
+    for (id, node) in &graph.nodes {
+        let Some((class, method, key)) = asset_call_parts(&node.node_type) else {
+            continue;
+        };
+        if natives.get(&format!("{class}::{method}")).is_none() {
+            continue;
+        }
+        if offered(sets, class, key).is_some_and(|call| call.method == method) {
+            continue;
+        }
+        let property = |name: &str| {
+            node.properties
+                .get(name)
+                .and_then(|value| value.as_str())
+                .unwrap_or_default()
+        };
+        if let Some(why) =
+            plugin_editor_api::pulsar_world_registry::explain_disabled_plugin(&format!("`{class}`"))
+        {
+            problems.push((id.clone(), format!("`{}`: {why}", property("title"))));
+            continue;
+        }
+        problems.push((
+            id.clone(),
+            format!(
+                "`{}` is not offered by `{}` for this class's {class}: what it was made from was \
+                 removed or changed type, or the component now names another asset",
+                property("title"),
+                property("asset"),
+            ),
+        ));
+    }
+    problems.sort();
+    problems
 }
 
 // ---- families ----------------------------------------------------------------
@@ -294,6 +441,13 @@ pub fn module_inputs(sets: &[AssetEvents], graph: &graphy::GraphDescription) -> 
                 })
             }),
     );
+    // Only the calls the graph makes: a class that makes none is not made
+    // stale by what an asset offers.
+    declared.extend(graph.nodes.values().filter_map(|node| {
+        let (class, _, key) = asset_call_parts(&node.node_type)?;
+        let call = offered(sets, class, key)?;
+        Some(format!("{}={}({:?})", call.key, call.method, call.bound))
+    }));
     declared.sort();
     declared.dedup();
     inputs.declared = declared.join("\n");
@@ -518,6 +672,7 @@ mod tests {
                 asset_id: "id".into(),
             },
             assets: Arc::from([]),
+            calls: Arc::from([]),
             catalog: Arc::new(ComponentEventCatalog {
                 events,
                 families: Vec::new(),
@@ -918,6 +1073,132 @@ mod tests {
             HashSet::from(["thing::a1.poke".to_string(), "thing::a1.prod".to_string()])
         );
         assert!(family_event_names(&[set("Widget", vec![event("Poke", "poke")])]).is_empty());
+    }
+
+    // ---- calls ----
+
+    /// A component class nobody else knows, with a setter and a getter.
+    fn gadget_natives() -> NativeRegistry {
+        use pulsar_script_vm::{NativeFn, Param, Signature, Value};
+        let gadget = Type::Component("Gadget".into());
+        let mut natives = NativeRegistry::with_engine_natives();
+        natives
+            .register(
+                NativeFn::builder("Gadget::set_level")
+                    .method_of(gadget.clone())
+                    .params(["self", "name", "level"])
+                    .build_raw(
+                        Signature::new(
+                            [
+                                Param::new(gadget.clone()),
+                                Param::new(Type::Str),
+                                Param::new(Type::Float),
+                            ],
+                            Type::Unit,
+                        ),
+                        Box::new(|_, _| Ok(Value::Unit)),
+                    ),
+            )
+            .unwrap();
+        natives
+            .register(
+                NativeFn::builder("Gadget::get_level")
+                    .method_of(gadget.clone())
+                    .side_effect_free()
+                    .params(["self", "name"])
+                    .build_raw(
+                        Signature::new([Param::new(gadget), Param::new(Type::Str)], Type::Float),
+                        Box::new(|_, _| Ok(Value::Unit)),
+                    ),
+            )
+            .unwrap();
+        natives
+    }
+
+    fn call(method: &str, label: &str) -> CatalogCall {
+        CatalogCall {
+            key: format!("dial::a1.{method}"),
+            label: label.into(),
+            view: EventView {
+                group: "Dials".into(),
+                ..EventView::default()
+            },
+            method: method.into(),
+            bound: vec![("name".into(), "#3".into())],
+        }
+    }
+
+    fn with_calls(calls: Vec<CatalogCall>) -> AssetEvents {
+        let mut sets = set("Gadget", Vec::new());
+        sets.calls = calls.into();
+        sets
+    }
+
+    fn call_graph(node_type: &str) -> graphy::GraphDescription {
+        let mut node = graphy::NodeInstance::new("n1", node_type, graphy::Position::new(0.0, 0.0));
+        node.set_property("title", serde_json::Value::String("Set Level".into()));
+        node.set_property("asset", serde_json::Value::String("a/dial.thing".into()));
+        graph_with(node)
+    }
+
+    const SET_LEVEL: &str = "asset_call::Gadget::set_level::dial::a1.set_level";
+
+    #[test]
+    fn a_call_becomes_a_node_with_the_open_parameters_as_typed_pins() {
+        let sets = [with_calls(vec![
+            call("set_level", "Set Level"),
+            call("get_level", "Get Level"),
+            call("no_such_method", "Poke"),
+        ])];
+        let nodes = call_node_definitions(&sets, &gadget_natives());
+        assert_eq!(nodes.len(), 2, "no node for an unregistered method");
+        let node = |name: &str| &nodes.iter().find(|(_, n)| n.name == name).unwrap().1;
+        let ids = |pins: &[crate::core::definitions::PinDefinition]| {
+            pins.iter().map(|p| p.id.clone()).collect::<Vec<_>>()
+        };
+        let set = node("Set Level");
+        assert_eq!(set.id, SET_LEVEL);
+        assert_eq!(ids(&set.inputs), ["exec", "component_ref", "level"]);
+        assert_eq!(ids(&set.outputs), ["exec_out"]);
+        assert_eq!(set.properties.get("name").map(String::as_str), Some("#3"));
+        let get = node("Get Level");
+        assert_eq!(ids(&get.inputs), ["component_ref"], "pure");
+        assert_eq!(ids(&get.outputs), ["return_value"]);
+        assert_eq!(nodes[0].0, "Components/Gadget/Dials");
+    }
+
+    #[test]
+    fn a_call_the_asset_no_longer_offers_is_a_problem_naming_the_asset() {
+        let natives = gadget_natives();
+        let graph = call_graph(SET_LEVEL);
+        let offered = [with_calls(vec![call("set_level", "Set Level")])];
+        assert!(check_asset_calls(&graph, &offered, &natives).is_empty());
+        let gone = check_asset_calls(&graph, &[with_calls(Vec::new())], &natives);
+        assert_eq!(gone.len(), 1);
+        assert_eq!(gone[0].0, "n1");
+        assert!(gone[0].1.contains("a/dial.thing"), "{}", gone[0].1);
+        // Retyped: the same key now names another method.
+        let mut retyped = call("set_level", "Set Level");
+        retyped.method = "set_text".into();
+        assert_eq!(
+            check_asset_calls(&graph, &[with_calls(vec![retyped])], &natives).len(),
+            1
+        );
+        // With the method's plugin absent the compiler reports it, not this.
+        assert!(check_asset_calls(&graph, &[], &NativeRegistry::with_engine_natives()).is_empty());
+    }
+
+    #[test]
+    fn a_class_depends_on_the_calls_its_graph_makes() {
+        let sets = [with_calls(vec![call("set_level", "Set Level")])];
+        let unused = module_inputs(&sets, &graphy::GraphDescription::new("t"));
+        assert_eq!(unused.declared, "");
+        let used = module_inputs(&sets, &call_graph(SET_LEVEL));
+        assert!(used.declared.contains("set_level"), "{}", used.declared);
+        let mut rebound = call("set_level", "Set Level");
+        rebound.bound[0].1 = "#4".into();
+        let changed = module_inputs(&[with_calls(vec![rebound])], &call_graph(SET_LEVEL));
+        assert_ne!(used.declared, changed.declared);
     }
 
     #[test]
