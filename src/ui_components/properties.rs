@@ -33,6 +33,7 @@ use ui_common::properties_inspector;
 mod event_details;
 mod macro_details;
 mod shared_controls;
+mod variable_details;
 pub(crate) use shared_controls::pin_editor_type;
 pub(crate) mod view;
 
@@ -566,6 +567,8 @@ impl PropertiesRenderer {
                             &var.default_value.clone().unwrap_or_else(|| "—".to_string()),
                             cx,
                         ))
+                        .child(Self::render_variable_replication(var, cx))
+                        .child(Self::render_variable_on_change(panel, var, cx))
                         .into_any_element(),
                 ],
                 cx,

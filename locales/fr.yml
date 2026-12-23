@@ -115,6 +115,11 @@ Blueprint.Properties.None: Aucun
 Blueprint.Properties.ClassMissing: Cette classe de composant n'est pas disponible dans le registre de réflexion.
 Blueprint.Properties.VariableInfo: Infos sur la variable
 Blueprint.Properties.DefaultValue: Valeur par défaut
+Blueprint.Properties.Replicated: Répliquée
+Blueprint.Properties.ReplicatedOff: Non
+Blueprint.Properties.ReplicatedEveryone: À tous
+Blueprint.Properties.OnChange: Au changement
+Blueprint.Properties.OnChangeNothing: Rien
 Blueprint.Properties.EventParameters: Paramètres de l'événement
 Blueprint.Properties.NodeInfo: Infos sur le nœud
 Blueprint.Properties.NodeId: ID du nœud

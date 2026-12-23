@@ -698,59 +698,57 @@ impl Render for BlueprintEditorPanel {
             self.initialize_workspace(window, cx);
         }
 
-        let content = v_flex()
-            .size_full()
-            .relative()
-            .bg(cx.theme().background)
-            .key_context("BlueprintEditor")
-            .child(ToolbarRenderer::render(self, window, cx))
-            .child(div().flex_1().min_h_0().map(|el| {
-                if let Some(workspace) = &self.workspace {
-                    el.child(workspace.clone())
-                } else {
-                    el.child(
-                        div().child(
+        let content =
+            v_flex()
+                .size_full()
+                .relative()
+                .bg(cx.theme().background)
+                .key_context("BlueprintEditor")
+                .child(ToolbarRenderer::render(self, window, cx))
+                .child(div().flex_1().min_h_0().map(|el| {
+                    if let Some(workspace) = &self.workspace {
+                        el.child(workspace.clone())
+                    } else {
+                        el.child(div().child(
                             rust_i18n::t!("Blueprint.Load.InitializingWorkspace").to_string(),
-                        ),
-                    )
-                }
-            }))
-            .when(self.file_loading, |this| {
-                this.child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .bg(cx.theme().background.opacity(0.88))
-                        .child(
-                            v_flex()
-                                .items_center()
-                                .gap_3()
-                                .child(
-                                    div()
-                                        .text_sm()
-                                        .text_color(cx.theme().foreground)
-                                        .child(rust_i18n::t!("Blueprint.Load.Loading").to_string()),
-                                )
-                                .child(
-                                    div()
-                                        .w(px(220.))
-                                        .h(px(3.))
-                                        .rounded_full()
-                                        .bg(cx.theme().border)
-                                        .child(
-                                            div()
-                                                .w(px(70.))
-                                                .h_full()
-                                                .rounded_full()
-                                                .bg(cx.theme().primary),
+                        ))
+                    }
+                }))
+                .when(self.file_loading, |this| {
+                    this.child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .bg(cx.theme().background.opacity(0.88))
+                            .child(
+                                v_flex()
+                                    .items_center()
+                                    .gap_3()
+                                    .child(
+                                        div().text_sm().text_color(cx.theme().foreground).child(
+                                            rust_i18n::t!("Blueprint.Load.Loading").to_string(),
                                         ),
-                                ),
-                        ),
-                )
-            });
+                                    )
+                                    .child(
+                                        div()
+                                            .w(px(220.))
+                                            .h(px(3.))
+                                            .rounded_full()
+                                            .bg(cx.theme().border)
+                                            .child(
+                                                div()
+                                                    .w(px(70.))
+                                                    .h_full()
+                                                    .rounded_full()
+                                                    .bg(cx.theme().primary),
+                                            ),
+                                    ),
+                            ),
+                    )
+                });
         self.confirm.wrap(content).into_any_element()
     }
 }
