@@ -396,6 +396,10 @@ pub fn event_node_definitions_slow(
     );
     definitions.extend(super::asset_events::node_definitions(asset_events));
     definitions.extend(super::asset_events::family_node_definitions(asset_events));
+    definitions.extend(super::asset_events::call_node_definitions(
+        asset_events,
+        crate::features::compilation::compiler::script_natives(),
+    ));
     definitions
 }
 

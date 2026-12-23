@@ -281,6 +281,24 @@ impl Presenter for BlueprintPresenter {
             let mut p = NodePresentation::card(title, accent);
             p.icon = Some(if is_event { '📡' } else { '📨' });
             p
+        } else if ty.starts_with(blueprint_compiler::ASSET_CALL_PREFIX) {
+            // Titled as the asset names it now; while that is not read, or is
+            // no longer offered, as it was saved.
+            let title = self
+                .data
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .extra_definitions
+                .get(ty)
+                .map(|def| def.name.clone())
+                .or_else(|| {
+                    let saved = node.properties.get("title")?.as_str()?;
+                    Some(saved.to_owned())
+                })
+                .unwrap_or_else(|| crate::core::definitions::uncatalogued_title(ty));
+            let mut p = NodePresentation::card(title, rgba(0x34, 0x98, 0xdb, 1.0));
+            p.icon = Some('▶');
+            p
         } else if let Some(def) = self.definition(ty) {
             let accent = def
                 .color
