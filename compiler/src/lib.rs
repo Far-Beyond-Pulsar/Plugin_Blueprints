@@ -273,6 +273,9 @@ pub fn script_type(type_name: &str) -> Option<Type> {
     })
 }
 
+/// Node type prefix of a trait method call: `trait::call::<trait id>::<method>`.
+pub const TRAIT_CALL_PREFIX: &str = "trait::call::";
+
 /// Event nodes with fixed names and signatures.
 fn builtin_event(node_type: &str) -> Option<(&'static str, Vec<(&'static str, Type)>)> {
     Some(match node_type {
@@ -1216,6 +1219,10 @@ impl<'a> Compiler<'a> {
             self.native_call(f, node, name);
             return self.follow_all_exec(f, id);
         }
+        if let Some(method) = ty.strip_prefix(TRAIT_CALL_PREFIX) {
+            self.trait_call(f, node, method);
+            return self.follow_all_exec(f, id);
+        }
         if let Some(rest) = ty.strip_prefix("comp_set_prop::") {
             if rest.split_once("::").is_none() {
                 self.error(Some(id), "malformed property node");
@@ -1622,6 +1629,71 @@ impl<'a> Compiler<'a> {
         }
         let import = format!("{native}@{event}");
         self.call_with_sig(f, &import, Signature::new(params, Type::Unit), args, None);
+    }
+
+    /// "Call <Method>" of a trait on an object: `target` (this object when
+    /// unwired), then the method's parameters from the node's other data
+    /// pins, in order.
+    fn trait_call(&mut self, f: &mut Func, node: &'a NodeInstance, method: &str) {
+        let id = node.id.as_str();
+        let Some((trait_id, method)) = method.rsplit_once("::") else {
+            return self.error(Some(id), "malformed trait call node");
+        };
+        let target = if self
+            .data_in
+            .contains_key(&(id.to_owned(), "target".to_owned()))
+        {
+            self.input(f, node, "target", &Type::Entity)
+        } else {
+            let entity = f.reg(Type::Entity);
+            f.emit(Instr::SelfEntity { dst: entity });
+            Some(entity)
+        };
+        let Some(target) = target else {
+            return;
+        };
+        let mut args = vec![target];
+        let mut params = vec![Param::new(Type::Entity)];
+        for text in [trait_id, method] {
+            args.push(self.konst(f, Constant::Str(text.to_owned())));
+            params.push(Param::new(Type::Str));
+        }
+        for pin in &node.inputs {
+            let DataType::Data(info) = &pin.pin.data_type else {
+                continue;
+            };
+            if pin.id == "target" {
+                continue;
+            }
+            let ty = script_type(&info.type_string).filter(pulsar_script_vm::events::is_event_field_type);
+            let Some(ty) = ty else {
+                return self.error(
+                    Some(id),
+                    format!(
+                        "trait method parameter type `{}` cannot be passed by a script",
+                        info.type_string
+                    ),
+                );
+            };
+            let Some(reg) = self.input(f, node, &pin.id, &ty) else {
+                return;
+            };
+            args.push(reg);
+            params.push(Param::new(ty));
+        }
+        let import = format!("trait::call@{trait_id}.{method}");
+        let sig = Signature::new(params, Type::Unit);
+        if self
+            .imports
+            .get(&import)
+            .is_some_and(|&index| self.module.imports[index as usize].sig != sig)
+        {
+            return self.error(
+                Some(id),
+                format!("calls of `{method}` pass different parameters; place the node again"),
+            );
+        }
+        self.call_with_sig(f, &import, sig, args, None);
     }
 
     fn emit_custom_event(&mut self, f: &mut Func, node: &'a NodeInstance) {
