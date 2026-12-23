@@ -1,6 +1,7 @@
 //! Variable type definitions
 
 use gpui::*;
+use graphy_blueprint::VariableReplication;
 use ui::dropdown::DropdownItem;
 
 /// Represents a class variable with name, type, and optional default value
@@ -13,6 +14,12 @@ pub struct ClassVariable {
     pub default_value: Option<String>,
     #[serde(default)]
     pub description: String,
+    /// Which players of a multiplayer game are told its value.
+    #[serde(default, skip_serializing_if = "VariableReplication::is_off")]
+    pub replicated: VariableReplication,
+    /// The custom event (its uid) that runs when the value changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_change: Option<String>,
 }
 
 fn new_variable_id() -> String {

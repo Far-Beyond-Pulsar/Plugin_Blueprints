@@ -115,6 +115,11 @@ Blueprint.Properties.None: 无
 Blueprint.Properties.ClassMissing: 反射注册表中没有此组件类。
 Blueprint.Properties.VariableInfo: 变量信息
 Blueprint.Properties.DefaultValue: 默认值
+Blueprint.Properties.Replicated: 复制
+Blueprint.Properties.ReplicatedOff: 关闭
+Blueprint.Properties.ReplicatedEveryone: 所有人
+Blueprint.Properties.OnChange: 改变时
+Blueprint.Properties.OnChangeNothing: 无
 Blueprint.Properties.EventParameters: 事件参数
 Blueprint.Properties.NodeInfo: 节点信息
 Blueprint.Properties.NodeId: 节点 ID

@@ -44,6 +44,7 @@ fn compile(source: &Source<'_>) -> Result<Compiled, Vec<Problem>> {
             name: variable.name.clone(),
             type_name: variable.type_name.clone(),
             default: variable.default.clone(),
+            ..VariableSource::default()
         })
         .collect();
     let class = ClassSource {

@@ -115,6 +115,11 @@ Blueprint.Properties.None: None
 Blueprint.Properties.ClassMissing: This component class is not available in the reflection registry.
 Blueprint.Properties.VariableInfo: Variable Info
 Blueprint.Properties.DefaultValue: Default Value
+Blueprint.Properties.Replicated: Replicated
+Blueprint.Properties.ReplicatedOff: "Off"
+Blueprint.Properties.ReplicatedEveryone: To everyone
+Blueprint.Properties.OnChange: When it changes
+Blueprint.Properties.OnChangeNothing: Nothing
 Blueprint.Properties.EventParameters: Event Parameters
 Blueprint.Properties.NodeInfo: Node Info
 Blueprint.Properties.NodeId: Node ID

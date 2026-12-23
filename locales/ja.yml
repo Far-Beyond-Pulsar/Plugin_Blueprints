@@ -115,6 +115,11 @@ Blueprint.Properties.None: なし
 Blueprint.Properties.ClassMissing: このコンポーネントクラスはリフレクションレジストリにありません。
 Blueprint.Properties.VariableInfo: 変数の情報
 Blueprint.Properties.DefaultValue: デフォルト値
+Blueprint.Properties.Replicated: レプリケート
+Blueprint.Properties.ReplicatedOff: オフ
+Blueprint.Properties.ReplicatedEveryone: 全員へ
+Blueprint.Properties.OnChange: 変化したとき
+Blueprint.Properties.OnChangeNothing: なし
 Blueprint.Properties.EventParameters: イベントのパラメーター
 Blueprint.Properties.NodeInfo: ノード情報
 Blueprint.Properties.NodeId: ノード ID

@@ -115,6 +115,11 @@ Blueprint.Properties.None: Nenhum
 Blueprint.Properties.ClassMissing: Esta classe de componente não está disponível no registro de reflexão.
 Blueprint.Properties.VariableInfo: Informações da variável
 Blueprint.Properties.DefaultValue: Valor padrão
+Blueprint.Properties.Replicated: Replicada
+Blueprint.Properties.ReplicatedOff: "Não"
+Blueprint.Properties.ReplicatedEveryone: Para todos
+Blueprint.Properties.OnChange: Quando muda
+Blueprint.Properties.OnChangeNothing: Nada
 Blueprint.Properties.EventParameters: Parâmetros do evento
 Blueprint.Properties.NodeInfo: Informações do nó
 Blueprint.Properties.NodeId: ID do nó

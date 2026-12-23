@@ -65,6 +65,8 @@ impl BlueprintEditorPanel {
                 name,
                 var_type: selected_type,
                 default_value: None,
+                replicated: Default::default(),
+                on_change: None,
             };
             self.class_variables.push(variable);
 
@@ -73,6 +75,24 @@ impl BlueprintEditorPanel {
             }
         }
         self.is_creating_variable = false;
+        cx.notify();
+    }
+
+    /// Change the variable with this id.
+    pub fn edit_variable(
+        &mut self,
+        id: &str,
+        edit: impl FnOnce(&mut ClassVariable),
+        cx: &mut Context<Self>,
+    ) {
+        let Some(variable) = self.class_variables.iter_mut().find(|v| v.id == id) else {
+            return;
+        };
+        edit(variable);
+        self.is_dirty = true;
+        if let Err(e) = self.save_variables_to_class() {
+            tracing::error!("Failed to save variables: {e}");
+        }
         cx.notify();
     }
 

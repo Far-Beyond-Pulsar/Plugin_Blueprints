@@ -18,8 +18,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use blueprint_compiler::asset_call_parts;
-use blueprint_compiler::palette::{PaletteEvent, pin_type_name};
-use engine_backend::{AssetEvents, CatalogCall, ComponentData, component_events};
+use blueprint_compiler::palette::{pin_type_name, PaletteEvent};
+use engine_backend::{component_events, AssetEvents, CatalogCall, ComponentData};
 use plugin_editor_api::pulsar_events::gamma::EventDescriptor;
 use pulsar_class::prefab::PrefabAsset;
 use pulsar_script_vm::{NativeRegistry, Type};
@@ -1217,7 +1217,7 @@ mod tests {
     #[test]
     fn a_compile_resolves_only_the_events_its_nodes_name() {
         use super::super::engine_events::{
-            CONVERSIONS, known_event_signatures_with_components_and_assets as known,
+            known_event_signatures_with_components_and_assets as known, CONVERSIONS,
         };
         let mut sets = set("Widget", vec![event("Poke", "poke"), event("Prod", "prod")]);
         let mut many = family();

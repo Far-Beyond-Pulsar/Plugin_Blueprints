@@ -76,8 +76,9 @@ use std::collections::{HashMap, HashSet};
 use graphy::{ConnectionType, DataType, GraphDescription, NodeInstance};
 use pulsar_script_vm::{
     verify, BinOp, CollOp, Constant, DebugInfo, EventDecl, EventField, EventRef, EventSignature,
-    Function, Import, Instr, Module, NativeRegistry, Param, Reg, RegisterSource, Signature,
-    SourceLoc, Subscription, SubscriptionScope, Type, TypeRegistry, UnOp, Variable,
+    Function, Import, Instr, Module, NativeRegistry, Param, Reg, RegisterSource, ReplicateTo,
+    Replicated, Signature, SourceLoc, Subscription, SubscriptionScope, Type, TypeRegistry, UnOp,
+    Variable, Watched,
 };
 use serde_json::Value as Json;
 
@@ -119,7 +120,7 @@ pub fn module_slots(module: &Module) -> Vec<(String, String)> {
 }
 
 /// A class variable as the editor declares it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct VariableSource {
     /// The editor's stable id for the variable, kept across renames. State
     /// carries over a reload by it; `None` falls back to the name.
@@ -128,6 +129,10 @@ pub struct VariableSource {
     /// Rust-style type name, e.g. `"f32"`, `"String"`, `"Health"`.
     pub type_name: String,
     pub default: Option<Json>,
+    /// Which players of a multiplayer game are told its value.
+    pub replicate: Option<ReplicateTo>,
+    /// The custom event ([`EventSource::uid`]) that runs when it changed.
+    pub on_change: Option<String>,
 }
 
 /// A custom event the class declares (the editor's event definitions).
@@ -239,6 +244,7 @@ pub fn compile(
     c.declare_variables();
     c.declare_engine_events();
     c.declare_events();
+    c.declare_replication();
     c.compile_events();
     if !c.diagnostics.is_empty() {
         return Err(c.diagnostics);
@@ -534,6 +540,65 @@ impl<'a> Compiler<'a> {
         });
         self.vars.insert(name.to_owned(), (index, ty));
         index
+    }
+
+    /// Which variables a multiplayer server tells its players, and which run
+    /// a custom event when they changed.
+    fn declare_replication(&mut self) {
+        let source = self.source;
+        for var in source.variables {
+            let Some((index, ty)) = self.vars.get(&var.name).cloned() else {
+                continue;
+            };
+            if let Some(to) = var.replicate {
+                if ty.can_travel() {
+                    let variable = index;
+                    self.module.replicated.push(Replicated { variable, to });
+                } else {
+                    self.error(
+                        None,
+                        format!(
+                            "variable `{}`: a `{}` cannot be sent to players",
+                            var.name, var.type_name
+                        ),
+                    );
+                }
+            }
+            let Some(uid) = &var.on_change else {
+                continue;
+            };
+            let Some(event) = source.events.iter().find(|event| event.uid == *uid) else {
+                self.error(
+                    None,
+                    format!(
+                        "variable `{}` runs an event when it changes that is gone: choose another in its details",
+                        var.name
+                    ),
+                );
+                continue;
+            };
+            let name = format!("on_{}", uid.replace('-', "_"));
+            match self.events.iter().position(|handler| handler.name == name) {
+                Some(handler) if event.fields.is_empty() => self.module.watched.push(Watched {
+                    variable: index,
+                    handler: handler as u32,
+                }),
+                Some(_) => self.error(
+                    None,
+                    format!(
+                        "variable `{}` runs `{}` when it changes: that event may not have fields",
+                        var.name, event.name
+                    ),
+                ),
+                None => self.error(
+                    None,
+                    format!(
+                        "variable `{}` runs `{}` when it changes, which is not in the graph",
+                        var.name, event.name
+                    ),
+                ),
+            }
+        }
     }
 
     /// A per-instance variable backing one node's hidden state.
@@ -935,7 +1000,9 @@ impl<'a> Compiler<'a> {
                 Some(first) if *first != types => {
                     self.error(
                         Some(&node.id),
-                        format!("`{event}` carries a different payload from the node's other events"),
+                        format!(
+                            "`{event}` carries a different payload from the node's other events"
+                        ),
                     );
                     continue;
                 }
@@ -1017,7 +1084,10 @@ impl<'a> Compiler<'a> {
                 "vec2" => 2,
                 "vec3" => 3,
                 other => {
-                    self.error(Some(node_id), format!("unknown lowering `{other}` for `{pin}`"));
+                    self.error(
+                        Some(node_id),
+                        format!("unknown lowering `{other}` for `{pin}`"),
+                    );
                     continue;
                 }
             };
@@ -1049,7 +1119,10 @@ impl<'a> Compiler<'a> {
                         ("Vec3::new", "Vec3")
                     };
                     if self.natives.get(native).is_none() {
-                        self.error(Some(node_id), format!("`{native}` is not available to scripts"));
+                        self.error(
+                            Some(node_id),
+                            format!("`{native}` is not available to scripts"),
+                        );
                         continue;
                     }
                     let dst = f.reg(Type::object(ty));
@@ -1685,7 +1758,8 @@ impl<'a> Compiler<'a> {
             if pin.id == "target" {
                 continue;
             }
-            let ty = script_type(&info.type_string).filter(pulsar_script_vm::events::is_event_field_type);
+            let ty = script_type(&info.type_string)
+                .filter(pulsar_script_vm::events::is_event_field_type);
             let Some(ty) = ty else {
                 return self.error(
                     Some(id),
