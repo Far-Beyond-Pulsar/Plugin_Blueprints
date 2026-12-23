@@ -252,7 +252,18 @@ impl BlueprintEditorPanel {
         };
         let module =
             blueprint_compiler::compile(&source, script_natives()).map_err(|diagnostics| {
-                let lines: Vec<String> = diagnostics.iter().map(ToString::to_string).collect();
+                let lines: Vec<String> = diagnostics
+                    .iter()
+                    .map(|diagnostic| {
+                        let line = diagnostic.to_string();
+                        match plugin_editor_api::pulsar_world_registry::explain_disabled_plugin(
+                            &line,
+                        ) {
+                            Some(why) => format!("{line} ({why})"),
+                            None => line,
+                        }
+                    })
+                    .collect();
                 rust_i18n::t!("Blueprint.Compile.ScriptFailed", errors = lines.join("\n"))
                     .to_string()
             })?;

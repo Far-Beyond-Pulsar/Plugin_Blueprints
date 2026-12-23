@@ -389,7 +389,13 @@ pub(crate) fn compile_asset(
         Ok(module) => Some(module),
         Err(diagnostics) => {
             for diagnostic in diagnostics {
-                problems.push((diagnostic.node.clone(), format!("compile: {diagnostic}")));
+                let mut line = format!("compile: {diagnostic}");
+                if let Some(why) =
+                    plugin_editor_api::pulsar_world_registry::explain_disabled_plugin(&line)
+                {
+                    line = format!("{line} ({why})");
+                }
+                problems.push((diagnostic.node.clone(), line));
             }
             None
         }
