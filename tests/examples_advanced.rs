@@ -9,6 +9,16 @@ use std::path::{Path, PathBuf};
 use blueprint_editor_plugin::example_files;
 use blueprint_editor_plugin::io::formats::deserialize_blueprint;
 
+// Two of the examples react to contact, whose events are offered only while a
+// plugin that reports it is enabled. No physics plugin is linked here, so the
+// test stands in for one.
+pulsar_plugins::inventory::submit! {
+    engine_backend::scene::game_hooks::ContactProducerRegistration {
+        origin: pulsar_plugins::origin!(),
+        name: "test.contacts",
+    }
+}
+
 const PREFIX: &str = "examples/advanced/";
 
 /// `(path below examples/advanced/, bytes)` of every advanced example file.
