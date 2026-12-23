@@ -1,0 +1,16 @@
+[package]
+name = "blueprint_api"
+version = "0.1.0"
+edition = "2021"
+description = "Blueprint graphs for other plugins' files: the canvas profile (nodes, pins, menus) and the compiler, as one registration the Blueprint plugin makes"
+license = "MPL-2.0"
+
+[dependencies]
+pulsar_plugins = { workspace = true }
+pulsar_reflection = { workspace = true }
+graphy = { workspace = true }
+graphy-gpui = { path = "../../../../crates/third-party/graphy/crates/graphy-gpui", features = ["gpui"] }
+serde_json = "1.0"
+
+[lints]
+workspace = true
