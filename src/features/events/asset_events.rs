@@ -278,7 +278,7 @@ pub fn check_asset_calls(
         problems.push((
             id.clone(),
             format!(
-                ""{}" is not offered by `{}` for this class's {class}: what it was made from was \
+                "`{}` is not offered by `{}` for this class's {class}: what it was made from was \
                  removed or changed type, or the component now names another asset",
                 property("title"),
                 property("asset"),
