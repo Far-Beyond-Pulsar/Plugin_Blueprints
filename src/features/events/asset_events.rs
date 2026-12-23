@@ -1135,8 +1135,7 @@ mod tests {
     }
 
     fn call_graph(node_type: &str) -> graphy::GraphDescription {
-        let mut node =
-            graphy::NodeInstance::new("n1", node_type, graphy::Position::new(0.0, 0.0));
+        let mut node = graphy::NodeInstance::new("n1", node_type, graphy::Position::new(0.0, 0.0));
         node.set_property("title", serde_json::Value::String("Set Level".into()));
         node.set_property("asset", serde_json::Value::String("a/dial.thing".into()));
         graph_with(node)
@@ -1186,9 +1185,7 @@ mod tests {
             1
         );
         // With the method's plugin absent the compiler reports it, not this.
-        assert!(
-            check_asset_calls(&graph, &[], &NativeRegistry::with_engine_natives()).is_empty()
-        );
+        assert!(check_asset_calls(&graph, &[], &NativeRegistry::with_engine_natives()).is_empty());
     }
 
     #[test]
