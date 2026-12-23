@@ -377,6 +377,11 @@ pub(crate) fn compile_asset(
             problems.push((Some(node), format!("compile: {message}")));
         }
     }
+    for (node, message) in
+        crate::features::events::asset_events::check_asset_calls(&graph, &asset_events, natives)
+    {
+        problems.push((Some(node), format!("compile: {message}")));
+    }
     let known_events =
         crate::features::events::engine_events::known_event_signatures_with_components_and_assets(
             class_dir,

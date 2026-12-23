@@ -263,6 +263,22 @@ impl BlueprintEditorPanel {
                 "input event nodes brought in line with their mapping"
             );
         }
+        let stale = crate::features::events::asset_events::check_asset_calls(
+            &graph,
+            &asset_events,
+            script_natives(),
+        );
+        if !stale.is_empty() {
+            let lines: Vec<String> = stale
+                .into_iter()
+                .map(|(node, message)| format!("{node}: {message}"))
+                .collect();
+            return Err(rust_i18n::t!(
+                "Blueprint.Compile.ScriptFailed",
+                errors = lines.join("\n")
+            )
+            .to_string());
+        }
         let known_events = crate::features::events::engine_events::known_event_signatures_with_components_and_assets(
             Some(class_path.as_path()),
             &self.component_event_metadata,
