@@ -75,10 +75,17 @@ pub fn signature_of(descriptor: &EventDescriptor) -> Option<EventSignature> {
     })
 }
 
-/// The engine's built-in events.
+/// The engine's built-in events. Those only a contact producer raises are
+/// offered while an enabled plugin produces them.
 pub fn builtin_events() -> Vec<PaletteEvent> {
+    let contacts = engine_backend::scene::game_hooks::contacts_produced();
     plugin_editor_api::pulsar_events::builtin::builtin_events()
         .into_iter()
+        .filter(|(descriptor, _)| {
+            contacts
+                || !plugin_editor_api::pulsar_events::contacts::EVENT_NAMES
+                    .contains(&descriptor.name.as_str())
+        })
         .filter_map(|(descriptor, category)| {
             Some(PaletteEvent {
                 signature: signature_of(&descriptor)?,

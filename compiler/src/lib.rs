@@ -569,10 +569,13 @@ impl<'a> Compiler<'a> {
         match self.event_sigs.get(name) {
             Some(sig) => Some(sig.clone()),
             None => {
-                self.error(
-                    Some(node),
-                    format!("no event `{name}` is declared in this project or by the engine"),
-                );
+                // The host leaves the contact events out when nothing raises them.
+                let message = if matches!(name, "Hit" | "BeginOverlap" | "EndOverlap") {
+                    format!("the event `{name}` is raised by a physics plugin, and none is installed and enabled in this project (enable Physics or Physics 2D under Plugins)")
+                } else {
+                    format!("no event `{name}` is declared in this project or by the engine")
+                };
+                self.error(Some(node), message);
                 None
             }
         }
