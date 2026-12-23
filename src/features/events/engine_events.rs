@@ -304,6 +304,8 @@ pub fn event_sources(
                 .iter()
                 .map(|f| (f.name.clone(), f.type_name.clone()))
                 .collect(),
+            runs_on: crate::features::compilation::compiler::runs_on(d.runs_on),
+            unreliable: d.unreliable,
         })
         .collect()
 }

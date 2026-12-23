@@ -748,9 +748,18 @@ mod title_tests {
     fn a_title_never_shows_the_node_types_path() {
         for (node_type, title) in [
             ("comp_call::NoSuchComponent::set_move", "Set Move"),
-            ("comp_get_prop::NoSuchComponent::walk_speed", "Get Walk Speed"),
-            ("comp_set_prop::NoSuchComponent::walk_speed", "Set Walk Speed"),
-            ("get_component_ref::SoundEffectComponent::0", "Get SoundEffectComponent"),
+            (
+                "comp_get_prop::NoSuchComponent::walk_speed",
+                "Get Walk Speed",
+            ),
+            (
+                "comp_set_prop::NoSuchComponent::walk_speed",
+                "Set Walk Speed",
+            ),
+            (
+                "get_component_ref::SoundEffectComponent::0",
+                "Get SoundEffectComponent",
+            ),
             ("native::Transform::rotation_degrees", "Rotation Degrees"),
             ("print_string", "print string"),
         ] {

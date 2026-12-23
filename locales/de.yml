@@ -115,6 +115,21 @@ Blueprint.Properties.None: Keine
 Blueprint.Properties.ClassMissing: Diese Komponentenklasse ist in der Reflection-Registry nicht verfügbar.
 Blueprint.Properties.VariableInfo: Variableninfo
 Blueprint.Properties.DefaultValue: Standardwert
+Blueprint.Properties.Replicated: Repliziert
+Blueprint.Properties.ReplicatedOff: Aus
+Blueprint.Properties.ReplicatedEveryone: An alle
+Blueprint.Properties.ReplicatedOwner: An den Besitzer
+Blueprint.Properties.OnChange: Bei Änderung
+Blueprint.Properties.OnChangeNothing: Nichts
+Blueprint.Properties.Multiplayer: Mehrspieler
+Blueprint.Properties.RunsOn: Läuft auf
+Blueprint.Properties.RunsOnHere: Wo es aufgerufen wird
+Blueprint.Properties.RunsOnServer: Dem Server
+Blueprint.Properties.RunsOnOwner: Dem Besitzer
+Blueprint.Properties.RunsOnEveryone: Allen
+Blueprint.Properties.Delivery: Zustellung
+Blueprint.Properties.DeliveryAlways: Kommt immer an
+Blueprint.Properties.DeliveryMayGetLost: Kann verloren gehen
 Blueprint.Properties.EventParameters: Ereignisparameter
 Blueprint.Properties.NodeInfo: Knoteninfo
 Blueprint.Properties.NodeId: Knoten-ID
@@ -252,3 +267,9 @@ Blueprint.Task.ReadingEvents: Ereignisse anderer Klassen und die Projekteingaben
 Blueprint.Save.NoSnapshot: Der Schnappschuss zum Speichern des Blueprints wurde nicht geliefert
 Blueprint.Graph.ExecOnly: Ausführungs-Pins lassen sich nur mit Ausführungs-Pins verbinden
 Blueprint.Graph.CannotConnect: "%{from} kann nicht mit %{to} verbunden werden"
+Blueprint.Undo.EditEvent: "Ereignis bearbeiten"
+Blueprint.Undo.RetargetEvent: "Ereignis neu zuweisen"
+Blueprint.Undo.CommentColor: "Kommentarfarbe bearbeiten"
+Blueprint.Undo.ExpandCollapsed: "Eingeklappten Graphen ausklappen"
+Blueprint.Undo.CollapseToNode: "Zu Knoten zusammenklappen"
+Blueprint.Panel.SearchNodeProperties: "Knoteneigenschaften suchen…"

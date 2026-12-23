@@ -25,6 +25,7 @@ impl BlueprintEditorPanel {
             name,
             fields: Vec::new(),
             return_type,
+            ..Default::default()
         };
         self.local_event_defs.push(def);
         self.selected_event = Some(self.local_event_defs.len() - 1);
@@ -40,6 +41,11 @@ impl BlueprintEditorPanel {
             == Some(uid);
 
         self.local_event_defs.retain(|d| d.uid != uid);
+        for variable in &mut self.class_variables {
+            if variable.on_change.as_deref() == Some(uid) {
+                variable.on_change = None;
+            }
+        }
         if was_selected {
             self.selected_event = None;
         }
@@ -50,6 +56,20 @@ impl BlueprintEditorPanel {
         if let Some(def) = self.local_event_defs.iter_mut().find(|d| d.uid == uid) {
             def.name = new_name;
             self.is_dirty = true;
+        }
+    }
+
+    /// Change the event with this uid, wherever it is in the list.
+    pub fn edit_event_def(
+        &mut self,
+        uid: &str,
+        edit: impl FnOnce(&mut EventDefinition),
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(def) = self.local_event_defs.iter_mut().find(|d| d.uid == uid) {
+            edit(def);
+            self.is_dirty = true;
+            cx.notify();
         }
     }
 

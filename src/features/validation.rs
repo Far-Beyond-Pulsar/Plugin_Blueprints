@@ -343,6 +343,8 @@ pub(crate) fn compile_asset(
                 .default_value
                 .as_deref()
                 .map(crate::features::compilation::compiler::property_value_from_raw),
+            replicate: crate::features::compilation::compiler::replicate_to(v.replicated),
+            on_change: v.on_change.clone(),
         })
         .collect();
     let class_name = class_dir
@@ -359,6 +361,8 @@ pub(crate) fn compile_asset(
                 .iter()
                 .map(|f| (f.name.clone(), f.type_name.clone()))
                 .collect(),
+            runs_on: crate::features::compilation::compiler::runs_on(e.runs_on),
+            unreliable: e.unreliable,
         })
         .collect();
     // Trait events a Blueprint declares are part of what it compiles with.

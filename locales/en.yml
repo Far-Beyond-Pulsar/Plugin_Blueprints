@@ -115,6 +115,21 @@ Blueprint.Properties.None: None
 Blueprint.Properties.ClassMissing: This component class is not available in the reflection registry.
 Blueprint.Properties.VariableInfo: Variable Info
 Blueprint.Properties.DefaultValue: Default Value
+Blueprint.Properties.Replicated: Replicated
+Blueprint.Properties.ReplicatedOff: "Off"
+Blueprint.Properties.ReplicatedEveryone: To everyone
+Blueprint.Properties.ReplicatedOwner: To its owner
+Blueprint.Properties.OnChange: When it changes
+Blueprint.Properties.OnChangeNothing: Nothing
+Blueprint.Properties.Multiplayer: Multiplayer
+Blueprint.Properties.RunsOn: Runs on
+Blueprint.Properties.RunsOnHere: Where it is called
+Blueprint.Properties.RunsOnServer: The server
+Blueprint.Properties.RunsOnOwner: The owner
+Blueprint.Properties.RunsOnEveryone: Everyone
+Blueprint.Properties.Delivery: Delivery
+Blueprint.Properties.DeliveryAlways: Always arrives
+Blueprint.Properties.DeliveryMayGetLost: May get lost
 Blueprint.Properties.EventParameters: Event Parameters
 Blueprint.Properties.NodeInfo: Node Info
 Blueprint.Properties.NodeId: Node ID
@@ -252,3 +267,9 @@ Blueprint.Task.ReadingEvents: Reading other classes' events and the project's in
 Blueprint.Save.NoSnapshot: Blueprint save snapshot was not provided
 Blueprint.Graph.ExecOnly: execution pins only connect to execution pins
 Blueprint.Graph.CannotConnect: "%{from} cannot connect to %{to}"
+Blueprint.Undo.EditEvent: "Edit event"
+Blueprint.Undo.RetargetEvent: "Retarget event"
+Blueprint.Undo.CommentColor: "Edit comment colour"
+Blueprint.Undo.ExpandCollapsed: "Expand collapsed graph"
+Blueprint.Undo.CollapseToNode: "Collapse to node"
+Blueprint.Panel.SearchNodeProperties: "Search node properties…"

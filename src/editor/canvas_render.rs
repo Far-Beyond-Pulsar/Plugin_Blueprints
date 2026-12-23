@@ -137,7 +137,12 @@ impl GraphCanvasPanel {
             });
         };
         Some(ui_common::inspector::pin_editor_overlay(
-            chip, canvas_bounds, editor, close, window, cx,
+            chip,
+            canvas_bounds,
+            editor,
+            close,
+            window,
+            cx,
         ))
     }
 

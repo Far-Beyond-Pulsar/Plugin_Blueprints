@@ -29,7 +29,19 @@ impl Command {
 /// blueprint, shared by every view of it.
 impl plugin_editor_api::UndoEntry for Command {
     fn label(&self) -> String {
-        self.label.clone()
+        shown_label(&self.label)
+    }
+}
+
+/// What an entry is called now: the Blueprint editor's own edits are named by
+/// a key of its locale files, the canvas's and the shared graph edits by
+/// their fixed English name. Translated when shown, so a language switch
+/// applies to what is already in the history.
+fn shown_label(name: &str) -> String {
+    if name.starts_with("Blueprint.") {
+        rust_i18n::t!(name).into_owned()
+    } else {
+        ui_common::canvas_edits::canvas_edit_label(name)
     }
 }
 
@@ -38,4 +50,25 @@ pub fn new_history() -> plugin_editor_api::SharedHistory<Command> {
     std::sync::Arc::new(std::sync::Mutex::new(
         plugin_editor_api::History::with_capacity(100),
     ))
+}
+
+#[cfg(test)]
+mod label_tests {
+    use super::*;
+
+    #[test]
+    fn undo_names_are_translated_when_shown() {
+        assert_eq!(
+            shown_label("Blueprint.Undo.CollapseToNode"),
+            rust_i18n::t!("Blueprint.Undo.CollapseToNode")
+        );
+        assert_ne!(
+            shown_label("Blueprint.Undo.CollapseToNode"),
+            "Blueprint.Undo.CollapseToNode"
+        );
+        assert_eq!(
+            shown_label("Move"),
+            ui_common::canvas_edits::canvas_edit_label("Move")
+        );
+    }
 }

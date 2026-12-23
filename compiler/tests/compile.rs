@@ -213,6 +213,7 @@ fn var(name: &str, ty: &str, default: Option<serde_json::Value>) -> VariableSour
         name: name.into(),
         type_name: ty.into(),
         default,
+        ..VariableSource::default()
     }
 }
 
@@ -1810,6 +1811,7 @@ mod engine_events {
                 ("by".into(), "Entity".into()),
                 ("code".into(), "i64".into()),
             ],
+            ..Default::default()
         }]
     }
 
@@ -3053,7 +3055,11 @@ mod family_nodes {
             "event::family::input.action",
             &[P::ExecOut("Triggered"), P::Out("Value", "Vec2")],
         );
-        g.prop("on_move", "events", json!("Triggered=input::IA_Move.triggered"));
+        g.prop(
+            "on_move",
+            "events",
+            json!("Triggered=input::IA_Move.triggered"),
+        );
         g.prop("on_move", "lowering", json!("Value=vec2:x,y"));
         g.set_var("set_seen", "seen", "Vec2");
         g.data("on_move", "Value", "set_seen", "value");
@@ -3085,17 +3091,23 @@ mod family_nodes {
     fn a_bad_lowering_is_an_error_on_the_node() {
         let errors = compile_family("Value=vec2:x,nope").unwrap_err();
         assert!(
-            errors.iter().any(|d| d.to_string().contains("no field `nope`")),
+            errors
+                .iter()
+                .any(|d| d.to_string().contains("no field `nope`")),
             "{errors:?}"
         );
         let errors = compile_family("Value=quaternion:x,y").unwrap_err();
         assert!(
-            errors.iter().any(|d| d.to_string().contains("unknown lowering")),
+            errors
+                .iter()
+                .any(|d| d.to_string().contains("unknown lowering")),
             "{errors:?}"
         );
         let errors = compile_family("Value=vec3:x,y").unwrap_err();
         assert!(
-            errors.iter().any(|d| d.to_string().contains("needs 3 field")),
+            errors
+                .iter()
+                .any(|d| d.to_string().contains("needs 3 field")),
             "{errors:?}"
         );
     }
@@ -3126,7 +3138,11 @@ mod family_component_scope {
                 P::Out("Entity", "Entity"),
             ],
         );
-        g.prop("on_move", "events", json!("Triggered=input::Move.triggered"));
+        g.prop(
+            "on_move",
+            "events",
+            json!("Triggered=input::Move.triggered"),
+        );
         g.prop("on_move", "lowering", json!("Entity=entity:entity"));
         g.prop("on_move", "component_type", json!("PlayerInputComponent"));
         g.prop("on_move", "scope", json!("self"));
@@ -3177,7 +3193,11 @@ mod family_component_scope {
                 P::Out("Entity", "Entity"),
             ],
         );
-        g.prop("on_move", "events", json!("Triggered=input::Move.triggered"));
+        g.prop(
+            "on_move",
+            "events",
+            json!("Triggered=input::Move.triggered"),
+        );
         g.prop("on_move", "lowering", json!("Entity=entity:entity"));
         g.prop("on_move", "component_type", json!("PlayerInputComponent"));
         g.prop("on_move", "scope", json!("self"));
@@ -3222,7 +3242,11 @@ mod unwired_arms {
             name: name.into(),
             fields: vec![EventField::new("entity", Type::Entity)],
         };
-        let known = [sig("a.started", 1), sig("a.triggered", 2), sig("a.completed", 3)];
+        let known = [
+            sig("a.started", 1),
+            sig("a.triggered", 2),
+            sig("a.completed", 3),
+        ];
         let vars = vec![var("seen", "Entity", None)];
         let mut g = Graph::default();
         g.node(
@@ -3262,5 +3286,103 @@ mod unwired_arms {
             "only Triggered has a chain: {:?}",
             module.subscriptions
         );
+    }
+}
+
+mod replication {
+    //! Variables a server tells its players, and what runs when one changed.
+
+    use super::*;
+    use blueprint_compiler::EventSource;
+    use pulsar_script_vm::{Instr, ReplicateTo, Replicated, RunsOn, REMOTE_NATIVE};
+
+    fn compile_with(
+        open: VariableSource,
+        fields: Vec<(String, String)>,
+        runs_on: Option<RunsOn>,
+    ) -> Result<pulsar_script_vm::Module, Vec<Diagnostic>> {
+        let mut graph = Graph::default();
+        graph.node("changed", "on_door_moved", &[P::ExecOut("Body")]);
+        graph.set_var("set", "log", "String");
+        graph.exec("changed", "Body", "set");
+        let events = [EventSource {
+            uid: "door-moved".into(),
+            name: "Door Moved".into(),
+            fields,
+            runs_on,
+            unreliable: false,
+        }];
+        let variables = [var("log", "String", None), open];
+        compile(
+            &ClassSource {
+                name: "Door",
+                graph: &graph.build(),
+                variables: &variables,
+                events: &events,
+                known_events: &[],
+                version: 0,
+            },
+            &natives(),
+        )
+    }
+
+    fn open(type_name: &str, event: &str) -> VariableSource {
+        VariableSource {
+            replicate: Some(ReplicateTo::Everyone),
+            on_change: Some(event.into()),
+            ..var("open", type_name, None)
+        }
+    }
+
+    #[test]
+    fn a_variable_says_who_is_told_and_what_runs() {
+        let module = compile_with(open("bool", "door-moved"), vec![], None).expect("it compiles");
+        let told = Replicated {
+            variable: 1,
+            to: ReplicateTo::Everyone,
+        };
+        assert_eq!(module.replicated, [told]);
+        let watched = module.watched.first().expect("one");
+        assert_eq!(watched.variable, 1);
+        let handler = &module.functions[watched.handler as usize];
+        assert_eq!(handler.name, "on_door_moved");
+    }
+
+    #[test]
+    fn an_event_says_where_it_runs() {
+        let quiet = var("open", "bool", None);
+        let field = ("by".to_owned(), "i64".to_owned());
+        let module = compile_with(quiet, vec![field], Some(RunsOn::Server)).expect("it compiles");
+        let [remote] = module.remote[..] else {
+            panic!("{:?}", module.remote);
+        };
+        assert_eq!((remote.runs_on, remote.reliable), (RunsOn::Server, true));
+        let handler = &module.functions[remote.function as usize];
+        assert_eq!(handler.name, "on_door_moved");
+        // Before anything else of it, the call asks whether it runs here.
+        let mut code = handler.code.iter();
+        let asks = code.find_map(|instr| match instr {
+            Instr::CallNative { import, .. } => Some(*import),
+            _ => None,
+        });
+        let asked = &module.imports[asks.expect("it asks") as usize];
+        assert!(asked.name.starts_with(REMOTE_NATIVE), "{}", asked.name);
+    }
+
+    #[test]
+    fn what_cannot_be_sent_or_run_is_said() {
+        let wrong = |variable, fields, runs_on| {
+            let problems = compile_with(variable, fields, runs_on).expect_err("it is wrong");
+            assert_eq!(problems.len(), 1, "{problems:?}");
+            problems[0].message.clone()
+        };
+        let gone = wrong(open("bool", "deleted"), vec![], None);
+        assert!(gone.contains("gone"), "{gone}");
+        let field = ("by".to_owned(), "i64".to_owned());
+        let fields = wrong(open("bool", "door-moved"), vec![field], None);
+        assert!(fields.contains("fields"), "{fields}");
+        let server = Some(RunsOn::Server);
+        let away = wrong(open("bool", "door-moved"), vec![], server);
+        assert!(away.contains("another machine"), "{away}");
     }
 }

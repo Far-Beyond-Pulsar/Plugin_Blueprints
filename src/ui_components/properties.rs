@@ -33,6 +33,7 @@ use ui_common::properties_inspector;
 mod event_details;
 mod macro_details;
 mod shared_controls;
+mod variable_details;
 pub(crate) use shared_controls::pin_editor_type;
 pub(crate) mod view;
 
@@ -566,6 +567,8 @@ impl PropertiesRenderer {
                             &var.default_value.clone().unwrap_or_else(|| "—".to_string()),
                             cx,
                         ))
+                        .child(Self::render_variable_replication(var, cx))
+                        .child(Self::render_variable_on_change(panel, var, cx))
                         .into_any_element(),
                 ],
                 cx,
@@ -658,7 +661,9 @@ impl PropertiesRenderer {
         let inspector = canvas.node_inspector.get_or_insert_with(|| {
             Inspector::new(
                 "blueprint-node-details",
-                "Search node properties…",
+                ui_common::inspector::SearchPlaceholder::Translated(|| {
+                    rust_i18n::t!("Blueprint.Panel.SearchNodeProperties").into_owned()
+                }),
                 0,
                 |this: &mut GraphCanvasPanel| {
                     this.node_inspector

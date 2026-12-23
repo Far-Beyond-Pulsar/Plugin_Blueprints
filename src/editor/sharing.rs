@@ -8,8 +8,8 @@ use std::path::PathBuf;
 use gpui::*;
 use graphy::GraphDescription;
 use graphy_blueprint::{BlueprintMetadata, SubGraph};
-use serde_json::{json, Map, Value};
 use graphy_gpui::RemotePresence;
+use serde_json::{json, Map, Value};
 use ui::collab::{Peer, SharedModel};
 
 use super::graph_canvas_panel::GraphCanvasPanel;
@@ -32,7 +32,12 @@ pub(crate) const SHARED_FIELDS: &[&str] = &[
 const MAIN: &str = "main";
 
 impl SharedModel for BlueprintEditorPanel {
-    fn shared_activity(&mut self, peers: Vec<(Peer, String)>, _window: &mut Window, cx: &mut Context<Self>) {
+    fn shared_activity(
+        &mut self,
+        peers: Vec<(Peer, String)>,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let peers: Vec<(Peer, Value)> = peers
             .into_iter()
             .filter_map(|(peer, what)| Some((peer, serde_json::from_str(&what).ok()?)))
@@ -93,6 +98,8 @@ impl SharedModel for BlueprintEditorPanel {
                     "name": def.name,
                     "fields": fields,
                     "return_type": def.return_type,
+                    "runs_on": def.runs_on,
+                    "unreliable": def.unreliable,
                 })
             })
             .collect();
@@ -382,7 +389,8 @@ impl BlueprintEditorPanel {
             let Some(new) = field_of(events, uid, *index) else {
                 return false;
             };
-            if !field_of(old_events, uid, *index).is_some_and(|old| old.type_name == new.type_name) {
+            if !field_of(old_events, uid, *index).is_some_and(|old| old.type_name == new.type_name)
+            {
                 input.update(cx, |input, cx| {
                     input.set_value_silent(new.type_name, window, cx)
                 });
@@ -567,6 +575,12 @@ fn event_from_model(entry: &Value) -> Option<EventDefinition> {
             })
             .collect(),
         return_type: text(entry, "return_type"),
+        // Absent from the model of an older editor.
+        runs_on: entry
+            .get("runs_on")
+            .and_then(|value| serde_json::from_value(value.clone()).ok())
+            .unwrap_or_default(),
+        unreliable: entry["unreliable"].as_bool().unwrap_or_default(),
     })
 }
 
@@ -579,10 +593,7 @@ fn graph_to_model(graph: &GraphDescription) -> Option<Value> {
     for c in &graph.connections {
         // One string: a connection is never half one and half another.
         let text = serde_json::to_string(c).ok()?;
-        connections.insert(
-            c.slot_key(),
-            Value::String(text),
-        );
+        connections.insert(c.slot_key(), Value::String(text));
     }
     model
         .as_object_mut()?
@@ -601,7 +612,12 @@ fn graph_from_model(model: &Value, current: &GraphDescription) -> GraphDescripti
     }
 
     graph.nodes.clear();
-    for (id, node) in model.get("nodes").and_then(Value::as_object).into_iter().flatten() {
+    for (id, node) in model
+        .get("nodes")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+    {
         // A node without its id was removed while a field of it was written.
         if node.get("id").is_none() {
             continue;
@@ -623,9 +639,7 @@ fn graph_from_model(model: &Value, current: &GraphDescription) -> GraphDescripti
     let mut texts: Vec<Value> = current
         .connections
         .iter()
-        .filter_map(|c| {
-            wires.remove(&c.slot_key())
-        })
+        .filter_map(|c| wires.remove(&c.slot_key()))
         .collect();
     texts.extend(wires.into_iter().map(|(_, text)| text));
     graph.connections = texts

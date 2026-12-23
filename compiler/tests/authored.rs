@@ -27,6 +27,7 @@ fn saved_graph_runs_headlessly_and_macro_state_is_stable_and_independent() {
         name: "count".into(),
         type_name: "i64".into(),
         default: Some(serde_json::json!(0)),
+        ..VariableSource::default()
     }];
     let source = ClassSource {
         name: "Fixture",

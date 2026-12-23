@@ -22,6 +22,29 @@ pub(crate) fn script_natives() -> &'static pulsar_script_vm::NativeRegistry {
 
 pub(crate) use blueprint_compiler::authored::property_value_from_raw;
 
+/// Which players the compiled class tells of a variable.
+pub(crate) fn replicate_to(
+    replicated: graphy_blueprint::VariableReplication,
+) -> Option<pulsar_script_vm::ReplicateTo> {
+    use graphy_blueprint::VariableReplication as Saved;
+    match replicated {
+        Saved::Off => None,
+        Saved::Everyone => Some(pulsar_script_vm::ReplicateTo::Everyone),
+        Saved::Owner => Some(pulsar_script_vm::ReplicateTo::Owner),
+    }
+}
+
+/// Where the compiled class runs a custom event; `None` where it is called.
+pub(crate) fn runs_on(saved: graphy_blueprint::EventRunsOn) -> Option<pulsar_script_vm::RunsOn> {
+    use graphy_blueprint::EventRunsOn as Saved;
+    match saved {
+        Saved::Here => None,
+        Saved::Server => Some(pulsar_script_vm::RunsOn::Server),
+        Saved::Owner => Some(pulsar_script_vm::RunsOn::Owner),
+        Saved::Everyone => Some(pulsar_script_vm::RunsOn::Everyone),
+    }
+}
+
 // ── BlueprintEditorPanel helpers ──────────────────────────────────────────────
 
 impl BlueprintEditorPanel {
@@ -189,6 +212,8 @@ impl BlueprintEditorPanel {
                 name: v.name.clone(),
                 type_name: v.var_type.clone(),
                 default: v.default_value.as_deref().map(property_value_from_raw),
+                replicate: replicate_to(v.replicated),
+                on_change: v.on_change.clone(),
             })
             .collect();
         let mut graph = self.build_graphy_description(cx)?;

@@ -115,6 +115,21 @@ Blueprint.Properties.None: Ninguno
 Blueprint.Properties.ClassMissing: Esta clase de componente no está disponible en el registro de reflexión.
 Blueprint.Properties.VariableInfo: Información de la variable
 Blueprint.Properties.DefaultValue: Valor predeterminado
+Blueprint.Properties.Replicated: Replicada
+Blueprint.Properties.ReplicatedOff: "No"
+Blueprint.Properties.ReplicatedEveryone: A todos
+Blueprint.Properties.ReplicatedOwner: A su dueño
+Blueprint.Properties.OnChange: Al cambiar
+Blueprint.Properties.OnChangeNothing: Nada
+Blueprint.Properties.Multiplayer: Multijugador
+Blueprint.Properties.RunsOn: Se ejecuta en
+Blueprint.Properties.RunsOnHere: Donde se llama
+Blueprint.Properties.RunsOnServer: El servidor
+Blueprint.Properties.RunsOnOwner: El dueño
+Blueprint.Properties.RunsOnEveryone: Todos
+Blueprint.Properties.Delivery: Entrega
+Blueprint.Properties.DeliveryAlways: Siempre llega
+Blueprint.Properties.DeliveryMayGetLost: Puede perderse
 Blueprint.Properties.EventParameters: Parámetros del evento
 Blueprint.Properties.NodeInfo: Información del nodo
 Blueprint.Properties.NodeId: ID del nodo
@@ -252,3 +267,9 @@ Blueprint.Task.ReadingEvents: Leyendo los eventos de otras clases y la entrada d
 Blueprint.Save.NoSnapshot: No se proporcionó la instantánea para guardar el Blueprint
 Blueprint.Graph.ExecOnly: los pines de ejecución solo se conectan con pines de ejecución
 Blueprint.Graph.CannotConnect: "%{from} no se puede conectar con %{to}"
+Blueprint.Undo.EditEvent: "Editar evento"
+Blueprint.Undo.RetargetEvent: "Reasignar evento"
+Blueprint.Undo.CommentColor: "Editar color del comentario"
+Blueprint.Undo.ExpandCollapsed: "Expandir grafo contraído"
+Blueprint.Undo.CollapseToNode: "Contraer en un nodo"
+Blueprint.Panel.SearchNodeProperties: "Buscar propiedades del nodo…"
