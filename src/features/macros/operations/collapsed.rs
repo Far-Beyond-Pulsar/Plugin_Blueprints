@@ -185,7 +185,7 @@ impl GraphCanvasPanel {
             .any(|s| s.graph.nodes.values().any(|n| references(&n.node_type)));
         let remove_definition = !(other_in_this_graph || other_in_tabs || other_in_definitions);
 
-        let _ = self.apply("Expand collapsed graph", commands, cx);
+        let _ = self.apply("Blueprint.Undo.ExpandCollapsed", commands, cx);
         self.canvas
             .update(cx, |canvas, cx| canvas.select_nodes(restored, cx));
 
@@ -465,7 +465,7 @@ impl GraphCanvasPanel {
             .collect();
         commands.push(GraphCommand::AddNode(replacement));
         commands.extend(parent_connections.into_iter().map(GraphCommand::Connect));
-        let _ = self.apply("Collapse to node", commands, cx);
+        let _ = self.apply("Blueprint.Undo.CollapseToNode", commands, cx);
         self.canvas
             .update(cx, |canvas, cx| canvas.select_nodes([instance_id], cx));
     }

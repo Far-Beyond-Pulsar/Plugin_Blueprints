@@ -658,7 +658,9 @@ impl PropertiesRenderer {
         let inspector = canvas.node_inspector.get_or_insert_with(|| {
             Inspector::new(
                 "blueprint-node-details",
-                "Search node properties…",
+                ui_common::inspector::SearchPlaceholder::Translated(|| {
+                    rust_i18n::t!("Blueprint.Panel.SearchNodeProperties").into_owned()
+                }),
                 0,
                 |this: &mut GraphCanvasPanel| {
                     this.node_inspector

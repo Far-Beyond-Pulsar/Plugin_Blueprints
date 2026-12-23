@@ -252,3 +252,9 @@ Blueprint.Task.ReadingEvents: Leyendo los eventos de otras clases y la entrada d
 Blueprint.Save.NoSnapshot: No se proporcionó la instantánea para guardar el Blueprint
 Blueprint.Graph.ExecOnly: los pines de ejecución solo se conectan con pines de ejecución
 Blueprint.Graph.CannotConnect: "%{from} no se puede conectar con %{to}"
+Blueprint.Undo.EditEvent: "Editar evento"
+Blueprint.Undo.RetargetEvent: "Reasignar evento"
+Blueprint.Undo.CommentColor: "Editar color del comentario"
+Blueprint.Undo.ExpandCollapsed: "Expandir grafo contraído"
+Blueprint.Undo.CollapseToNode: "Contraer en un nodo"
+Blueprint.Panel.SearchNodeProperties: "Buscar propiedades del nodo…"
