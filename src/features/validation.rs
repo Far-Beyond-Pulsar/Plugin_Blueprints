@@ -370,6 +370,11 @@ pub(crate) fn compile_asset(
             &local,
         ));
     }
+    if let Some(index) = traits {
+        for (node, message) in crate::features::traits::events::check_trait_calls(&graph, index) {
+            problems.push((Some(node), format!("compile: {message}")));
+        }
+    }
     let known_events =
         crate::features::events::engine_events::known_event_signatures_with_components_and_assets(
             class_dir,
