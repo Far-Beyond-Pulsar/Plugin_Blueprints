@@ -118,8 +118,18 @@ Blueprint.Properties.DefaultValue: デフォルト値
 Blueprint.Properties.Replicated: レプリケート
 Blueprint.Properties.ReplicatedOff: オフ
 Blueprint.Properties.ReplicatedEveryone: 全員へ
+Blueprint.Properties.ReplicatedOwner: 所有者へ
 Blueprint.Properties.OnChange: 変化したとき
 Blueprint.Properties.OnChangeNothing: なし
+Blueprint.Properties.Multiplayer: マルチプレイ
+Blueprint.Properties.RunsOn: 実行場所
+Blueprint.Properties.RunsOnHere: 呼び出した場所
+Blueprint.Properties.RunsOnServer: サーバー
+Blueprint.Properties.RunsOnOwner: 所有者
+Blueprint.Properties.RunsOnEveryone: 全員
+Blueprint.Properties.Delivery: 配信
+Blueprint.Properties.DeliveryAlways: 必ず届く
+Blueprint.Properties.DeliveryMayGetLost: 失われることがある
 Blueprint.Properties.EventParameters: イベントのパラメーター
 Blueprint.Properties.NodeInfo: ノード情報
 Blueprint.Properties.NodeId: ノード ID

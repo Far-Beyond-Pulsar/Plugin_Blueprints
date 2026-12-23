@@ -118,8 +118,18 @@ Blueprint.Properties.DefaultValue: 默认值
 Blueprint.Properties.Replicated: 复制
 Blueprint.Properties.ReplicatedOff: 关闭
 Blueprint.Properties.ReplicatedEveryone: 所有人
+Blueprint.Properties.ReplicatedOwner: 所有者
 Blueprint.Properties.OnChange: 改变时
 Blueprint.Properties.OnChangeNothing: 无
+Blueprint.Properties.Multiplayer: 多人游戏
+Blueprint.Properties.RunsOn: 运行于
+Blueprint.Properties.RunsOnHere: 调用处
+Blueprint.Properties.RunsOnServer: 服务器
+Blueprint.Properties.RunsOnOwner: 所有者
+Blueprint.Properties.RunsOnEveryone: 所有人
+Blueprint.Properties.Delivery: 送达
+Blueprint.Properties.DeliveryAlways: 必定送达
+Blueprint.Properties.DeliveryMayGetLost: 可能丢失
 Blueprint.Properties.EventParameters: 事件参数
 Blueprint.Properties.NodeInfo: 节点信息
 Blueprint.Properties.NodeId: 节点 ID

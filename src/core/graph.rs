@@ -19,4 +19,8 @@ pub struct EventDefinition {
     pub name: String,
     pub fields: Vec<CustomEventField>,
     pub return_type: String,
+    /// Where it runs in a multiplayer game when it is called.
+    pub runs_on: graphy_blueprint::EventRunsOn,
+    /// A call to another machine is not sent again when it got lost.
+    pub unreliable: bool,
 }

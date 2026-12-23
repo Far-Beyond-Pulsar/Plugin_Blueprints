@@ -148,6 +148,8 @@ impl BlueprintSaveSnapshot {
                     })
                     .collect(),
                 return_type: definition.return_type,
+                runs_on: definition.runs_on,
+                unreliable: definition.unreliable,
             })
             .collect();
 
@@ -777,6 +779,8 @@ impl BlueprintEditorPanel {
                     })
                     .collect(),
                 return_type: ed.return_type,
+                runs_on: ed.runs_on,
+                unreliable: ed.unreliable,
             })
             .collect();
 

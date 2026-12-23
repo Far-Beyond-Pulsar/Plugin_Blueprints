@@ -1811,6 +1811,7 @@ mod engine_events {
                 ("by".into(), "Entity".into()),
                 ("code".into(), "i64".into()),
             ],
+            ..Default::default()
         }]
     }
 
@@ -3293,11 +3294,12 @@ mod replication {
 
     use super::*;
     use blueprint_compiler::EventSource;
-    use pulsar_script_vm::{ReplicateTo, Replicated};
+    use pulsar_script_vm::{Instr, ReplicateTo, Replicated, RunsOn, REMOTE_NATIVE};
 
     fn compile_with(
         open: VariableSource,
         fields: Vec<(String, String)>,
+        runs_on: Option<RunsOn>,
     ) -> Result<pulsar_script_vm::Module, Vec<Diagnostic>> {
         let mut graph = Graph::default();
         graph.node("changed", "on_door_moved", &[P::ExecOut("Body")]);
@@ -3307,6 +3309,8 @@ mod replication {
             uid: "door-moved".into(),
             name: "Door Moved".into(),
             fields,
+            runs_on,
+            unreliable: false,
         }];
         let variables = [var("log", "String", None), open];
         compile(
@@ -3332,7 +3336,7 @@ mod replication {
 
     #[test]
     fn a_variable_says_who_is_told_and_what_runs() {
-        let module = compile_with(open("bool", "door-moved"), vec![]).expect("it compiles");
+        let module = compile_with(open("bool", "door-moved"), vec![], None).expect("it compiles");
         let told = Replicated {
             variable: 1,
             to: ReplicateTo::Everyone,
@@ -3345,16 +3349,40 @@ mod replication {
     }
 
     #[test]
+    fn an_event_says_where_it_runs() {
+        let quiet = var("open", "bool", None);
+        let field = ("by".to_owned(), "i64".to_owned());
+        let module = compile_with(quiet, vec![field], Some(RunsOn::Server)).expect("it compiles");
+        let [remote] = module.remote[..] else {
+            panic!("{:?}", module.remote);
+        };
+        assert_eq!((remote.runs_on, remote.reliable), (RunsOn::Server, true));
+        let handler = &module.functions[remote.function as usize];
+        assert_eq!(handler.name, "on_door_moved");
+        // Before anything else of it, the call asks whether it runs here.
+        let mut code = handler.code.iter();
+        let asks = code.find_map(|instr| match instr {
+            Instr::CallNative { import, .. } => Some(*import),
+            _ => None,
+        });
+        let asked = &module.imports[asks.expect("it asks") as usize];
+        assert!(asked.name.starts_with(REMOTE_NATIVE), "{}", asked.name);
+    }
+
+    #[test]
     fn what_cannot_be_sent_or_run_is_said() {
-        let wrong = |variable, fields| {
-            let problems = compile_with(variable, fields).expect_err("it is wrong");
+        let wrong = |variable, fields, runs_on| {
+            let problems = compile_with(variable, fields, runs_on).expect_err("it is wrong");
             assert_eq!(problems.len(), 1, "{problems:?}");
             problems[0].message.clone()
         };
-        let gone = wrong(open("bool", "deleted"), vec![]);
+        let gone = wrong(open("bool", "deleted"), vec![], None);
         assert!(gone.contains("gone"), "{gone}");
         let field = ("by".to_owned(), "i64".to_owned());
-        let fields = wrong(open("bool", "door-moved"), vec![field]);
+        let fields = wrong(open("bool", "door-moved"), vec![field], None);
         assert!(fields.contains("fields"), "{fields}");
+        let server = Some(RunsOn::Server);
+        let away = wrong(open("bool", "door-moved"), vec![], server);
+        assert!(away.contains("another machine"), "{away}");
     }
 }

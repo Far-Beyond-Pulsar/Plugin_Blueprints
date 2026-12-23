@@ -1,4 +1,6 @@
 use super::*;
+use crate::core::graph::EventDefinition;
+use graphy_blueprint::EventRunsOn;
 
 impl PropertiesRenderer {
     pub(super) fn render_event_details(
@@ -60,6 +62,7 @@ impl PropertiesRenderer {
             .child(Self::render_event_fields_card(
                 panel, &event_uid, window, cx,
             ))
+            .child(Self::render_event_multiplayer_card(&event_def, cx))
             .when(!event_def.return_type.is_empty(), |el| {
                 el.child(Self::render_card(
                     [
@@ -102,6 +105,63 @@ impl PropertiesRenderer {
                 cx,
             ))
             .into_any_element()
+    }
+
+    /// Where the event runs in a multiplayer game, and whether a call that got
+    /// lost on the way is sent again.
+    fn render_event_multiplayer_card(
+        event: &EventDefinition,
+        cx: &mut Context<BlueprintEditorPanel>,
+    ) -> AnyElement {
+        let text = |key: &str| rust_i18n::t!(key).to_string();
+        let places = vec![
+            (EventRunsOn::Here, text("Blueprint.Properties.RunsOnHere")),
+            (
+                EventRunsOn::Server,
+                text("Blueprint.Properties.RunsOnServer"),
+            ),
+            (EventRunsOn::Owner, text("Blueprint.Properties.RunsOnOwner")),
+            (
+                EventRunsOn::Everyone,
+                text("Blueprint.Properties.RunsOnEveryone"),
+            ),
+        ];
+        let uid = event.uid.clone();
+        let runs_on = Self::choice_row(
+            "event-runs-on",
+            &text("Blueprint.Properties.RunsOn"),
+            (places, event.runs_on),
+            move |panel, runs_on, cx| panel.edit_event_def(&uid, |def| def.runs_on = runs_on, cx),
+            cx,
+        );
+        let delivery = (!event.runs_on.is_here()).then(|| {
+            let choices = vec![
+                (false, text("Blueprint.Properties.DeliveryAlways")),
+                (true, text("Blueprint.Properties.DeliveryMayGetLost")),
+            ];
+            let uid = event.uid.clone();
+            Self::choice_row(
+                "event-delivery",
+                &text("Blueprint.Properties.Delivery"),
+                (choices, event.unreliable),
+                move |panel, lost, cx| panel.edit_event_def(&uid, |def| def.unreliable = lost, cx),
+                cx,
+            )
+        });
+        let header = Self::render_section_header(
+            &text("Blueprint.Properties.Multiplayer"),
+            IconName::Globe,
+            cx,
+        );
+        let rows = v_flex().w_full().p_3().gap_2p5();
+        Self::render_card(
+            [
+                header.px_3().pt_3().into_any_element(),
+                rows.child(runs_on).children(delivery).into_any_element(),
+            ],
+            cx,
+        )
+        .into_any_element()
     }
 
     pub(super) fn render_event_fields_card(
