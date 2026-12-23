@@ -252,7 +252,8 @@ pub fn call_node_definitions(
 
 /// `(node, message)` for every asset call of `graph` that the class's assets
 /// no longer offer as it was made. A call whose method is not registered is
-/// left to the compiler, which says which plugin provides it.
+/// left to the compiler, which says which plugin provides it. A disabled
+/// plugin's methods can still be registered: its calls say so here.
 pub fn check_asset_calls(
     graph: &graphy::GraphDescription,
     sets: &[AssetEvents],
@@ -275,6 +276,12 @@ pub fn check_asset_calls(
                 .and_then(|value| value.as_str())
                 .unwrap_or_default()
         };
+        if let Some(why) =
+            plugin_editor_api::pulsar_world_registry::explain_disabled_plugin(&format!("`{class}`"))
+        {
+            problems.push((id.clone(), format!("`{}`: {why}", property("title"))));
+            continue;
+        }
         problems.push((
             id.clone(),
             format!(
