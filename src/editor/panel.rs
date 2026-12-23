@@ -473,12 +473,15 @@ impl BlueprintEditorPanel {
         .detach();
 
         let mut trait_events = engine_fs::subscribe();
-        cx.spawn(async move |this, cx| {
-            while let Ok(event) = trait_events.recv().await {
-                let path = event.path;
-                let _ = this.update(cx, |editor, cx| {
-                    editor.refresh_for_trait_asset_event(&path, cx);
-                });
+        cx.spawn(async move |this, cx| loop {
+            // The bus outlives everyone, so an error means events were missed.
+            let event = trait_events.recv().await.ok();
+            let alive = this.update(cx, |editor, cx| match &event {
+                Some(event) => editor.refresh_for_trait_asset_event(&event.path, cx),
+                None => editor.rescan_implemented_trait_catalog(cx),
+            });
+            if alive.is_err() {
+                break;
             }
         })
         .detach();
