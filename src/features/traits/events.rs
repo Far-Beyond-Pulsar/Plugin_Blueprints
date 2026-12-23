@@ -193,6 +193,142 @@ pub fn node_definitions(class: &str, specs: &[TraitMethodSpec]) -> Vec<(String, 
         .collect()
 }
 
+/// Palette category prefix of the trait method calls.
+pub const TRAIT_CALL_CATEGORY: &str = "Traits/";
+
+/// A method's parameters as script types, `None` when one cannot be passed.
+fn call_fields(spec: &TraitMethodSpec) -> Option<Vec<EventField>> {
+    fields(spec)?
+        .into_iter()
+        .map(|field| pulsar_script_vm::events::is_event_field_type(&field.ty).then_some(field))
+        .collect()
+}
+
+/// "Call <method>" nodes for every method of every trait of the project, as
+/// `(category, definition)`: `trait::call::<trait id>::<method>`, with the
+/// object to call on (this one when unwired) and the method's parameters.
+pub fn call_node_definitions(index: &pulsar_traits::TraitIndex) -> Vec<(String, NodeDefinition)> {
+    let mut nodes = Vec::new();
+    for record in index.traits() {
+        for spec in specs_for(index.db(), std::slice::from_ref(&record.id)) {
+            let Some(fields) = call_fields(&spec) else {
+                continue;
+            };
+            let mut inputs = vec![("target".to_owned(), "Entity".to_owned())];
+            inputs.extend(fields.iter().map(|field| {
+                (
+                    field.name.clone(),
+                    blueprint_compiler::palette::pin_type_name(&field.ty),
+                )
+            }));
+            let category = format!("{TRAIT_CALL_CATEGORY}{}", record.name);
+            let node = blueprint_compiler::palette::EventNode {
+                node_type: format!(
+                    "{}{}::{}",
+                    blueprint_compiler::TRAIT_CALL_PREFIX,
+                    record.id,
+                    spec.name
+                ),
+                name: format!("Call {}", spec.name),
+                category: category.clone(),
+                doc: format!(
+                    "Call `{}::{}` on an object (this one when unwired). An object that does \
+                     not implement the trait is left alone; the call runs at the end of the \
+                     script phase. {}",
+                    record.name, spec.name, spec.doc
+                ),
+                is_event: false,
+                inputs,
+                outputs: Vec::new(),
+                properties: Vec::new(),
+            };
+            nodes.push((
+                category,
+                crate::features::events::engine_events::node_definition(&node),
+            ));
+        }
+    }
+    nodes
+}
+
+/// Whether `graph` calls trait methods.
+pub fn calls_traits(graph: &graphy::GraphDescription) -> bool {
+    graph.nodes.values().any(|node| {
+        node.node_type
+            .starts_with(blueprint_compiler::TRAIT_CALL_PREFIX)
+    })
+}
+
+/// What is wrong with the trait calls of `graph` against the project's traits:
+/// `(node id, message)`. A call of a trait or a method that is not there, or
+/// with other parameters than the trait has now, is refused before it runs.
+pub fn check_trait_calls(
+    graph: &graphy::GraphDescription,
+    index: &pulsar_traits::TraitIndex,
+) -> Vec<(String, String)> {
+    let mut problems = Vec::new();
+    for (id, node) in &graph.nodes {
+        let Some(call) = node
+            .node_type
+            .strip_prefix(blueprint_compiler::TRAIT_CALL_PREFIX)
+        else {
+            continue;
+        };
+        let Some((reference, method)) = call.rsplit_once("::") else {
+            problems.push((id.clone(), "malformed trait call node".to_owned()));
+            continue;
+        };
+        let Some(record) = index.resolve_trait(reference) else {
+            problems.push((
+                id.clone(),
+                format!(
+                    "calls `{method}` of the trait `{reference}`, which this project does not \
+                     have (is its plugin disabled?)"
+                ),
+            ));
+            continue;
+        };
+        let Some(spec) = specs_for(index.db(), std::slice::from_ref(&record.id))
+            .into_iter()
+            .find(|spec| spec.name == method)
+        else {
+            problems.push((
+                id.clone(),
+                format!("the trait {} has no method `{method}`", record.name),
+            ));
+            continue;
+        };
+        let wanted: Vec<_> = call_fields(&spec)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|field| (field.name, field.ty))
+            .collect();
+        let placed: Vec<_> = node
+            .inputs
+            .iter()
+            .filter(|pin| pin.id != "target")
+            .filter_map(|pin| match &pin.pin.data_type {
+                graphy::DataType::Data(info) => Some((
+                    pin.id.clone(),
+                    blueprint_compiler::script_type(&info.type_string)?,
+                )),
+                graphy::DataType::Exec => None,
+            })
+            .collect();
+        if wanted != placed {
+            problems.push((
+                id.clone(),
+                format!(
+                    "`{}::{method}` has other parameters than this node; place it again",
+                    record.name
+                ),
+            ));
+        }
+    }
+    problems.sort();
+    problems
+}
+
 /// Node types that were trait events of `removed` and are not provided any
 /// more: the placed nodes among `placed` (`(node id, node type)`) that name
 /// an event of `class` the trait contributed and `remaining` does not.

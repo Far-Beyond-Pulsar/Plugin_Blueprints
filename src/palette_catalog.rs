@@ -245,6 +245,16 @@ fn file_nodes(
     let slow = engine_events::event_node_definitions_slow(class_path, &asset_events);
     let (mut entries, mut definitions) = (Vec::new(), HashMap::new());
     push_event_categories(&mut entries, &mut definitions, slow);
+    let traits = class_path
+        .and_then(crate::features::class_dirs::project_root_of)
+        .and_then(|root| crate::features::traits::events::project_traits(&root));
+    if let Some(index) = traits {
+        push_event_categories(
+            &mut entries,
+            &mut definitions,
+            crate::features::traits::events::call_node_definitions(&index),
+        );
+    }
     FileNodes {
         entries,
         definitions,

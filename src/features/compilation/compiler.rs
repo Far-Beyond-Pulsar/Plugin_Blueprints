@@ -209,6 +209,7 @@ impl BlueprintEditorPanel {
             .filter(|_| {
                 !self.blueprint_metadata.implemented_trait_ids.is_empty()
                     || !self.blueprint_metadata.implemented_traits.is_empty()
+                    || crate::features::traits::events::calls_traits(&graph)
             })
         {
             if let Some(index) = crate::features::traits::events::project_traits(&root) {
@@ -217,6 +218,18 @@ impl BlueprintEditorPanel {
                     &index,
                     &local_names,
                 ));
+                let stale = crate::features::traits::events::check_trait_calls(&graph, &index);
+                if !stale.is_empty() {
+                    let lines: Vec<String> = stale
+                        .into_iter()
+                        .map(|(node, message)| format!("{node}: {message}"))
+                        .collect();
+                    return Err(rust_i18n::t!(
+                        "Blueprint.Compile.ScriptFailed",
+                        errors = lines.join("\n")
+                    )
+                    .to_string());
+                }
             }
         }
         let asset_events = crate::features::events::asset_events::of_prefab(
@@ -252,7 +265,18 @@ impl BlueprintEditorPanel {
         };
         let module =
             blueprint_compiler::compile(&source, script_natives()).map_err(|diagnostics| {
-                let lines: Vec<String> = diagnostics.iter().map(ToString::to_string).collect();
+                let lines: Vec<String> = diagnostics
+                    .iter()
+                    .map(|diagnostic| {
+                        let line = diagnostic.to_string();
+                        match plugin_editor_api::pulsar_world_registry::explain_disabled_plugin(
+                            &line,
+                        ) {
+                            Some(why) => format!("{line} ({why})"),
+                            None => line,
+                        }
+                    })
+                    .collect();
                 rust_i18n::t!("Blueprint.Compile.ScriptFailed", errors = lines.join("\n"))
                     .to_string()
             })?;

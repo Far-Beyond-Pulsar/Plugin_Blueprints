@@ -75,10 +75,17 @@ pub fn signature_of(descriptor: &EventDescriptor) -> Option<EventSignature> {
     })
 }
 
-/// The engine's built-in events.
+/// The engine's built-in events. Those only a contact producer raises are
+/// offered while an enabled plugin produces them.
 pub fn builtin_events() -> Vec<PaletteEvent> {
+    let contacts = engine_backend::scene::game_hooks::contacts_produced();
     plugin_editor_api::pulsar_events::builtin::builtin_events()
         .into_iter()
+        .filter(|(descriptor, _)| {
+            contacts
+                || !plugin_editor_api::pulsar_events::contacts::EVENT_NAMES
+                    .contains(&descriptor.name.as_str())
+        })
         .filter_map(|(descriptor, category)| {
             Some(PaletteEvent {
                 signature: signature_of(&descriptor)?,
@@ -433,9 +440,16 @@ pub fn component_event_node_definitions(
     events: &[plugin_editor_api::ComponentEventMetadata],
 ) -> Vec<(String, NodeDefinition)> {
     let mut nodes = Vec::with_capacity(events.len());
+    let mut plain = Vec::new();
     for event in events {
+        // A plain name is a plugin's event of no one component instance: it
+        // is subscribed and sent like a built-in one.
         let Some((owner, member)) = event.event.name.split_once('.') else {
-            tracing::warn!(event = %event.event.name, "component event name is not class-qualified");
+            plain.push(PaletteEvent {
+                signature: EventSignature::from(&event.event),
+                category: "Gameplay".to_owned(),
+                declared_here: false,
+            });
             continue;
         };
         if owner != event.component_class {
@@ -480,6 +494,11 @@ pub fn component_event_node_definitions(
             },
         ));
     }
+    nodes.extend(
+        event_nodes(&plain)
+            .iter()
+            .map(|node| (node.category.clone(), node_definition(node))),
+    );
     nodes.sort_by(|a, b| (&a.0, &a.1.name).cmp(&(&b.0, &b.1.name)));
     nodes
 }
@@ -561,3 +580,29 @@ fn title_case(snake: &str) -> String {
         .join(" ")
 }
 
+#[cfg(test)]
+mod plugin_event_tests {
+    use super::*;
+
+    #[test]
+    fn a_components_plain_event_is_offered_like_a_built_in_one() {
+        let nodes =
+            component_event_node_definitions(&[plugin_editor_api::ComponentEventMetadata {
+                component_class: "HealthComponent".into(),
+                event: pulsar_script_vm::EventDecl {
+                    name: "Died".into(),
+                    fields: vec![EventField::new("entity", Type::Entity)],
+                },
+            }]);
+        let on = nodes
+            .iter()
+            .find(|(_, node)| node.id == "event::on::Died")
+            .expect("an On node");
+        assert_eq!(on.0, "Events/Gameplay");
+        assert_eq!(
+            on.1.properties.get("scope").map(String::as_str),
+            Some("self")
+        );
+        assert!(nodes.iter().any(|(_, n)| n.id == "event::broadcast::Died"));
+    }
+}

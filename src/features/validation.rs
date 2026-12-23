@@ -370,6 +370,11 @@ pub(crate) fn compile_asset(
             &local,
         ));
     }
+    if let Some(index) = traits {
+        for (node, message) in crate::features::traits::events::check_trait_calls(&graph, index) {
+            problems.push((Some(node), format!("compile: {message}")));
+        }
+    }
     let known_events =
         crate::features::events::engine_events::known_event_signatures_with_components_and_assets(
             class_dir,
@@ -389,7 +394,13 @@ pub(crate) fn compile_asset(
         Ok(module) => Some(module),
         Err(diagnostics) => {
             for diagnostic in diagnostics {
-                problems.push((diagnostic.node.clone(), format!("compile: {diagnostic}")));
+                let mut line = format!("compile: {diagnostic}");
+                if let Some(why) =
+                    plugin_editor_api::pulsar_world_registry::explain_disabled_plugin(&line)
+                {
+                    line = format!("{line} ({why})");
+                }
+                problems.push((diagnostic.node.clone(), line));
             }
             None
         }
