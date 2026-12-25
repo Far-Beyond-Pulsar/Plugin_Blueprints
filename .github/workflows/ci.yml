@@ -37,6 +37,9 @@ env:
   # `rustflags: ""` so the action does not set its default `-D warnings`, which
   # also turns the warnings of Pulsar's path crates (WGPUI) into errors.
   PLUGIN_DIR: plugins/vendor/blueprint_editor
+  # The implementation libraries the engine loads at run time (Pulsar's ci.yml): a test run alone
+  # does not build them, and they must come from the same package selection.
+  IMPL: -p profiling_impl -p scenedb_impl -p pulsar_workspace_hack --features scenedb_impl/gpu
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
   CARGO_NET_RETRY: "10"
@@ -161,4 +164,6 @@ jobs:
         timeout-minutes: 60
         run: |
           # shellcheck disable=SC2086 # one -p per word
-          cargo nextest run --profile ci $PACKAGES $ROOT_FEATURES --no-fail-fast --no-tests=pass
+          cargo build $IMPL $PACKAGES $ROOT_FEATURES --lib --tests
+          # shellcheck disable=SC2086 # one -p per word
+          cargo nextest run --profile ci $IMPL $PACKAGES $ROOT_FEATURES --no-fail-fast --no-tests=pass
