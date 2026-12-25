@@ -165,9 +165,9 @@ impl BlueprintEditorPanel {
             .filter(|tab| !tab.is_main && !tab.is_library_macro)
         {
             if let Some(macro_def) = macros.iter_mut().find(|m| m.id == tab.id) {
-                macro_def.graph = self
-                    .tab_authored_graph(&tab.id, cx)
-                    .ok_or_else(|| format!("Subgraph tab {} is not available", tab.id))?;
+                macro_def.graph = self.tab_authored_graph(&tab.id, cx).ok_or_else(|| {
+                    rust_i18n::t!("Blueprint.Error.SubgraphTab", id = tab.id).into_owned()
+                })?;
             }
         }
 
@@ -344,7 +344,7 @@ impl BlueprintEditorPanel {
 
         let json = module
             .to_json()
-            .map_err(|e| format!("Failed to serialise module: {e}"))?;
+            .map_err(|e| rust_i18n::t!("Blueprint.Error.SerialiseModule", e = e).into_owned())?;
         let out_path =
             crate::features::class_dirs::store_module(class_path, json.as_bytes(), &inputs)?;
         tracing::info!("Script module written to {}", out_path.display());
@@ -393,21 +393,24 @@ impl BlueprintEditorPanel {
             &module,
             &self.export_components(),
         )
-        .map_err(|e| format!("Compilation failed: {e}"))?;
+        .map_err(|e| rust_i18n::t!("Blueprint.Error.Compile", e = e).into_owned())?;
         let declares_traits = !self.blueprint_metadata.implemented_traits.is_empty()
             || !self.blueprint_metadata.implemented_trait_ids.is_empty();
         if declares_traits {
             let class_path = self
                 .current_class_path
                 .as_deref()
-                .ok_or("No class loaded — cannot resolve Blueprint traits")?;
+                .ok_or_else(|| rust_i18n::t!("Blueprint.Error.NoClassForTraits").into_owned())?;
             let project_root = self
                 .project_root
                 .clone()
                 .or_else(|| crate::features::class_dirs::project_root_of(class_path))
-                .ok_or("Could not determine project root to resolve Blueprint traits")?;
-            let index = pulsar_traits::TraitIndex::load_or_rebuild(&project_root)
-                .map_err(|error| format!("Could not read the project's traits: {error:#}"))?;
+                .ok_or_else(|| rust_i18n::t!("Blueprint.Error.NoProjectRoot").into_owned())?;
+            let index =
+                pulsar_traits::TraitIndex::load_or_rebuild(&project_root).map_err(|error| {
+                    rust_i18n::t!("Blueprint.Error.ReadTraits", error = format!("{:#}", error))
+                        .into_owned()
+                })?;
 
             // A Blueprint that declares a trait must provide its methods.
             // Declarations from before trait ids are warnings (see
@@ -432,10 +435,11 @@ impl BlueprintEditorPanel {
                 .cloned()
                 .collect();
             if !errors.is_empty() {
-                return Err(format!(
-                    "Blueprint does not satisfy the traits it declares:\n{}",
-                    pulsar_traits::conformance::format_issues(&errors)
-                ));
+                return Err(rust_i18n::t!(
+                    "Blueprint.Error.TraitsUnmet",
+                    list = pulsar_traits::conformance::format_issues(&errors)
+                )
+                .into_owned());
             }
 
             // Emit each declared trait by its current path, whatever the
@@ -546,8 +550,16 @@ impl BlueprintEditorPanel {
              pub mod events;\n\
              pub use events::*;\n"
         );
-        engine_fs::virtual_fs::write_file(&class_mod, class_mod_content.as_bytes())
-            .map_err(|e| format!("Failed to write {blueprint_name}/mod.rs: {e}"))?;
+        engine_fs::virtual_fs::write_file(&class_mod, class_mod_content.as_bytes()).map_err(
+            |e| {
+                rust_i18n::t!(
+                    "Blueprint.Error.WriteClassModule",
+                    blueprint_name = blueprint_name,
+                    e = e
+                )
+                .into_owned()
+            },
+        )?;
 
         // ── Ensure src/classes/mod.rs declares this class ─────────────────────
         if let Some(classes_dir) = class_path.parent() {
@@ -561,8 +573,9 @@ impl BlueprintEditorPanel {
                 } else {
                     format!("{}\n{}\n", existing.trim_end(), mod_decl)
                 };
-                engine_fs::virtual_fs::write_file(&classes_mod, updated.as_bytes())
-                    .map_err(|e| format!("Failed to update classes/mod.rs: {e}"))?;
+                engine_fs::virtual_fs::write_file(&classes_mod, updated.as_bytes()).map_err(
+                    |e| rust_i18n::t!("Blueprint.Error.UpdateClasses", e = e).into_owned(),
+                )?;
             }
         }
 

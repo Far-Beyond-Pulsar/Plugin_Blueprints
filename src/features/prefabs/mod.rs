@@ -59,7 +59,7 @@ pub fn ensure_class_id(class_dir: &std::path::Path) -> Result<String, String> {
     meta.insert("class_id".into(), serde_json::Value::String(id.clone()));
     let text = serde_json::to_string_pretty(&meta).map_err(|e| e.to_string())?;
     engine_fs::virtual_fs::write_file(&path, text.as_bytes())
-        .map_err(|e| format!("Failed to write class.json: {e}"))?;
+        .map_err(|e| rust_i18n::t!("Blueprint.Error.WriteClassJson", e = e).into_owned())?;
     Ok(id)
 }
 
@@ -139,7 +139,7 @@ impl BlueprintEditorPanel {
         let class_dir = self
             .current_class_path
             .as_deref()
-            .ok_or_else(|| "No class path available for prefab load".to_string())?;
+            .ok_or_else(|| rust_i18n::t!("Blueprint.Error.NoPrefabLoadPath").into_owned())?;
         let load = pulsar_class::prefab::PrefabAsset::read_migrated(class_dir)?;
 
         self.prefab_asset = load.prefab;

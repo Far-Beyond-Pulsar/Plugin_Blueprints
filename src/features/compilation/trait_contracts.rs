@@ -33,10 +33,17 @@ pub(super) fn generate_module(project_root: &Path, raw_paths: &[String]) -> Resu
         validate_trait_asset(&asset, &type_index, &path)?;
         reject_unresolvable_aliases(&asset, &path)?;
 
-        let generated = ui_types_common::codegen::generate_trait(&asset)
-            .map_err(|error| format!("Could not generate Rust for trait '{path}': {error}"))?;
-        syn::parse_file(&generated)
-            .map_err(|error| format!("Trait '{path}' generated invalid Rust source: {error}"))?;
+        let generated = ui_types_common::codegen::generate_trait(&asset).map_err(|error| {
+            rust_i18n::t!("Blueprint.Error.TraitGenerate", path = path, error = error).into_owned()
+        })?;
+        syn::parse_file(&generated).map_err(|error| {
+            rust_i18n::t!(
+                "Blueprint.Error.TraitInvalidRust",
+                path = path,
+                error = error
+            )
+            .into_owned()
+        })?;
 
         let module_name = trait_module_name(&asset, &path);
         module.push_str(&format!(
@@ -51,8 +58,9 @@ pub(super) fn generate_module(project_root: &Path, raw_paths: &[String]) -> Resu
     }
     module.push_str("}\n");
 
-    syn::parse_file(&module)
-        .map_err(|error| format!("Generated trait contract module is invalid Rust: {error}"))?;
+    syn::parse_file(&module).map_err(|error| {
+        rust_i18n::t!("Blueprint.Error.TraitModule", error = error).into_owned()
+    })?;
     Ok(module)
 }
 
@@ -70,9 +78,9 @@ fn normalize_trait_paths(paths: &[String]) -> Result<Vec<String>, String> {
             })
             || !path.ends_with(".trait.json")
         {
-            return Err(format!(
-                "Blueprint trait reference '{raw_path}' must be a normalized project-relative path ending in .trait.json"
-            ));
+            return Err(
+                rust_i18n::t!("Blueprint.Error.TraitRefPath", raw_path = raw_path).into_owned(),
+            );
         }
         let normalized_path = parsed
             .components()
@@ -83,14 +91,17 @@ fn normalize_trait_paths(paths: &[String]) -> Result<Vec<String>, String> {
             .collect::<Vec<_>>()
             .join("/");
         if normalized_path != path {
-            return Err(format!(
-                "Blueprint trait reference '{raw_path}' is not canonical"
-            ));
+            return Err(
+                rust_i18n::t!("Blueprint.Error.TraitRefCanonical", raw_path = raw_path)
+                    .into_owned(),
+            );
         }
         if !normalized.insert(normalized_path.clone()) {
-            return Err(format!(
-                "Blueprint declares trait '{normalized_path}' more than once"
-            ));
+            return Err(rust_i18n::t!(
+                "Blueprint.Error.TraitTwice",
+                normalized_path = normalized_path
+            )
+            .into_owned());
         }
     }
     Ok(normalized.into_iter().collect())
@@ -98,20 +109,40 @@ fn normalize_trait_paths(paths: &[String]) -> Result<Vec<String>, String> {
 
 fn load_trait(project_root: &Path, relative_path: &str) -> Result<TraitAsset, String> {
     let path = project_root.join(relative_path);
-    let bytes = engine_fs::virtual_fs::read_file(&path)
-        .map_err(|error| format!("Could not read assigned trait '{relative_path}': {error}"))?;
-    let mut value: serde_json::Value = serde_json::from_slice(&bytes)
-        .map_err(|error| format!("Trait '{relative_path}' is malformed JSON: {error}"))?;
+    let bytes = engine_fs::virtual_fs::read_file(&path).map_err(|error| {
+        rust_i18n::t!(
+            "Blueprint.Error.TraitRead",
+            relative_path = relative_path,
+            error = error
+        )
+        .into_owned()
+    })?;
+    let mut value: serde_json::Value = serde_json::from_slice(&bytes).map_err(|error| {
+        rust_i18n::t!(
+            "Blueprint.Error.TraitJson",
+            relative_path = relative_path,
+            error = error
+        )
+        .into_owned()
+    })?;
     normalize_legacy_trait(&mut value, relative_path)?;
 
-    let asset: TraitAsset = serde_json::from_value(value)
-        .map_err(|error| format!("Trait '{relative_path}' does not match TraitAsset: {error}"))?;
+    let asset: TraitAsset = serde_json::from_value(value).map_err(|error| {
+        rust_i18n::t!(
+            "Blueprint.Error.TraitAssetShape",
+            relative_path = relative_path,
+            error = error
+        )
+        .into_owned()
+    })?;
     if asset.schema_version != 1 || asset.type_kind != TypeKind::Trait {
-        return Err(format!(
-            "Trait '{relative_path}' has unsupported schemaVersion/typeKind ({}/{})",
-            asset.schema_version,
-            asset.type_kind.as_str()
-        ));
+        return Err(rust_i18n::t!(
+            "Blueprint.Error.TraitVersion",
+            relative_path = relative_path,
+            version = asset.schema_version,
+            kind = asset.type_kind.as_str()
+        )
+        .into_owned());
     }
     Ok(asset)
 }
@@ -119,14 +150,14 @@ fn load_trait(project_root: &Path, relative_path: &str) -> Result<TraitAsset, St
 fn normalize_legacy_trait(value: &mut serde_json::Value, path: &str) -> Result<(), String> {
     let object = value
         .as_object_mut()
-        .ok_or_else(|| format!("Trait '{path}' must contain a JSON object"))?;
+        .ok_or_else(|| rust_i18n::t!("Blueprint.Error.TraitObject", path = path).into_owned())?;
     let has_version = object.contains_key("schemaVersion");
     let has_kind = object.contains_key("typeKind");
     if has_version || has_kind {
         if !has_version || !has_kind {
-            return Err(format!(
-                "Trait '{path}' has an incomplete canonical schema discriminator"
-            ));
+            return Err(
+                rust_i18n::t!("Blueprint.Error.TraitDiscriminator", path = path).into_owned(),
+            );
         }
         return Ok(());
     }
@@ -134,9 +165,7 @@ fn normalize_legacy_trait(value: &mut serde_json::Value, path: &str) -> Result<(
     // Accept the original engine_fs trait template, which predates the
     // canonical ui_types_common envelope and is also upgraded by Trait Editor.
     if !object.contains_key("display_name") {
-        return Err(format!(
-            "Trait '{path}' is neither a canonical TraitAsset nor a supported legacy trait"
-        ));
+        return Err(rust_i18n::t!("Blueprint.Error.TraitUnsupported", path = path).into_owned());
     }
     object.insert("schemaVersion".into(), serde_json::json!(1));
     object.insert("typeKind".into(), serde_json::json!("trait"));
@@ -144,7 +173,9 @@ fn normalize_legacy_trait(value: &mut serde_json::Value, path: &str) -> Result<(
         let display_name = object
             .remove("display_name")
             .or_else(|| object.get("name").cloned())
-            .ok_or_else(|| format!("Trait '{path}' is missing display_name"))?;
+            .ok_or_else(|| {
+                rust_i18n::t!("Blueprint.Error.TraitNoName", path = path).into_owned()
+            })?;
         object.insert("displayName".into(), display_name);
     }
     object.remove("visibility");
@@ -160,43 +191,64 @@ fn load_type_index(project_root: &Path) -> Result<TypeIndex, String> {
         Ok(false) => Ok(TypeIndex::default()),
         Ok(true) => {
             let bytes = engine_fs::virtual_fs::read_file(&path).map_err(|error| {
-                format!("Could not read type index '{}': {error}", path.display())
+                rust_i18n::t!(
+                    "Blueprint.Error.TypeIndexRead",
+                    path = path.display(),
+                    error = error
+                )
+                .into_owned()
             })?;
-            serde_json::from_slice(&bytes)
-                .map_err(|error| format!("Type index '{}' is malformed: {error}", path.display()))
+            serde_json::from_slice(&bytes).map_err(|error| {
+                rust_i18n::t!(
+                    "Blueprint.Error.TypeIndexMalformed",
+                    path = path.display(),
+                    error = error
+                )
+                .into_owned()
+            })
         }
-        Err(error) => Err(format!(
-            "Could not inspect type index '{}': {error}",
-            path.display()
-        )),
+        Err(error) => Err(rust_i18n::t!(
+            "Blueprint.Error.TypeIndexInspect",
+            path = path.display(),
+            error = error
+        )
+        .into_owned()),
     }
 }
 
 fn validate_trait_asset(asset: &TraitAsset, index: &TypeIndex, path: &str) -> Result<(), String> {
-    ui_types_common::validate_trait(asset, index)
-        .map_err(|error| format!("Trait '{path}' is invalid: {error}"))?;
+    ui_types_common::validate_trait(asset, index).map_err(|error| {
+        rust_i18n::t!("Blueprint.Error.TraitIsInvalid", path = path, error = error).into_owned()
+    })?;
 
     let mut methods = BTreeSet::new();
     for method in &asset.methods {
         if !methods.insert(method.name.as_str()) {
-            return Err(format!(
-                "Trait '{path}' declares method '{}' more than once",
-                method.name
-            ));
+            return Err(rust_i18n::t!(
+                "Blueprint.Error.TraitMethodTwice",
+                path = path,
+                method = method.name
+            )
+            .into_owned());
         }
         let mut parameters = BTreeSet::new();
         for parameter in &method.signature.params {
             if !parameters.insert(parameter.name.as_str()) {
-                return Err(format!(
-                    "Trait '{path}' method '{}' declares parameter '{}' more than once",
-                    method.name, parameter.name
-                ));
+                return Err(rust_i18n::t!(
+                    "Blueprint.Error.TraitParamTwice",
+                    path = path,
+                    method = method.name,
+                    parameter = parameter.name
+                )
+                .into_owned());
             }
             if parameter.name == "self" {
-                return Err(format!(
-                    "Trait '{path}' method '{}' uses a `self` receiver, which this Blueprint trait contract format does not define",
-                    method.name
-                ));
+                return Err(rust_i18n::t!(
+                    "Blueprint.Error.TraitSelf",
+                    path = path,
+                    method = method.name
+                )
+                .into_owned());
             }
         }
     }
@@ -207,17 +259,23 @@ fn reject_unresolvable_aliases(asset: &TraitAsset, path: &str) -> Result<(), Str
     for method in &asset.methods {
         for parameter in &method.signature.params {
             if let ui_types_common::TypeRef::AliasRef { alias } = &parameter.type_ref {
-                return Err(format!(
-                    "Trait '{path}' uses alias type '{alias}' in method '{}'; generated Blueprint class modules do not yet expose project alias modules. Use a fully qualified Path type for Rust export.",
-                    method.name
-                ));
+                return Err(rust_i18n::t!(
+                    "Blueprint.Error.TraitAlias",
+                    path = path,
+                    alias = alias,
+                    method = method.name
+                )
+                .into_owned());
             }
         }
         if let ui_types_common::TypeRef::AliasRef { alias } = &method.signature.return_type {
-            return Err(format!(
-                "Trait '{path}' uses alias return type '{alias}' in method '{}'; generated Blueprint class modules do not yet expose project alias modules. Use a fully qualified Path type for Rust export.",
-                method.name
-            ));
+            return Err(rust_i18n::t!(
+                "Blueprint.Error.TraitAliasReturn",
+                path = path,
+                alias = alias,
+                method = method.name
+            )
+            .into_owned());
         }
     }
     Ok(())

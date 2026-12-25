@@ -40,7 +40,7 @@ pub use graphy_blueprint::codec::{
 /// Serialize a blueprint asset to JSON string with header
 pub fn serialize_blueprint_with_header(asset: &BlueprintAsset) -> Result<String, String> {
     let json = serde_json::to_string_pretty(asset)
-        .map_err(|e| format!("Failed to serialize blueprint: {}", e))?;
+        .map_err(|e| rust_i18n::t!("Blueprint.Error.SerializeBlueprint", e = e).into_owned())?;
 
     Ok(format!("{}{}", generate_file_header(), json))
 }

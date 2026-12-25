@@ -14,8 +14,14 @@ pub fn load_directory(path: &Path) -> Result<Vec<SubGraphLibrary>, Box<dyn std::
         let file = path.join(entry.name);
         if !entry.is_dir && file.extension().and_then(|s| s.to_str()) == Some("json") {
             let bytes = virtual_fs::read_file(&file)?;
-            let library = serde_json::from_slice(&bytes)
-                .map_err(|error| format!("Invalid macro library {}: {error}", file.display()))?;
+            let library = serde_json::from_slice(&bytes).map_err(|error| {
+                rust_i18n::t!(
+                    "Blueprint.Error.MacroLibrary",
+                    file = file.display(),
+                    error = error
+                )
+                .into_owned()
+            })?;
             libraries.push(library);
         }
     }

@@ -47,8 +47,8 @@ impl BlueprintEditorPanel {
             .open_tabs
             .iter()
             .find(|tab| tab.is_main)
-            .ok_or("No main graph tab found")?;
+            .ok_or_else(|| rust_i18n::t!("Blueprint.Error.NoMainTab").into_owned())?;
         self.tab_authored_graph(&tab.id, cx)
-            .ok_or_else(|| "The main graph is not available".to_string())
+            .ok_or_else(|| rust_i18n::t!("Blueprint.Error.NoMainGraph").into_owned())
     }
 }
