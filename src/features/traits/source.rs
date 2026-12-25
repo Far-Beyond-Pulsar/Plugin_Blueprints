@@ -285,9 +285,7 @@ pub fn check_blueprint(db: &TraitDb, blueprint: &Value) -> Vec<ConformanceIssue>
             kind: IssueKind::UnresolvedTrait,
             trait_name: reference.clone(),
             method: None,
-            message: format!(
-                "Declared trait '{reference}' does not exist in this project. Remove it or restore the trait asset."
-            ),
+            message: rust_i18n::t!("Blueprint.Error.TraitGone", reference = reference).into_owned(),
         })
         .collect();
     issues.extend(check(

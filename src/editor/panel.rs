@@ -285,18 +285,19 @@ impl BlueprintEditorPanel {
         cx: &mut Context<Self>,
     ) -> Result<crate::ai_tools::AiGraphUpdateAck, String> {
         let Some(open_path) = self.current_class_path.as_deref() else {
-            return Err("Blueprint editor has no loaded class path".to_string());
+            return Err(rust_i18n::t!("Blueprint.Error.NotLoaded").into_owned());
         };
         if !crate::ai_tools::same_file_key(open_path, file_path) {
-            return Err(format!(
-                "Requested Blueprint {} does not match this editor {}",
-                file_path.display(),
-                open_path.display()
-            ));
+            return Err(rust_i18n::t!(
+                "Blueprint.Error.WrongEditor",
+                requested = file_path.display(),
+                open = open_path.display()
+            )
+            .into_owned());
         }
 
         let Some(canvas) = self.main_canvas().cloned() else {
-            return Err("The main Blueprint graph canvas is not ready".to_string());
+            return Err(rust_i18n::t!("Blueprint.Error.CanvasNotReady").into_owned());
         };
         let current_graph = canvas.read(cx).graph(cx).clone();
         if !crate::ai_tools::graphs_match(&current_graph, before) {

@@ -52,11 +52,13 @@ impl PrefabSaveSnapshot {
         graph: &graphy_blueprint::GraphDescription,
     ) -> Result<PrefabWrite, String> {
         // `script_graph` is an open section of the shared model.
-        let graph = serde_json::to_value(graph)
-            .map_err(|error| format!("Failed to serialize prefab script graph: {error}"))?;
+        let graph = serde_json::to_value(graph).map_err(|error| {
+            rust_i18n::t!("Blueprint.Error.SerializePrefabGraph", error = error).into_owned()
+        })?;
         self.asset.extra.insert("script_graph".into(), graph);
-        let json = serde_json::to_string_pretty(&self.asset)
-            .map_err(|error| format!("Failed to serialize prefab: {error}"))?;
+        let json = serde_json::to_string_pretty(&self.asset).map_err(|error| {
+            rust_i18n::t!("Blueprint.Error.SerializePrefab", error = error).into_owned()
+        })?;
         Ok(PrefabWrite {
             path: self.path,
             json,
@@ -106,7 +108,7 @@ impl BlueprintSaveSnapshot {
             .tabs
             .iter()
             .find(|tab| tab.is_main)
-            .ok_or("No main graph tab found")?
+            .ok_or_else(|| rust_i18n::t!("Blueprint.Error.NoMainTab").into_owned())?
             .graph
             .clone();
 
@@ -190,14 +192,17 @@ fn serialize_blueprint_asset(asset: &formats::BlueprintAsset) -> Result<String, 
 
 fn persist_blueprint_content(path: &Path, content: &str) -> Result<(), String> {
     if let Some(parent) = path.parent() {
-        engine_fs::virtual_fs::create_dir_all(parent)
-            .map_err(|error| format!("Failed to create directory: {error}"))?;
+        engine_fs::virtual_fs::create_dir_all(parent).map_err(|error| {
+            rust_i18n::t!("Blueprint.Error.CreateDir", error = error).into_owned()
+        })?;
     }
     engine_fs::virtual_fs::write_file_atomically(path, content.as_bytes()).map_err(|error| {
-        format!(
-            "Failed to atomically write blueprint file using the {} filesystem provider: {error}",
-            engine_fs::virtual_fs::current_label()
+        rust_i18n::t!(
+            "Blueprint.Error.WriteBlueprint",
+            provider = engine_fs::virtual_fs::current_label(),
+            error = error
         )
+        .into_owned()
     })
 }
 
@@ -210,15 +215,16 @@ fn persist_blueprint_asset(path: &Path, asset: &formats::BlueprintAsset) -> Resu
 fn persist_prefab_sidecar(write: &PrefabWrite) -> Result<(), String> {
     let path = write.path.as_path();
     if let Some(class_dir) = path.parent() {
-        engine_fs::virtual_fs::create_dir_all(class_dir)
-            .map_err(|error| format!("Failed to create class directory: {error}"))?;
+        engine_fs::virtual_fs::create_dir_all(class_dir).map_err(|error| {
+            rust_i18n::t!("Blueprint.Error.CreateClassDir", error = error).into_owned()
+        })?;
         crate::features::prefabs::ensure_class_id(class_dir)?;
         if !write.slot_aliases.is_empty() {
             pulsar_class::ClassMeta::record_slot_aliases(class_dir, write.slot_aliases.clone())?;
         }
     }
     engine_fs::virtual_fs::write_file(path, write.json.as_bytes())
-        .map_err(|error| format!("Failed to write prefab sidecar: {error}"))
+        .map_err(|error| rust_i18n::t!("Blueprint.Error.WriteSidecar", error = error).into_owned())
 }
 
 /// Bring the trait index up to date with the Blueprint just written at
@@ -241,15 +247,14 @@ impl BlueprintEditorPanel {
     /// conformance is checked against, unsaved edits included.
     pub(crate) fn current_blueprint_json(&self, cx: &App) -> Result<serde_json::Value, String> {
         let asset = self.snapshot_blueprint_for_save(cx)?.into_asset()?;
-        serde_json::to_value(&asset)
-            .map_err(|error| format!("Could not serialize Blueprint: {error}"))
+        serde_json::to_value(&asset).map_err(|error| {
+            rust_i18n::t!("Blueprint.Error.CouldNotSerialize", error = error).into_owned()
+        })
     }
 
     fn snapshot_blueprint_for_save(&self, cx: &App) -> Result<BlueprintSaveSnapshot, String> {
         if let Some(error) = self.load_error.as_deref() {
-            return Err(format!(
-                "Cannot save Blueprint because the source failed to load: {error}"
-            ));
+            return Err(rust_i18n::t!("Blueprint.Error.SaveUnloaded", error = error).into_owned());
         }
         Ok(BlueprintSaveSnapshot::capture(self, cx))
     }
@@ -283,7 +288,7 @@ impl BlueprintEditorPanel {
 
         let path = self
             .prefab_file_path()
-            .ok_or_else(|| "No class path available for prefab save".to_string())?;
+            .ok_or_else(|| rust_i18n::t!("Blueprint.Error.NoPrefabSavePath").into_owned())?;
         self.prefab_asset.fill_missing_slot_ids();
         Ok(PrefabSaveSnapshot {
             path,
@@ -379,10 +384,11 @@ impl BlueprintEditorPanel {
                             .find(|tab| tab.id == prefab_snapshot.graph_tab_id)
                             .map(|tab| &tab.graph)
                             .ok_or_else(|| {
-                                format!(
-                                    "Prefab graph tab '{}' was not present in save snapshot",
-                                    prefab_snapshot.graph_tab_id
+                                rust_i18n::t!(
+                                    "Blueprint.Error.PrefabTabMissing",
+                                    id = prefab_snapshot.graph_tab_id
                                 )
+                                .into_owned()
                             })?;
                         prefab_snapshot.into_json(graph)
                     });
@@ -679,9 +685,9 @@ impl BlueprintEditorPanel {
         );
 
         let bytes = engine_fs::virtual_fs::read_file(&source_path)
-            .map_err(|e| format!("Failed to read file: {}", e))?;
+            .map_err(|e| rust_i18n::t!("Blueprint.Error.ReadFile", e = e).into_owned())?;
         let content = String::from_utf8(bytes)
-            .map_err(|e| format!("Blueprint file is not valid UTF-8: {}", e))?;
+            .map_err(|e| rust_i18n::t!("Blueprint.Error.Utf8", e = e).into_owned())?;
         tracing::info!(
             ">>> parse_asset_from_path: read {} bytes from {:?}",
             content.len(),
@@ -736,10 +742,10 @@ impl BlueprintEditorPanel {
     ) -> Result<(), String> {
         // Check format version compatibility
         if !formats::is_version_supported(asset.format_version) {
-            return Err(format!(
-                "Unsupported blueprint format version: {}",
-                asset.format_version
-            ));
+            return Err(
+                rust_i18n::t!("Blueprint.Error.Version", version = asset.format_version)
+                    .into_owned(),
+            );
         }
 
         tracing::info!(
@@ -932,11 +938,11 @@ impl BlueprintEditorPanel {
 
             // Delete autosave after successful recovery
             engine_fs::virtual_fs::delete_path(&autosave_path)
-                .map_err(|e| format!("Failed to delete autosave file: {}", e))?;
+                .map_err(|e| rust_i18n::t!("Blueprint.Error.DeleteAutosave", e = e).into_owned())?;
 
             Ok(())
         } else {
-            Err("No file path set - cannot load autosave".to_string())
+            Err(rust_i18n::t!("Blueprint.Error.NoAutosavePath").into_owned())
         }
     }
 
@@ -976,7 +982,7 @@ impl BlueprintEditorPanel {
         let content = formats::serialize_blueprint_with_header(&asset)?;
 
         engine_fs::virtual_fs::write_file(export_path, content.as_bytes())
-            .map_err(|e| format!("Failed to export blueprint: {}", e))?;
+            .map_err(|e| rust_i18n::t!("Blueprint.Error.Export", e = e).into_owned())?;
 
         tracing::info!(
             ">>> export_blueprint: wrote {} bytes to {:?}",
@@ -1022,7 +1028,7 @@ impl BlueprintEditorPanel {
                 .unwrap_or("Untitled")
                 .to_string()
         } else {
-            "Untitled Blueprint".to_string()
+            rust_i18n::t!("Blueprint.Untitled").into_owned()
         }
     }
 

@@ -75,7 +75,7 @@ impl BlueprintEditorPanel {
                 )
                 .encode(),
                 title: m.name.clone(),
-                category: "Local Macros".into(),
+                category: rust_i18n::t!("Blueprint.Palette.LocalMacros").into_owned(),
                 description: m.description.clone(),
                 icon: "📦".into(),
                 color: parse_hex(MACRO_COLOR),
@@ -96,7 +96,7 @@ impl BlueprintEditorPanel {
             out.push(CatalogEntry {
                 definition: format!("custom_event_dispatch:{}", def.uid),
                 title: format!("Dispatch {}", def.name),
-                category: "Custom Events".into(),
+                category: rust_i18n::t!("Blueprint.Palette.CustomEvents").into_owned(),
                 description: format!("Dispatches the '{}' custom event", def.name),
                 icon: "📡".into(),
                 color: parse_hex(CUSTOM_EVENT_COLOR),

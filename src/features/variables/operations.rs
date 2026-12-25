@@ -137,14 +137,14 @@ impl BlueprintEditorPanel {
         let class_path = self
             .current_class_path
             .as_ref()
-            .ok_or_else(|| "No class currently loaded".to_string())?;
+            .ok_or_else(|| rust_i18n::t!("Blueprint.Error.NoClass").into_owned())?;
 
         let vars_file = class_path.join("vars_save.json");
         let json = serde_json::to_string_pretty(&self.class_variables)
-            .map_err(|e| format!("Failed to serialize variables: {}", e))?;
+            .map_err(|e| rust_i18n::t!("Blueprint.Error.SerializeVariables", e = e).into_owned())?;
 
         engine_fs::virtual_fs::write_file(&vars_file, json.as_bytes())
-            .map_err(|e| format!("Failed to write vars_save.json: {}", e))?;
+            .map_err(|e| rust_i18n::t!("Blueprint.Error.WriteVarsSave", e = e).into_owned())?;
 
         Ok(())
     }
@@ -154,11 +154,11 @@ impl BlueprintEditorPanel {
         let class_path = self
             .current_class_path
             .as_ref()
-            .ok_or_else(|| "No class currently loaded".to_string())?;
+            .ok_or_else(|| rust_i18n::t!("Blueprint.Error.NoClass").into_owned())?;
 
         let vars_dir = class_path.join("vars");
         engine_fs::virtual_fs::create_dir_all(&vars_dir)
-            .map_err(|e| format!("Failed to create vars directory: {}", e))?;
+            .map_err(|e| rust_i18n::t!("Blueprint.Error.CreateVarsDir", e = e).into_owned())?;
 
         let mut code = String::new();
         code.push_str("//! Auto-generated variables module\n");
@@ -240,7 +240,7 @@ impl BlueprintEditorPanel {
 
         let vars_mod_file = vars_dir.join("mod.rs");
         engine_fs::virtual_fs::write_file(&vars_mod_file, code.as_bytes())
-            .map_err(|e| format!("Failed to write vars/mod.rs: {}", e))?;
+            .map_err(|e| rust_i18n::t!("Blueprint.Error.WriteVarsModule", e = e).into_owned())?;
 
         Ok(())
     }

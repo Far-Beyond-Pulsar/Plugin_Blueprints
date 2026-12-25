@@ -117,10 +117,10 @@ impl EditorPlugin for BlueprintEditorPlugin {
     fn metadata(&self) -> PluginMetadata {
         PluginMetadata {
             id: PluginId::new("com.pulsar.blueprint-editor"),
-            name: "Blueprint Editor".into(),
+            name: "Blueprint Editor".to_string(),
             version: "0.1.0".into(),
             author: "Pulsar Team".into(),
-            description: "Visual scripting editor for creating blueprint classes".into(),
+            description: "Visual scripting editor for creating blueprint classes".to_string(),
         }
     }
 
@@ -305,6 +305,8 @@ pulsar_plugins::installed!("pulsar-plugin.toml", build);
 /// Everything the plugin registers (its language, its folder of example Blueprints, and the
 /// editor provider with the `builtin` feature).
 pub fn build(p: &mut pulsar_plugins::PluginBuilder) {
+    // The settings page and namespace, translated where shown (`locales/`).
+    pulsar_plugins::translations!(p);
     // The graph canvas's preferences, in the Editor Settings window.
     p.add(pulsar_settings::plugin::PluginEditorSettings {
         origin: p.origin(),

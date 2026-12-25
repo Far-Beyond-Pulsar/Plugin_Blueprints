@@ -566,6 +566,7 @@ impl GraphProfile for BlueprintProfile {
                 .filter(|e| own.as_deref() != Some(e.definition.as_str()))
                 .cloned(),
         );
+        show_categories(&mut entries);
         entries
     }
 
@@ -769,6 +770,30 @@ impl GraphProfile for BlueprintProfile {
 }
 
 impl graphy_gpui::canvas::GpuiProfile for BlueprintProfile {}
+
+/// Translates the Add-menu category headings, each part of a `A/B` path on
+/// its own: this crate's text first, then what another plugin registered. The
+/// node definitions keep the English names, which code matches on.
+fn show_categories(entries: &mut [CatalogEntry]) {
+    let locale = rust_i18n::locale();
+    let mut shown = std::collections::HashMap::<String, String>::new();
+    for entry in entries {
+        entry.category = shown
+            .entry(std::mem::take(&mut entry.category))
+            .or_insert_with_key(|path| {
+                path.split('/')
+                    .map(|part| {
+                        crate::_rust_i18n_try_translate(&locale, part).map_or_else(
+                            || pulsar_plugins::translated(part),
+                            |text| text.into_owned(),
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join("/")
+            })
+            .clone();
+    }
+}
 
 /// A pin type from a document type string (`execution` or a Rust type).
 pub fn datatype_from_str(s: &str) -> DataType {
