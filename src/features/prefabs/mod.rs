@@ -63,6 +63,38 @@ pub fn ensure_class_id(class_dir: &std::path::Path) -> Result<String, String> {
     Ok(id)
 }
 
+/// The node type of the getter of the prefab's component `index`.
+pub(crate) fn component_getter_type(class_name: &str, index: usize) -> String {
+    format!("get_component_ref::{class_name}::{index}")
+}
+
+/// A getter node for the prefab's component `component_index`, of class
+/// `class_name`, held in slot `slot_id`.
+pub(crate) fn component_getter_node(
+    id: String,
+    component_index: usize,
+    slot_id: String,
+    class_name: &str,
+    position: graphy::Position,
+) -> graphy::NodeInstance {
+    let mut node = graphy::NodeInstance::new(
+        id,
+        component_getter_type(class_name, component_index),
+        position,
+    );
+    node.outputs
+        .push(crate::features::macros::operations::pin_instance(
+            "component",
+            class_name,
+            crate::canvas_profile::datatype_from_str(class_name),
+            graphy::PinType::Output,
+        ));
+    node.set_property("component_index", component_index.to_string());
+    node.set_property("component_class", class_name.to_string());
+    node.set_property("slot_id", slot_id);
+    node
+}
+
 impl GraphCanvasPanel {
     /// Create a getter node that outputs a runtime reference to a prefab component instance.
     ///
@@ -78,21 +110,13 @@ impl GraphCanvasPanel {
         position: graphy_render::Vec2,
         cx: &mut Context<Self>,
     ) {
-        let mut node = graphy::NodeInstance::new(
+        let node = component_getter_node(
             format!("get_component_node_{}", uuid::Uuid::new_v4()),
-            format!("get_component_ref::{}::{}", class_name, component_index),
+            component_index,
+            slot_id,
+            &class_name,
             graphy::Position::new(f64::from(position.x), f64::from(position.y)),
         );
-        node.outputs
-            .push(crate::features::macros::operations::pin_instance(
-                "component",
-                &class_name,
-                crate::canvas_profile::datatype_from_str(&class_name),
-                graphy::PinType::Output,
-            ));
-        node.set_property("component_index", component_index.to_string());
-        node.set_property("component_class", class_name.clone());
-        node.set_property("slot_id", slot_id);
 
         self.add_node(node, cx);
     }
