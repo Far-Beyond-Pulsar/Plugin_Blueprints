@@ -32,6 +32,10 @@ permissions:
   contents: read
 
 env:
+  # RUSTFLAGS must stay unset: set, even empty, it replaces the flags of
+  # Pulsar's .cargo/config.toml (`prefer-dynamic`). The toolchain step passes
+  # `rustflags: ""` so the action does not set its default `-D warnings`, which
+  # also turns the warnings of Pulsar's path crates (WGPUI) into errors.
   PLUGIN_DIR: plugins/vendor/blueprint_editor
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
@@ -40,6 +44,9 @@ env:
   # No debuginfo: the test binaries link the whole renderer.
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
+  # The line above does not reach the copies build scripts and proc-macros
+  # link (Pulsar's .agents/BUILD_LESSONS.md, section 2).
+  CARGO_PROFILE_DEV_BUILD_OVERRIDE_DEBUG: "0"
 
 jobs:
   check:
@@ -79,6 +86,7 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
         with:
           components: rustfmt, clippy
+          rustflags: ""
           cache-workspaces: pulsar
 
       - name: Free disk space
@@ -119,22 +127,27 @@ jobs:
           # shellcheck disable=SC2086 # one -p per word
           cargo fmt $PACKAGES -- --check
 
-      # The allow-list is Pulsar-Native's (its ci.yml).
+      # The allow-list and the two passes are Pulsar-Native's (its ci.yml):
+      # std::fs is denied in libraries and binaries, and allowed in tests,
+      # benches and examples (its clippy.toml).
       - name: clippy (includes cargo check)
         working-directory: pulsar
         run: |
-          # shellcheck disable=SC2086 # one -p per word
-          cargo clippy $PACKAGES $ROOT_FEATURES --all-targets -- \
-            -A warnings \
-            -A dead_code \
-            -A clippy::too_many_arguments \
-            -A clippy::type_complexity \
-            -A clippy::match_like_matches_macro \
-            -A clippy::only_used_in_recursion \
-            -A improper_ctypes_definitions \
-            -A clippy::field_reassign_with_default \
-            -A clippy::result_large_err \
+          allowed=(
+            -A dead_code
+            -A clippy::too_many_arguments
+            -A clippy::type_complexity
+            -A clippy::match_like_matches_macro
+            -A clippy::only_used_in_recursion
+            -A improper_ctypes_definitions
+            -A clippy::field_reassign_with_default
+            -A clippy::result_large_err
             -A clippy::doc_overindented_list_items
+          )
+          # shellcheck disable=SC2086 # one -p per word
+          cargo clippy $PACKAGES $ROOT_FEATURES --lib --bins -- -A warnings "${allowed[@]}" -D clippy::disallowed-methods
+          # shellcheck disable=SC2086
+          cargo clippy $PACKAGES $ROOT_FEATURES --tests --benches --examples -- -A warnings "${allowed[@]}" -A clippy::disallowed-methods
 
       - name: Install nextest
         uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8 # v2.87.28
