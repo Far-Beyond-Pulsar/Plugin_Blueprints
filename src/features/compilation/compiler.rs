@@ -284,11 +284,10 @@ impl BlueprintEditorPanel {
                 .into_iter()
                 .map(|(node, message)| format!("{node}: {message}"))
                 .collect();
-            return Err(rust_i18n::t!(
-                "Blueprint.Compile.ScriptFailed",
-                errors = lines.join("\n")
-            )
-            .to_string());
+            return Err(
+                rust_i18n::t!("Blueprint.Compile.ScriptFailed", errors = lines.join("\n"))
+                    .to_string(),
+            );
         }
         let known_events = crate::features::events::engine_events::known_event_signatures_with_components_and_assets(
             Some(class_path.as_path()),
