@@ -14,7 +14,7 @@ use tool_registry::{PluginToolRegistry, ToolContext, ToolRegistry};
 use tool_registry_macros::tool;
 use tracing::debug;
 
-use crate::canvas_profile::BlueprintProfile;
+use crate::canvas_profile::{BlueprintProfile, SharedProfileData};
 use crate::core::definitions::NodeDefinitions;
 use crate::core::types::NodeType;
 use crate::features::macros::operations::type_string;
@@ -25,6 +25,10 @@ struct BlueprintAiSession {
     file_key: PathBuf,
     graph: GraphDescription,
     dirty: bool,
+    /// What the editor publishes to its node palette: the class's own events
+    /// and its components' (`On Input Action`), which the static library does
+    /// not have.
+    published: SharedProfileData,
 }
 
 pub(crate) struct AiGraphUpdate {
@@ -110,6 +114,7 @@ pub fn upsert_session(file_path: PathBuf, graph: GraphDescription) {
                 file_key: key,
                 graph,
                 dirty: false,
+                published: Default::default(),
             },
         );
     }
@@ -119,6 +124,7 @@ pub fn upsert_session(file_path: PathBuf, graph: GraphDescription) {
 pub(crate) fn register_live_editor(
     file_path: PathBuf,
     graph: GraphDescription,
+    published: SharedProfileData,
 ) -> smol::channel::Receiver<AiGraphUpdate> {
     let key = normalize_file_key(&file_path);
     let (sender, receiver) = smol::channel::unbounded();
@@ -130,6 +136,7 @@ pub(crate) fn register_live_editor(
                 file_key: key.clone(),
                 graph,
                 dirty: false,
+                published,
             },
         );
         guard.live_editors.insert(key, sender);
@@ -681,10 +688,32 @@ pub fn blueprint_save() -> Result<Value> {
     Ok(json!({ "ok": true, "save_started": true, "file": key.display().to_string() }))
 }
 
+fn pin_summary(instance: &NodeInstance) -> Value {
+    let list = |pins: &[graphy::PinInstance]| {
+        pins.iter()
+            .map(|p| format!("{}: {}", p.id, type_string(p.data_type())))
+            .collect::<Vec<_>>()
+    };
+    json!({ "inputs": list(&instance.inputs), "outputs": list(&instance.outputs) })
+}
+
+/// The published palette of the Blueprint the call is for, or an empty one.
+fn published_data() -> SharedProfileData {
+    let Ok(guard) = state().lock() else {
+        return Default::default();
+    };
+    requested_file(&guard)
+        .ok()
+        .and_then(|requested| resolve_session_key(&guard, &requested))
+        .and_then(|key| guard.sessions.get(&key))
+        .map(|session| session.published.clone())
+        .unwrap_or_default()
+}
+
 /// Search the node catalogue for definition ids usable with blueprint_add_node.
 /// Every word of the query must appear in the id, name, category or description.
-/// Needs no open Blueprint. Event nodes the editor generates per project
-/// (component, input and trait events) are not listed.
+/// Needs no open Blueprint. With one open and a query, the event nodes its
+/// editor offers (component, input and trait events) are listed first.
 ///
 /// # Arguments
 /// * `query` - Words to search for, e.g. "distance vec3". Omit to list all.
@@ -714,21 +743,47 @@ pub fn blueprint_search_node_definitions(
             words.iter().all(|word| haystack.contains(word.as_str()))
         })
         .collect();
-    let profile = blueprint_profile();
+    // The nodes only this Blueprint's editor has, after the library's.
+    let published = published_data();
+    let extra = published
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .extra_definitions
+        .values()
+        .filter(|node| {
+            let haystack = format!("{} {} {}", node.id, node.name, node.description).to_lowercase();
+            words.iter().all(|word| haystack.contains(word.as_str()))
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+    let profile = BlueprintProfile::blueprint(published.clone());
+    let total = matched.len() + extra.len();
+    let mut extra_items = extra
+        .iter()
+        .map(|node| {
+            let pins = profile
+                .create_node(&node.id, "preview", graphy::Position::new(0.0, 0.0))
+                .map(|instance| pin_summary(&instance));
+            json!({
+                "definition_id": node.id,
+                "name": node.name,
+                "category": "This Blueprint",
+                "description": node.description,
+                "pins": pins,
+            })
+        })
+        .collect::<Vec<_>>();
+    // With words to narrow it, what this Blueprint offers is listed first.
+    if words.is_empty() {
+        extra_items.clear();
+    }
     let items = matched
         .iter()
         .take(limit)
         .map(|(category, node)| {
             let pins = profile
                 .create_node(&node.id, "preview", graphy::Position::new(0.0, 0.0))
-                .map(|instance| {
-                    let list = |pins: &[graphy::PinInstance]| {
-                        pins.iter()
-                            .map(|p| format!("{}: {}", p.id, type_string(p.data_type())))
-                            .collect::<Vec<_>>()
-                    };
-                    json!({ "inputs": list(&instance.inputs), "outputs": list(&instance.outputs) })
-                });
+                .map(|instance| pin_summary(&instance));
             json!({
                 "definition_id": node.id,
                 "name": node.name,
@@ -738,7 +793,9 @@ pub fn blueprint_search_node_definitions(
             })
         })
         .collect::<Vec<_>>();
-    Ok(json!({ "ok": true, "total_matches": matched.len(), "items": items }))
+    extra_items.extend(items);
+    extra_items.truncate(limit);
+    Ok(json!({ "ok": true, "total_matches": total, "items": extra_items }))
 }
 
 /// Summarize graph-wide structure and counts.
@@ -846,7 +903,7 @@ pub fn blueprint_add_node(
     // Titles are derived from the node's type and are not stored.
     let _ = title;
     with_session_mut(|session| {
-        let mut node = blueprint_profile()
+        let mut node = BlueprintProfile::blueprint(session.published.clone())
             .create_node(
                 &definition_id,
                 &uuid::Uuid::new_v4().to_string(),
