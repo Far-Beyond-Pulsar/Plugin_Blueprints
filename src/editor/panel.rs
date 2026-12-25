@@ -216,7 +216,11 @@ impl BlueprintEditorPanel {
             .main_canvas()
             .map(|canvas| canvas.read(cx).graph(cx).clone())
             .unwrap_or_else(|| graphy::GraphDescription::new("EventGraph"));
-        let receiver = crate::ai_tools::register_live_editor(file_path.clone(), initial);
+        let receiver = crate::ai_tools::register_live_editor(
+            file_path.clone(),
+            initial,
+            self.profile_data.clone(),
+        );
         cx.spawn(async move |this, cx| {
             while let Ok(update) = receiver.recv().await {
                 if update.read {
