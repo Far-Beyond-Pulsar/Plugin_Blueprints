@@ -18,6 +18,7 @@ use crate::canvas_profile::{BlueprintProfile, SharedProfileData};
 use crate::core::definitions::NodeDefinitions;
 use crate::core::types::NodeType;
 use crate::features::macros::operations::type_string;
+use crate::features::prefabs::{component_getter_node, component_getter_type};
 use crate::io::canvas_doc::{connection_id as edge_id, property_string, property_value};
 
 #[derive(Clone)]
@@ -710,6 +711,58 @@ fn published_data() -> SharedProfileData {
         .unwrap_or_default()
 }
 
+/// The prefab components of the class in folder `class_dir`, as
+/// `(index, class name, slot id)`. Empty without a readable prefab.
+fn prefab_components(class_dir: &Path) -> Vec<(usize, String, String)> {
+    pulsar_class::prefab::PrefabAsset::load_from_dir(class_dir)
+        .map(|prefab| {
+            prefab
+                .components
+                .into_iter()
+                .enumerate()
+                .map(|(index, c)| (index, c.class_name, c.slot_id))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The getter node `get_component_ref::<Class>::<index>` of the class in
+/// `class_dir`, as dragging the component onto the graph makes it.
+fn component_getter(
+    class_dir: &Path,
+    definition_id: &str,
+    position: graphy::Position,
+) -> Result<NodeInstance> {
+    let components = prefab_components(class_dir);
+    let found = components
+        .iter()
+        .find(|(index, class, _)| component_getter_type(class, *index) == definition_id);
+    let Some((index, class, slot_id)) = found else {
+        let have = components
+            .iter()
+            .map(|(index, class, _)| component_getter_type(class, *index))
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(anyhow!(
+            "No such component: {definition_id}. This Blueprint's saved prefab has: {have}"
+        ));
+    };
+    Ok(component_getter_node(
+        uuid::Uuid::new_v4().to_string(),
+        *index,
+        slot_id.clone(),
+        class,
+        position,
+    ))
+}
+
+/// The folder of the Blueprint the call is for.
+fn requested_class_dir() -> Option<PathBuf> {
+    let guard = state().lock().ok()?;
+    let requested = requested_file(&guard).ok()?;
+    resolve_session_key(&guard, &requested)
+}
+
 /// Search the node catalogue for definition ids usable with blueprint_add_node.
 /// Every word of the query must appear in the id, name, category or description.
 /// Needs no open Blueprint. With one open and a query, the event nodes its
@@ -757,7 +810,21 @@ pub fn blueprint_search_node_definitions(
         .cloned()
         .collect::<Vec<_>>();
     let profile = BlueprintProfile::blueprint(published.clone());
-    let total = matched.len() + extra.len();
+    // The getters of this Blueprint's own components.
+    let getters = requested_class_dir()
+        .map(|dir| prefab_components(&dir))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(index, class, slot_id)| {
+            let id = component_getter_type(&class, index);
+            (id, index, class, slot_id)
+        })
+        .filter(|(id, ..)| {
+            let haystack = format!("{id} get component").to_lowercase();
+            words.iter().all(|word| haystack.contains(word.as_str()))
+        })
+        .collect::<Vec<_>>();
+    let total = matched.len() + extra.len() + getters.len();
     let mut extra_items = extra
         .iter()
         .map(|node| {
@@ -773,6 +840,22 @@ pub fn blueprint_search_node_definitions(
             })
         })
         .collect::<Vec<_>>();
+    extra_items.extend(getters.into_iter().map(|(id, index, class, slot_id)| {
+        let node = component_getter_node(
+            "preview".into(),
+            index,
+            slot_id,
+            &class,
+            graphy::Position::new(0.0, 0.0),
+        );
+        json!({
+            "definition_id": id,
+            "name": format!("Get {class}"),
+            "category": "This Blueprint",
+            "description": format!("A reference to the prefab's component {index}, a {class}."),
+            "pins": pin_summary(&node),
+        })
+    }));
     // With words to narrow it, what this Blueprint offers is listed first.
     if words.is_empty() {
         extra_items.clear();
@@ -892,6 +975,8 @@ pub fn blueprint_get_node(id: String) -> Result<Value> {
 }
 
 /// Add a node from node definitions to the current graph.
+/// `get_component_ref::<Class>::<index>` adds the getter of the prefab's
+/// component at that index (from the saved prefab).
 #[tool(category = "blueprint")]
 pub fn blueprint_add_node(
     definition_id: String,
@@ -903,13 +988,14 @@ pub fn blueprint_add_node(
     // Titles are derived from the node's type and are not stored.
     let _ = title;
     with_session_mut(|session| {
-        let mut node = BlueprintProfile::blueprint(session.published.clone())
-            .create_node(
-                &definition_id,
-                &uuid::Uuid::new_v4().to_string(),
-                graphy::Position::new(x, y),
-            )
-            .ok_or_else(|| anyhow!("Unknown node definition_id: {}", definition_id))?;
+        let position = graphy::Position::new(x, y);
+        let mut node = if definition_id.starts_with("get_component_ref::") {
+            component_getter(&session.file_key, &definition_id, position)?
+        } else {
+            BlueprintProfile::blueprint(session.published.clone())
+                .create_node(&definition_id, &uuid::Uuid::new_v4().to_string(), position)
+                .ok_or_else(|| anyhow!("Unknown node definition_id: {}", definition_id))?
+        };
 
         for (key, value) in parse_properties(properties)? {
             node.properties.insert(key, property_value(&value));
