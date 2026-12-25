@@ -20,6 +20,8 @@ fn materialize(tag: &str) -> PathBuf {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, bytes).unwrap();
     }
+    // The marker of a project: a class that is in none has no module store.
+    std::fs::create_dir_all(root.join("Pulsar")).unwrap();
     root
 }
 
