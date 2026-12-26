@@ -562,11 +562,7 @@ impl PropertiesRenderer {
                             &var.var_type,
                             cx,
                         ))
-                        .child(Self::render_info_row(
-                            &rust_i18n::t!("Blueprint.Properties.DefaultValue").to_string(),
-                            &var.default_value.clone().unwrap_or_else(|| "—".to_string()),
-                            cx,
-                        ))
+                        .child(Self::render_variable_default(panel, var, cx))
                         .child(Self::render_variable_replication(var, cx))
                         .child(Self::render_variable_on_change(panel, var, cx))
                         .into_any_element(),

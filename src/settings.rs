@@ -1,10 +1,12 @@
 //! The Blueprint editor's settings: a person's preferences for the graph
 //! canvas, the same in every project.
 
+use crate::core::types::CompileMode;
 use pulsar_config::{ConfigValue, DropdownOption, FieldType, NamespaceSchema, SchemaEntry};
 
 const SNAP: &str = "snap_to_grid";
 const GRID: &str = "grid_size";
+const TARGET: &str = "compile_target";
 
 /// What the canvas reads.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -78,6 +80,34 @@ pub(crate) fn schema() -> NamespaceSchema {
                 .to_vec(),
         }),
     )
+    .setting(
+        TARGET,
+        SchemaEntry::new(
+            rust_i18n::t!("Blueprint.Settings.TargetDescription").to_string(),
+            "VM",
+        )
+        .label(rust_i18n::t!("Blueprint.Settings.TargetLabel").to_string())
+        .page("Compiling")
+        .field_type(FieldType::Dropdown {
+            options: ["VM", "Rust"]
+                .map(|target| DropdownOption::new(target, target))
+                .to_vec(),
+        }),
+    )
+}
+
+/// What an editor opened now compiles to.
+pub(crate) fn compile_mode() -> CompileMode {
+    pulsar_settings::plugin::editor_handle(pulsar_plugins::origin!(), "")
+        .and_then(|handle| handle.value(TARGET))
+        .map_or_else(CompileMode::default, |value| compile_mode_from(&value))
+}
+
+fn compile_mode_from(value: &ConfigValue) -> CompileMode {
+    match value.as_str() {
+        Ok("Rust") => CompileMode::DirectRust,
+        _ => CompileMode::BytecodeVm,
+    }
 }
 
 /// The person's settings now (the defaults while the group is not registered).
@@ -91,6 +121,16 @@ pub(crate) fn current() -> CanvasSettings {
 mod tests {
     use super::*;
     use pulsar_config::ConfigManager;
+
+    #[test]
+    fn the_compile_target_is_the_vm_until_a_person_picks_rust() {
+        let config = ConfigManager::new();
+        let handle = config.register("editor", "blueprints", schema()).unwrap();
+        let read = || compile_mode_from(&handle.get(TARGET).unwrap());
+        assert_eq!(read(), CompileMode::BytecodeVm);
+        handle.set(TARGET, "Rust".to_string()).unwrap();
+        assert_eq!(read(), CompileMode::DirectRust);
+    }
 
     #[test]
     fn the_settings_decide_where_the_canvas_places_things() {

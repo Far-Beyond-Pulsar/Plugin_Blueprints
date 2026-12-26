@@ -217,7 +217,7 @@ impl BlueprintEditorPanel {
 
     pub fn remove_prefab_component(&mut self, index: usize) {
         if index < self.prefab_asset.components.len() {
-            self.prefab_asset.components.remove(index);
+            remove_component(&mut self.prefab_asset.components, index);
             self.prefab_property_state.clear();
             self.selected_prefab_component = match self.selected_prefab_component {
                 Some(selected) if selected == index => None,
@@ -263,5 +263,70 @@ impl BlueprintEditorPanel {
         map.insert(prop_name.to_string(), new_value);
         component.data = serde_json::Value::Object(map);
         self.is_dirty = true;
+    }
+}
+
+/// Removes a component. Parents are stored as positions, so its children take
+/// its parent and the positions after it move up.
+fn remove_component(components: &mut Vec<pulsar_class::prefab::PrefabComponent>, index: usize) {
+    const PARENT: &str = "__parent_index";
+    let parent_of = |data: &serde_json::Value| data.get(PARENT).and_then(serde_json::Value::as_u64);
+    let grandparent = parent_of(&components.remove(index).data);
+    for component in components {
+        let Some(parent) = parent_of(&component.data) else {
+            continue;
+        };
+        let parent = if parent == index as u64 {
+            grandparent
+        } else {
+            Some(parent)
+        };
+        let Some(data) = component.data.as_object_mut() else {
+            continue;
+        };
+        match parent {
+            Some(parent) => {
+                let moved = parent - u64::from(parent > index as u64);
+                data.insert(PARENT.to_owned(), moved.into());
+            }
+            None => {
+                data.remove(PARENT);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod remove_component_tests {
+    use pulsar_class::prefab::PrefabComponent;
+
+    fn component(name: &str, parent: Option<u64>) -> PrefabComponent {
+        PrefabComponent {
+            slot_id: name.to_owned(),
+            class_name: name.to_owned(),
+            enabled: true,
+            data: match parent {
+                Some(parent) => serde_json::json!({ "__parent_index": parent }),
+                None => serde_json::json!({}),
+            },
+        }
+    }
+
+    #[test]
+    fn removing_a_component_keeps_the_others_under_their_parents() {
+        // a > b > c, and d > e
+        let mut components = vec![
+            component("a", None),
+            component("b", Some(0)),
+            component("c", Some(1)),
+            component("d", None),
+            component("e", Some(3)),
+        ];
+        super::remove_component(&mut components, 1);
+        let parents: Vec<_> = components
+            .iter()
+            .map(|c| c.data.get("__parent_index").and_then(|v| v.as_u64()))
+            .collect();
+        assert_eq!(parents, [None, Some(0), None, Some(2)]);
     }
 }

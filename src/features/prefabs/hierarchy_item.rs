@@ -18,6 +18,7 @@ pub struct ComponentDrag {
 /// Wrapper for PrefabComponent that implements HierarchyItem
 #[derive(Clone)]
 pub struct ComponentHierarchyItem {
+    pub panel: WeakEntity<crate::editor::panel::BlueprintEditorPanel>,
     pub component: PrefabComponent,
     pub index: usize,
     pub is_selected: bool,
@@ -100,8 +101,29 @@ impl HierarchyItem for ComponentHierarchyItem {
         _window: &mut Window,
         _cx: &mut Context<PopupMenu>,
     ) -> PopupMenu {
-        // TODO: Add context menu items (duplicate, delete, toggle enabled, etc.)
-        menu
+        let (index, enabled) = (self.index, self.component.enabled);
+        let (toggle_panel, delete_panel) = (self.panel.clone(), self.panel.clone());
+        let toggle = if enabled {
+            rust_i18n::t!("Blueprint.Components.Disable")
+        } else {
+            rust_i18n::t!("Blueprint.Components.Enable")
+        };
+        menu.menu_handler(toggle.to_string(), move |_window, cx| {
+            let _ = toggle_panel.update(cx, |panel, cx| {
+                panel.set_prefab_component_enabled(index, !enabled);
+                cx.notify();
+            });
+        })
+        .menu_handler(
+            rust_i18n::t!("Blueprint.Components.Delete").to_string(),
+            move |_window, cx| {
+                let _ = delete_panel.update(cx, |panel, cx| {
+                    panel.remove_prefab_component(index);
+                    panel.refresh_catalog(cx);
+                    cx.notify();
+                });
+            },
+        )
     }
 }
 

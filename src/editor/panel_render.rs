@@ -72,6 +72,47 @@ impl EventEmitter<PanelEvent> for BlueprintEditorPanel {}
 impl EventEmitter<OpenEngineLibraryRequest> for BlueprintEditorPanel {}
 impl EventEmitter<ShowNodePickerRequest> for BlueprintEditorPanel {}
 
+/// Height of one line of a compiler output entry.
+const LINE_HEIGHT: f32 = 16.0;
+/// Characters to a line: long diagnostics are broken here, so a row knows its
+/// height before it is drawn.
+const LINE_CHARS: usize = 90;
+
+/// An entry's text as the lines its row draws, each marked message or detail.
+fn output_lines(message: &str, detail: Option<&str>) -> Vec<(String, bool)> {
+    let mut lines = Vec::new();
+    for (text, is_message) in [(message, true), (detail.unwrap_or_default(), false)] {
+        for line in text.lines() {
+            let chars: Vec<char> = line.chars().collect();
+            lines.extend(
+                chars
+                    .chunks(LINE_CHARS)
+                    .map(|chunk| (chunk.iter().collect(), is_message)),
+            );
+        }
+    }
+    lines
+}
+
+/// A row's height for this many lines; never less than its time and stage need.
+fn row_height(lines: usize) -> f32 {
+    (lines as f32 * (LINE_HEIGHT + 2.0) + 10.0).max(56.0)
+}
+
+#[cfg(test)]
+mod output_row_tests {
+    use super::{output_lines, row_height, LINE_CHARS, LINE_HEIGHT};
+
+    #[test]
+    fn a_row_is_as_tall_as_its_lines() {
+        let detail = format!("one\ntwo\n{}", "x".repeat(LINE_CHARS + 1));
+        let lines = output_lines("failed", Some(&detail));
+        assert_eq!(lines.len(), 5);
+        assert!(row_height(lines.len()) >= 5.0 * LINE_HEIGHT);
+        assert_eq!(row_height(1), 56.0);
+    }
+}
+
 impl BlueprintEditorPanel {
     /// Render compiler results panel (compilation history and status)
     pub fn render_compiler_results(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -81,7 +122,10 @@ impl BlueprintEditorPanel {
         let item_sizes = std::rc::Rc::new(
             history_entries
                 .iter()
-                .map(|_| size(px(0.0), px(56.0)))
+                .map(|entry| {
+                    let lines = output_lines(&entry.message, entry.detail.as_deref()).len();
+                    size(px(0.0), px(row_height(lines)))
+                })
                 .collect::<Vec<_>>(),
         );
         let compiler_entity = cx.entity().clone();
@@ -169,6 +213,10 @@ impl BlueprintEditorPanel {
                                             let Some(entry) = history_entries.get(ix) else {
                                                 return div().h(px(56.0)).into_any_element();
                                             };
+                                            let lines = output_lines(
+                                                &entry.message,
+                                                entry.detail.as_deref(),
+                                            );
 
                                             let accent = match entry.state {
                                                 CompilationState::Success => cx.theme().success,
@@ -188,7 +236,8 @@ impl BlueprintEditorPanel {
 
                                             h_flex()
                                                 .w_full()
-                                                .h(px(56.0))
+                                                .h(px(row_height(lines.len())))
+                                                .overflow_hidden()
                                                 .px_2()
                                                 .py_1()
                                                 .gap_2()
@@ -238,32 +287,32 @@ impl BlueprintEditorPanel {
                                                 .child(
                                                     v_flex()
                                                         .flex_1()
+                                                        .min_w_0()
                                                         .gap_0p5()
                                                         .overflow_hidden()
-                                                        .child(
-                                                            div()
-                                                                .text_xs()
-                                                                .font_weight(
-                                                                    gpui::FontWeight::SEMIBOLD,
-                                                                )
-                                                                .text_color(cx.theme().foreground)
-                                                                .child(entry.message.clone()),
-                                                        )
-                                                        .when(entry.detail.is_some(), |this| {
-                                                            this.child(
+                                                        .children(lines.into_iter().map(
+                                                            |(text, is_message)| {
                                                                 div()
+                                                                    .h(px(LINE_HEIGHT))
                                                                     .text_xs()
-                                                                    .text_color(
-                                                                        cx.theme().muted_foreground,
-                                                                    )
-                                                                    .child(
-                                                                        entry
-                                                                            .detail
-                                                                            .clone()
-                                                                            .unwrap_or_default(),
-                                                                    ),
-                                                            )
-                                                        }),
+                                                                    .truncate()
+                                                                    .when(is_message, |d| {
+                                                                        d.font_weight(
+                                                                            gpui::FontWeight::SEMIBOLD,
+                                                                        )
+                                                                        .text_color(
+                                                                            cx.theme().foreground,
+                                                                        )
+                                                                    })
+                                                                    .when(!is_message, |d| {
+                                                                        d.text_color(
+                                                                            cx.theme()
+                                                                                .muted_foreground,
+                                                                        )
+                                                                    })
+                                                                    .child(text)
+                                                            },
+                                                        )),
                                                 )
                                                 .into_any_element()
                                         })
@@ -662,6 +711,7 @@ impl BlueprintEditorPanel {
 
 impl Render for BlueprintEditorPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_variable_default(window, cx);
         if let Some(error) = self.load_error.as_deref() {
             return v_flex()
                 .size_full()

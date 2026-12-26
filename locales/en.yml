@@ -24,6 +24,8 @@ Blueprint.Settings.SnapDescription: Nodes and comments snap to the grid when the
 Blueprint.Settings.SnapLabel: Snap to Grid
 Blueprint.Settings.GridDescription: The spacing, in graph units, that snapping rounds to
 Blueprint.Settings.GridLabel: Grid Spacing
+Blueprint.Settings.TargetDescription: What a new Blueprint editor compiles to
+Blueprint.Settings.TargetLabel: Compile Target
 Blueprint.Canvas.AddInputPin: "+ Input pin:"
 Blueprint.Canvas.AddOutputPin: "+ Output pin:"
 Blueprint.Canvas.ConfirmAdd: ✓ Add
@@ -179,6 +181,9 @@ Blueprint.Variables.Cancel: Cancel
 Blueprint.Variables.Create: Create
 Blueprint.Components.Add: Add Component
 Blueprint.Components.Empty: "No components\nClick + to add one"
+Blueprint.Components.Delete: Delete Component
+Blueprint.Components.Enable: Enable
+Blueprint.Components.Disable: Disable
 Blueprint.Components.UnknownClass: Unknown reflected class '%{name}' - use a class from pulsar_reflection::REGISTRY
 Blueprint.Components.CreateFailed: Failed to create reflected component '%{name}'.
 Blueprint.Traits.Add: Add Trait

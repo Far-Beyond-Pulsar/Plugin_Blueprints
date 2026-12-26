@@ -24,6 +24,8 @@ Blueprint.Settings.SnapDescription: ノードとコメントは配置や移動�
 Blueprint.Settings.SnapLabel: グリッドに吸着
 Blueprint.Settings.GridDescription: 吸着時に丸める間隔 (グラフ単位)
 Blueprint.Settings.GridLabel: グリッド間隔
+Blueprint.Settings.TargetDescription: 新しく開くブループリントエディターのコンパイル先
+Blueprint.Settings.TargetLabel: コンパイル先
 Blueprint.Canvas.AddInputPin: "+ 入力ピン:"
 Blueprint.Canvas.AddOutputPin: "+ 出力ピン:"
 Blueprint.Canvas.ConfirmAdd: ✓ 追加
@@ -179,6 +181,9 @@ Blueprint.Variables.Cancel: キャンセル
 Blueprint.Variables.Create: 作成
 Blueprint.Components.Add: コンポーネントを追加
 Blueprint.Components.Empty: "コンポーネントはありません\n+ をクリックして追加します"
+Blueprint.Components.Delete: コンポーネントを削除
+Blueprint.Components.Enable: 有効にする
+Blueprint.Components.Disable: 無効にする
 Blueprint.Components.UnknownClass: 不明なリフレクションクラス '%{name}' です。pulsar_reflection::REGISTRY のクラスを使ってください
 Blueprint.Components.CreateFailed: リフレクションコンポーネント '%{name}' を作成できませんでした。
 Blueprint.Traits.Add: トレイトを追加

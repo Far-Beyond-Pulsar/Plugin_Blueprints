@@ -68,6 +68,9 @@ pub struct BlueprintEditorPanel {
     pub selected_variable: Option<usize>,
     pub is_creating_variable: bool,
     pub variable_name_input: Entity<InputState>,
+    /// The default value field of the selected variable, and whose it holds.
+    pub(crate) variable_default_input: Entity<InputState>,
+    pub(crate) variable_default_of: Option<String>,
     pub variable_type_dropdown:
         Entity<ui::dropdown::DropdownState<Vec<crate::features::variables::TypeItem>>>,
     pub dragging_variable: Option<crate::features::variables::VariableDrag>,
@@ -491,6 +494,20 @@ impl BlueprintEditorPanel {
         })
         .detach();
 
+        let variable_default_input: Entity<InputState> =
+            cx.new(|cx| InputState::new(window, cx));
+        cx.subscribe_in(
+            &variable_default_input,
+            window,
+            |this, input, event: &InputEvent, _window, cx| {
+                if matches!(event, InputEvent::Change) {
+                    let text = input.read(cx).text().to_string();
+                    this.set_variable_default(&text, cx);
+                }
+            },
+        )
+        .detach();
+
         let rename_input: Entity<InputState> = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(rust_i18n::t!("Blueprint.Panel.RenamePlaceholder").to_string())
@@ -561,6 +578,8 @@ impl BlueprintEditorPanel {
             class_variables: Vec::new(),
             selected_variable: None,
             is_creating_variable: false,
+            variable_default_input,
+            variable_default_of: None,
             variable_name_input: cx.new(|cx| {
                 InputState::new(window, cx)
                     .placeholder(rust_i18n::t!("Blueprint.Variables.NamePlaceholder").to_string())
@@ -586,7 +605,7 @@ impl BlueprintEditorPanel {
             compilation_status: CompilationStatus::default(),
             compilation_history: Vec::new(),
             validation_problems: Vec::new(),
-            compile_mode: crate::core::types::CompileMode::default(),
+            compile_mode: crate::settings::compile_mode(),
             compiler_output_scroll_handle: VirtualListScrollHandle::new(),
             compiler_output_scrollbar_state: ScrollbarState::default(),
             find_search_input,
