@@ -24,6 +24,8 @@ Blueprint.Settings.SnapDescription: Os nós e comentários se ajustam à grade a
 Blueprint.Settings.SnapLabel: Ajustar à grade
 Blueprint.Settings.GridDescription: O espaçamento, em unidades do grafo, para o qual o ajuste arredonda
 Blueprint.Settings.GridLabel: Espaçamento da grade
+Blueprint.Settings.TargetDescription: Para o que um editor de Blueprint recém-aberto compila
+Blueprint.Settings.TargetLabel: Destino de compilação
 Blueprint.Canvas.AddInputPin: "+ Pino de entrada:"
 Blueprint.Canvas.AddOutputPin: "+ Pino de saída:"
 Blueprint.Canvas.ConfirmAdd: ✓ Adicionar
@@ -179,6 +181,9 @@ Blueprint.Variables.Cancel: Cancelar
 Blueprint.Variables.Create: Criar
 Blueprint.Components.Add: Adicionar componente
 Blueprint.Components.Empty: "Nenhum componente\nClique em + para adicionar um"
+Blueprint.Components.Delete: Excluir componente
+Blueprint.Components.Enable: Ativar
+Blueprint.Components.Disable: Desativar
 Blueprint.Components.UnknownClass: "Classe refletida desconhecida '%{name}': use uma classe de pulsar_reflection::REGISTRY"
 Blueprint.Components.CreateFailed: Falha ao criar o componente refletido '%{name}'.
 Blueprint.Traits.Add: Adicionar trait

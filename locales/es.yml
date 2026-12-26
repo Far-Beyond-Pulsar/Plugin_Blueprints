@@ -24,6 +24,8 @@ Blueprint.Settings.SnapDescription: Los nodos y comentarios se ajustan a la cuad
 Blueprint.Settings.SnapLabel: Ajustar a la cuadrícula
 Blueprint.Settings.GridDescription: El espaciado, en unidades del grafo, al que se redondea el ajuste
 Blueprint.Settings.GridLabel: Espaciado de la cuadrícula
+Blueprint.Settings.TargetDescription: Para qué compila un editor de Blueprint recién abierto
+Blueprint.Settings.TargetLabel: Destino de compilación
 Blueprint.Canvas.AddInputPin: "+ Pin de entrada:"
 Blueprint.Canvas.AddOutputPin: "+ Pin de salida:"
 Blueprint.Canvas.ConfirmAdd: ✓ Añadir
@@ -179,6 +181,9 @@ Blueprint.Variables.Cancel: Cancelar
 Blueprint.Variables.Create: Crear
 Blueprint.Components.Add: Añadir componente
 Blueprint.Components.Empty: "No hay componentes\nHaz clic en + para añadir uno"
+Blueprint.Components.Delete: Eliminar componente
+Blueprint.Components.Enable: Activar
+Blueprint.Components.Disable: Desactivar
 Blueprint.Components.UnknownClass: "Clase reflejada desconocida '%{name}': usa una clase de pulsar_reflection::REGISTRY"
 Blueprint.Components.CreateFailed: No se pudo crear el componente reflejado '%{name}'.
 Blueprint.Traits.Add: Añadir rasgo

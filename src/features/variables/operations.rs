@@ -96,6 +96,38 @@ impl BlueprintEditorPanel {
         cx.notify();
     }
 
+    /// Show the selected variable's default in the field.
+    pub(crate) fn sync_variable_default(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let selected = self
+            .selected_variable
+            .and_then(|index| self.class_variables.get(index));
+        let id = selected.map(|variable| variable.id.clone());
+        if id == self.variable_default_of {
+            return;
+        }
+        let value = selected
+            .and_then(|variable| variable.default_value.clone())
+            .unwrap_or_default();
+        self.variable_default_of = id;
+        self.variable_default_input
+            .update(cx, |input, cx| input.set_value(value, window, cx));
+    }
+
+    /// An empty field is no default.
+    pub(crate) fn set_variable_default(&mut self, text: &str, cx: &mut Context<Self>) {
+        let Some(id) = self.variable_default_of.clone() else {
+            return;
+        };
+        let value = (!text.is_empty()).then(|| text.to_owned());
+        if self
+            .class_variables
+            .iter()
+            .any(|v| v.id == id && v.default_value != value)
+        {
+            self.edit_variable(&id, |variable| variable.default_value = value, cx);
+        }
+    }
+
     /// Remove a variable
     pub fn remove_variable(&mut self, name: &str, cx: &mut Context<Self>) {
         self.class_variables.retain(|v| v.name != name);
@@ -121,6 +153,9 @@ impl BlueprintEditorPanel {
                 }
             }
         }
+        // A variable holds a value: text is `String`, and no other borrowed
+        // type can be one.
+        types.retain(|t| !t.starts_with('&') && t != "str");
         let mut result: Vec<String> = types.into_iter().collect();
         result.sort();
         // Ensure common primitive types are always available
@@ -201,7 +236,7 @@ impl BlueprintEditorPanel {
 
         for (name, rust_type, default_value) in &sanitized_vars {
             let default = if let Some(d) = default_value {
-                d.clone()
+                rust_literal(rust_type, d)
             } else {
                 match rust_type.as_str() {
                     "i32" | "i64" | "u32" | "u64" | "f32" | "f64" | "i8" | "i16" | "u8" | "u16"
@@ -340,6 +375,16 @@ impl GraphCanvasPanel {
     }
 }
 
+/// A default as typed, written as Rust: text is quoted unless it already is.
+fn rust_literal(rust_type: &str, value: &str) -> String {
+    let quoted = serde_json::from_str::<String>(value).unwrap_or_else(|_| value.to_owned());
+    match rust_type {
+        "String" => format!("String::from({quoted:?})"),
+        "&str" => format!("{quoted:?}"),
+        _ => value.to_owned(),
+    }
+}
+
 /// Sanitize a variable type string, normalising legacy DataType serialization forms
 /// to plain Rust type names.
 ///
@@ -379,4 +424,15 @@ fn sanitize_rust_type(raw: &str) -> &str {
 
     // Anything else is assumed to be a valid Rust type name already.
     t
+}
+
+#[cfg(test)]
+mod default_literal_tests {
+    #[test]
+    fn a_text_default_is_quoted_once_and_numbers_are_left() {
+        assert_eq!(super::rust_literal("String", "hi"), "String::from(\"hi\")");
+        assert_eq!(super::rust_literal("String", "\"hi\""), "String::from(\"hi\")");
+        assert_eq!(super::rust_literal("&str", "hi"), "\"hi\"");
+        assert_eq!(super::rust_literal("i32", "4"), "4");
+    }
 }

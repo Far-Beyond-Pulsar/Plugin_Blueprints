@@ -24,6 +24,8 @@ Blueprint.Settings.SnapDescription: Knoten und Kommentare rasten beim Platzieren
 Blueprint.Settings.SnapLabel: Am Raster ausrichten
 Blueprint.Settings.GridDescription: Der Abstand in Graph-Einheiten, auf den beim Einrasten gerundet wird
 Blueprint.Settings.GridLabel: Rasterabstand
+Blueprint.Settings.TargetDescription: Wofür ein neu geöffneter Blueprint-Editor kompiliert
+Blueprint.Settings.TargetLabel: Kompilierziel
 Blueprint.Canvas.AddInputPin: "+ Eingangs-Pin:"
 Blueprint.Canvas.AddOutputPin: "+ Ausgangs-Pin:"
 Blueprint.Canvas.ConfirmAdd: ✓ Hinzufügen
@@ -179,6 +181,9 @@ Blueprint.Variables.Cancel: Abbrechen
 Blueprint.Variables.Create: Erstellen
 Blueprint.Components.Add: Komponente hinzufügen
 Blueprint.Components.Empty: "Keine Komponenten\nKlicken Sie auf +, um eine hinzuzufügen"
+Blueprint.Components.Delete: Komponente löschen
+Blueprint.Components.Enable: Aktivieren
+Blueprint.Components.Disable: Deaktivieren
 Blueprint.Components.UnknownClass: Unbekannte reflektierte Klasse '%{name}' - verwenden Sie eine Klasse aus pulsar_reflection::REGISTRY
 Blueprint.Components.CreateFailed: Die reflektierte Komponente '%{name}' konnte nicht erstellt werden.
 Blueprint.Traits.Add: Trait hinzufügen

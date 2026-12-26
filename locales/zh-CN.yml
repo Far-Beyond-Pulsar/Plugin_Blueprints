@@ -24,6 +24,8 @@ Blueprint.Settings.SnapDescription: 节点和注释在放置或移动时会吸�
 Blueprint.Settings.SnapLabel: 吸附到网格
 Blueprint.Settings.GridDescription: 吸附时取整的间距（图表单位）
 Blueprint.Settings.GridLabel: 网格间距
+Blueprint.Settings.TargetDescription: 新打开的蓝图编辑器的编译目标
+Blueprint.Settings.TargetLabel: 编译目标
 Blueprint.Canvas.AddInputPin: + 输入引脚：
 Blueprint.Canvas.AddOutputPin: + 输出引脚：
 Blueprint.Canvas.ConfirmAdd: ✓ 添加
@@ -179,6 +181,9 @@ Blueprint.Variables.Cancel: 取消
 Blueprint.Variables.Create: 创建
 Blueprint.Components.Add: 添加组件
 Blueprint.Components.Empty: "没有组件\n点击 + 添加"
+Blueprint.Components.Delete: 删除组件
+Blueprint.Components.Enable: 启用
+Blueprint.Components.Disable: 禁用
 Blueprint.Components.UnknownClass: 未知的反射类 '%{name}'，请使用 pulsar_reflection::REGISTRY 中的类
 Blueprint.Components.CreateFailed: 无法创建反射组件 '%{name}'。
 Blueprint.Traits.Add: 添加特征

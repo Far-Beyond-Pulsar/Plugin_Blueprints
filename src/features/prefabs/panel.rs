@@ -73,6 +73,7 @@ impl PrefabHierarchyRenderer {
             .map(|(index, component)| {
                 let children_indices = Self::get_children(components, index);
                 ComponentHierarchyItem {
+                    panel: cx.entity().downgrade(),
                     component: component.clone(),
                     index,
                     is_selected: panel.selected_prefab_component == Some(index),

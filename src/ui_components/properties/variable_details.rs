@@ -41,6 +41,35 @@ impl PropertiesRenderer {
         )
     }
 
+    /// A field for the value a new object's variable starts with. Types with
+    /// no written form show what they have.
+    pub(super) fn render_variable_default(
+        panel: &BlueprintEditorPanel,
+        var: &ClassVariable,
+        cx: &mut Context<BlueprintEditorPanel>,
+    ) -> AnyElement {
+        let label = rust_i18n::t!("Blueprint.Properties.DefaultValue").to_string();
+        let written = crate::core::types::is_text(&var.var_type)
+            || matches!(
+                var.var_type.as_str(),
+                "bool" | "i8" | "i16" | "i32" | "i64" | "isize" | "u8" | "u16" | "u32" | "u64"
+                    | "usize" | "f32" | "f64"
+            );
+        if !written {
+            let value = var.default_value.clone().unwrap_or_else(|| "—".to_string());
+            return Self::render_info_row(&label, &value, cx).into_any_element();
+        }
+        pulsar_reflection::prims::style::property_row(
+            &label,
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(ui::input::TextInput::new(&panel.variable_default_input).text_xs()),
+            cx,
+        )
+        .into_any_element()
+    }
+
     pub(super) fn render_variable_on_change(
         panel: &BlueprintEditorPanel,
         var: &ClassVariable,

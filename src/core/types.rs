@@ -126,10 +126,19 @@ impl PinDataType {
             return true;
         }
         match (self.type_id(), other.type_id()) {
-            (Some(a), Some(b)) => a == b,
-            _ => self.type_name == other.type_name,
+            (Some(a), Some(b)) if a == b => true,
+            _ => {
+                self.type_name == other.type_name
+                    || (is_text(&self.type_name) && is_text(&other.type_name))
+            }
         }
     }
+}
+
+/// The spellings of text a pin may carry: one type to scripts, so a `String`
+/// output feeds a `&str` input.
+pub fn is_text(type_name: &str) -> bool {
+    matches!(type_name, "String" | "&str" | "str" | "&String")
 }
 
 impl std::fmt::Display for PinDataType {
@@ -151,8 +160,10 @@ impl std::fmt::Display for PinDataType {
 ///   runtime.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub enum CompileMode {
-    #[default]
     DirectRust,
+    /// The default: every graph compiles to it, and Rust export refuses
+    /// graphs that listen to or declare events.
+    #[default]
     BytecodeVm,
 }
 
@@ -250,4 +261,18 @@ impl NodeType {
 pub enum PinType {
     Input,
     Output,
+}
+
+#[cfg(test)]
+mod text_and_default_tests {
+    use super::*;
+
+    #[test]
+    fn every_spelling_of_text_connects_and_nothing_else_joins_them() {
+        let ty = |name: &str| PinDataType::from_type_str(name.to_string());
+        assert!(ty("String").is_compatible_with(&ty("&str")));
+        assert!(ty("&str").is_compatible_with(&ty("String")));
+        assert!(!ty("String").is_compatible_with(&ty("i32")));
+        assert_eq!(CompileMode::default(), CompileMode::BytecodeVm);
+    }
 }

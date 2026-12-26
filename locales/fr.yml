@@ -24,6 +24,8 @@ Blueprint.Settings.SnapDescription: Les nœuds et commentaires s'alignent sur la
 Blueprint.Settings.SnapLabel: Aligner sur la grille
 Blueprint.Settings.GridDescription: L'espacement, en unités de graphe, auquel l'alignement arrondit
 Blueprint.Settings.GridLabel: Espacement de la grille
+Blueprint.Settings.TargetDescription: La cible de compilation d’un éditeur Blueprint nouvellement ouvert
+Blueprint.Settings.TargetLabel: Cible de compilation
 Blueprint.Canvas.AddInputPin: "+ Broche d'entrée :"
 Blueprint.Canvas.AddOutputPin: "+ Broche de sortie :"
 Blueprint.Canvas.ConfirmAdd: ✓ Ajouter
@@ -179,6 +181,9 @@ Blueprint.Variables.Cancel: Annuler
 Blueprint.Variables.Create: Créer
 Blueprint.Components.Add: Ajouter un composant
 Blueprint.Components.Empty: "Aucun composant\nCliquez sur + pour en ajouter un"
+Blueprint.Components.Delete: Supprimer le composant
+Blueprint.Components.Enable: Activer
+Blueprint.Components.Disable: Désactiver
 Blueprint.Components.UnknownClass: "Classe réfléchie inconnue '%{name}' : utilisez une classe de pulsar_reflection::REGISTRY"
 Blueprint.Components.CreateFailed: Impossible de créer le composant réfléchi '%{name}'.
 Blueprint.Traits.Add: Ajouter un trait
