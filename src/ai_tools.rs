@@ -103,10 +103,6 @@ pub(crate) fn normalize_file_key(file_path: &Path) -> PathBuf {
     engine_fs::virtual_fs::canonicalize(&candidate).unwrap_or_else(|_| candidate.to_path_buf())
 }
 
-pub(crate) fn same_file_key(left: &Path, right: &Path) -> bool {
-    normalize_file_key(left) == normalize_file_key(right)
-}
-
 pub fn upsert_session(file_path: PathBuf, graph: GraphDescription) {
     let key = normalize_file_key(&file_path);
     if let Ok(mut guard) = state().lock() {

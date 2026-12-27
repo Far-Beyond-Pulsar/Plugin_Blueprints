@@ -164,7 +164,7 @@ pub struct BlueprintEditorPanel {
     /// The host's undo histories (Pulsar-Native#931), once given them.
     pub undo_service: Option<plugin_editor_api::UndoService>,
     /// The blueprint's identity in the host's undo histories, found by the
-    /// read of its files (it asks the file system).
+    /// read of its files.
     pub(crate) document_id: Option<plugin_editor_api::DocumentId>,
 
     // ── Debugger ──────────────────────────────────────────────────────────────
@@ -228,8 +228,14 @@ impl BlueprintEditorPanel {
             .main_canvas()
             .map(|canvas| canvas.read(cx).graph(cx).clone())
             .unwrap_or_else(|| graphy::GraphDescription::new("EventGraph"));
-        let receiver =
-            crate::ai_tools::register_live_editor(session_key, initial, self.profile_data.clone());
+        // What the bridge is registered for: an edit that arrives once the panel
+        // shows another class is refused. Compared as held, without the disk.
+        let registered = self.current_class_path.clone();
+        let receiver = crate::ai_tools::register_live_editor(
+            session_key.clone(),
+            initial,
+            self.profile_data.clone(),
+        );
         cx.spawn(async move |this, cx| {
             while let Ok(update) = receiver.recv().await {
                 if update.read {
@@ -271,7 +277,13 @@ impl BlueprintEditorPanel {
                 }
                 let result = this
                     .update(cx, |editor, cx| {
-                        editor.apply_ai_graph_update(&file_path, &update.before, &update.after, cx)
+                        editor.apply_ai_graph_update(
+                            &session_key,
+                            registered.as_deref(),
+                            &update.before,
+                            &update.after,
+                            cx,
+                        )
                     })
                     .map_err(|error| error.to_string())
                     .and_then(|result| result);
@@ -293,6 +305,7 @@ impl BlueprintEditorPanel {
     fn apply_ai_graph_update(
         &mut self,
         file_path: &std::path::Path,
+        registered: Option<&std::path::Path>,
         before: &graphy::GraphDescription,
         after: &graphy::GraphDescription,
         cx: &mut Context<Self>,
@@ -300,7 +313,7 @@ impl BlueprintEditorPanel {
         let Some(open_path) = self.current_class_path.as_deref() else {
             return Err(rust_i18n::t!("Blueprint.Error.NotLoaded").into_owned());
         };
-        if !crate::ai_tools::same_file_key(open_path, file_path) {
+        if Some(open_path) != registered {
             return Err(rust_i18n::t!(
                 "Blueprint.Error.WrongEditor",
                 requested = file_path.display(),
