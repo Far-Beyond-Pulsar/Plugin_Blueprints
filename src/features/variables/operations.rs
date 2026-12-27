@@ -11,6 +11,9 @@ use super::types::{ClassVariable, TypeItem, VariableDrag};
 use crate::editor::graph_canvas_panel::GraphCanvasPanel;
 use crate::editor::panel::BlueprintEditorPanel;
 use gpui::*;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
 
 impl BlueprintEditorPanel {
     /// Start creating a new variable
@@ -174,111 +177,144 @@ impl BlueprintEditorPanel {
             .as_ref()
             .ok_or_else(|| rust_i18n::t!("Blueprint.Error.NoClass").into_owned())?;
 
-        let vars_file = class_path.join("vars_save.json");
-        let json = serde_json::to_string_pretty(&self.class_variables)
-            .map_err(|e| rust_i18n::t!("Blueprint.Error.SerializeVariables", e = e).into_owned())?;
+        let mut writes = vars_writes();
+        *writes.entry(class_path.clone()).or_default() += 1;
+        write_vars_file(class_path, &self.class_variables)
+    }
+}
 
-        engine_fs::virtual_fs::write_file(&vars_file, json.as_bytes())
-            .map_err(|e| rust_i18n::t!("Blueprint.Error.WriteVarsSave", e = e).into_owned())?;
+/// How many times this process has saved each class's `vars_save.json`. Locked
+/// while the file is written, so that a write from an older copy of the
+/// variables (a Rust export, in its task) cannot replace a newer one.
+static VARS_WRITES: Mutex<BTreeMap<PathBuf, u64>> = Mutex::new(BTreeMap::new());
 
-        Ok(())
+pub(crate) fn vars_writes() -> MutexGuard<'static, BTreeMap<PathBuf, u64>> {
+    VARS_WRITES
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+}
+
+/// The count of saves of `class_path`'s variables, to take with a copy of them.
+pub(crate) fn variables_revision(class_path: &Path) -> u64 {
+    vars_writes().get(class_path).copied().unwrap_or_default()
+}
+
+/// Save the copy of the variables taken at `revision`, unless they have been
+/// saved since: the file then holds newer ones.
+pub(crate) fn save_variables_unless_saved_since(
+    class_path: &Path,
+    variables: &[ClassVariable],
+    revision: u64,
+) -> Result<(), String> {
+    let writes = vars_writes();
+    if writes.get(class_path).copied().unwrap_or_default() != revision {
+        return Ok(());
+    }
+    write_vars_file(class_path, variables)
+}
+
+fn write_vars_file(class_path: &Path, variables: &[ClassVariable]) -> Result<(), String> {
+    let vars_file = class_path.join("vars_save.json");
+    let json = serde_json::to_string_pretty(variables)
+        .map_err(|e| rust_i18n::t!("Blueprint.Error.SerializeVariables", e = e).into_owned())?;
+
+    engine_fs::virtual_fs::write_file(&vars_file, json.as_bytes())
+        .map_err(|e| rust_i18n::t!("Blueprint.Error.WriteVarsSave", e = e).into_owned())?;
+
+    Ok(())
+}
+
+/// Generate vars/mod.rs from `variables`.
+pub(crate) fn write_vars_module(
+    class_path: &Path,
+    variables: &[ClassVariable],
+) -> Result<(), String> {
+    let vars_dir = class_path.join("vars");
+    engine_fs::virtual_fs::create_dir_all(&vars_dir)
+        .map_err(|e| rust_i18n::t!("Blueprint.Error.CreateVarsDir", e = e).into_owned())?;
+
+    let mut code = String::new();
+    code.push_str("//! Auto-generated variables module\n");
+    code.push_str("//! DO NOT EDIT MANUALLY - YOUR CHANGES WILL BE OVERWRITTEN\n\n");
+
+    let sanitized_vars: Vec<(String, String, Option<String>)> = variables
+        .iter()
+        .map(|v| {
+            let rust_type = sanitize_rust_type(&v.var_type).to_string();
+            (v.name.clone(), rust_type, v.default_value.clone())
+        })
+        .collect();
+
+    let needs_refcell = sanitized_vars.iter().any(|(_, t, _)| {
+        !matches!(
+            t.as_str(),
+            "i32"
+                | "i64"
+                | "u32"
+                | "u64"
+                | "f32"
+                | "f64"
+                | "bool"
+                | "char"
+                | "usize"
+                | "isize"
+                | "i8"
+                | "i16"
+                | "u8"
+                | "u16"
+        )
+    });
+
+    code.push_str("use std::cell::Cell;\n");
+    if needs_refcell {
+        code.push_str("use std::cell::RefCell;\n");
+    }
+    code.push_str("\n");
+
+    for (name, rust_type, default_value) in &sanitized_vars {
+        let default = if let Some(d) = default_value {
+            rust_literal(rust_type, d)
+        } else {
+            match rust_type.as_str() {
+                "i32" | "i64" | "u32" | "u64" | "f32" | "f64" | "i8" | "i16" | "u8" | "u16"
+                | "usize" | "isize" => "0".to_string(),
+                "bool" => "false".to_string(),
+                "&str" => "\"\"".to_string(),
+                "String" => "String::new()".to_string(),
+                _ => "Default::default()".to_string(),
+            }
+        };
+
+        let use_cell = matches!(
+            rust_type.as_str(),
+            "i32"
+                | "i64"
+                | "u32"
+                | "u64"
+                | "f32"
+                | "f64"
+                | "bool"
+                | "char"
+                | "usize"
+                | "isize"
+                | "i8"
+                | "i16"
+                | "u8"
+                | "u16"
+        );
+
+        let cell_type = if use_cell { "Cell" } else { "RefCell" };
+        code.push_str(&format!(
+            "thread_local! {{\n    pub static {}: {cell_type}::<{rust_type}> = {cell_type}::new({default});\n}}\n\n",
+            name.to_uppercase(),
+        ));
     }
 
-    /// Generate vars/mod.rs from current variables
-    pub(crate) fn generate_vars_module(&self) -> Result<(), String> {
-        let class_path = self
-            .current_class_path
-            .as_ref()
-            .ok_or_else(|| rust_i18n::t!("Blueprint.Error.NoClass").into_owned())?;
+    let vars_mod_file = vars_dir.join("mod.rs");
+    engine_fs::virtual_fs::write_file(&vars_mod_file, code.as_bytes())
+        .map_err(|e| rust_i18n::t!("Blueprint.Error.WriteVarsModule", e = e).into_owned())?;
 
-        let vars_dir = class_path.join("vars");
-        engine_fs::virtual_fs::create_dir_all(&vars_dir)
-            .map_err(|e| rust_i18n::t!("Blueprint.Error.CreateVarsDir", e = e).into_owned())?;
-
-        let mut code = String::new();
-        code.push_str("//! Auto-generated variables module\n");
-        code.push_str("//! DO NOT EDIT MANUALLY - YOUR CHANGES WILL BE OVERWRITTEN\n\n");
-
-        let sanitized_vars: Vec<(String, String, Option<String>)> = self
-            .class_variables
-            .iter()
-            .map(|v| {
-                let rust_type = sanitize_rust_type(&v.var_type).to_string();
-                (v.name.clone(), rust_type, v.default_value.clone())
-            })
-            .collect();
-
-        let needs_refcell = sanitized_vars.iter().any(|(_, t, _)| {
-            !matches!(
-                t.as_str(),
-                "i32"
-                    | "i64"
-                    | "u32"
-                    | "u64"
-                    | "f32"
-                    | "f64"
-                    | "bool"
-                    | "char"
-                    | "usize"
-                    | "isize"
-                    | "i8"
-                    | "i16"
-                    | "u8"
-                    | "u16"
-            )
-        });
-
-        code.push_str("use std::cell::Cell;\n");
-        if needs_refcell {
-            code.push_str("use std::cell::RefCell;\n");
-        }
-        code.push_str("\n");
-
-        for (name, rust_type, default_value) in &sanitized_vars {
-            let default = if let Some(d) = default_value {
-                rust_literal(rust_type, d)
-            } else {
-                match rust_type.as_str() {
-                    "i32" | "i64" | "u32" | "u64" | "f32" | "f64" | "i8" | "i16" | "u8" | "u16"
-                    | "usize" | "isize" => "0".to_string(),
-                    "bool" => "false".to_string(),
-                    "&str" => "\"\"".to_string(),
-                    "String" => "String::new()".to_string(),
-                    _ => "Default::default()".to_string(),
-                }
-            };
-
-            let use_cell = matches!(
-                rust_type.as_str(),
-                "i32"
-                    | "i64"
-                    | "u32"
-                    | "u64"
-                    | "f32"
-                    | "f64"
-                    | "bool"
-                    | "char"
-                    | "usize"
-                    | "isize"
-                    | "i8"
-                    | "i16"
-                    | "u8"
-                    | "u16"
-            );
-
-            let cell_type = if use_cell { "Cell" } else { "RefCell" };
-            code.push_str(&format!(
-                "thread_local! {{\n    pub static {}: {cell_type}::<{rust_type}> = {cell_type}::new({default});\n}}\n\n",
-                name.to_uppercase(),
-            ));
-        }
-
-        let vars_mod_file = vars_dir.join("mod.rs");
-        engine_fs::virtual_fs::write_file(&vars_mod_file, code.as_bytes())
-            .map_err(|e| rust_i18n::t!("Blueprint.Error.WriteVarsModule", e = e).into_owned())?;
-
-        Ok(())
-    }
+    Ok(())
 }
 
 // ── Canvas-side variable operations (drag, node creation) ──────────────────────
@@ -390,7 +426,7 @@ fn rust_literal(rust_type: &str, value: &str) -> String {
 ///
 /// Old editor versions stored the full `DataType` debug/serde representation in
 /// `var_type`. This function extracts just the Rust-compatible type name so that
-/// `generate_vars_module` always emits valid code.
+/// `write_vars_module` always emits valid code.
 fn sanitize_rust_type(raw: &str) -> &str {
     let t = raw.trim();
 
