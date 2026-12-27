@@ -18,6 +18,7 @@ use ui::{
 use super::tabs::{GraphTab, TabDoc};
 use crate::core::{events::*, types::*};
 use crate::editor::graph_canvas_panel::GraphCanvasPanel;
+use crate::editor::viewport_panel::ViewportPanel;
 use crate::editor::workspace_panels::FindPanel;
 
 use crate::features::variables::ClassVariable;
@@ -53,6 +54,8 @@ pub struct BlueprintEditorPanel {
     // Workspace with full docking support
     pub(super) workspace: Option<Entity<ui::workspace::Workspace>>,
     pub(super) find_panel: Option<Entity<FindPanel>>,
+    /// Told when the editor's tab is left, which the inner dock is not.
+    pub(super) viewport_panel: Option<Entity<ViewportPanel>>,
 
     // File I/O
     pub current_class_path: Option<std::path::PathBuf>,
@@ -570,6 +573,7 @@ impl BlueprintEditorPanel {
             implemented_trait_picker,
             workspace: None, // Will be initialized in render
             find_panel: None,
+            viewport_panel: None,
             current_class_path: None,
             tab_title: None,
             file_loading: false,
