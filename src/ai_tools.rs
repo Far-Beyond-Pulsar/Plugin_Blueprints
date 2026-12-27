@@ -364,11 +364,19 @@ fn with_session<R>(f: impl FnOnce(&BlueprintAiSession) -> Result<R>) -> Result<R
     f(session)
 }
 
+/// One editing call at a time, from its read of the canvas to the editor's
+/// answer: two at once would start from the same graph. The UI thread never
+/// takes this, so waiting for it under this lock cannot stop both.
+static EDITS: Mutex<()> = Mutex::new(());
+
 fn with_session_mut<R>(f: impl FnOnce(&mut BlueprintAiSession) -> Result<R>) -> Result<R> {
+    let _edit = EDITS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     refresh_session()?;
-    // The edit is made on a copy and the lock released: the UI thread takes it
-    // too (an editor opening or reloading), so waiting for that thread while
-    // holding it would stop both.
+    // The edit is made on a copy and the state lock released: the UI thread
+    // takes it too (an editor opening or reloading), so waiting for that thread
+    // while holding it would stop both.
     let (key, route, mut session) = {
         let guard = state()
             .lock()
