@@ -112,3 +112,7 @@ parking_lot = "0.12"
 
 [lints]
 workspace = true
+
+[dev-dependencies.gpui-ce]
+workspace = true
+features = ["test-support"]
