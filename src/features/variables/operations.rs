@@ -431,7 +431,10 @@ mod default_literal_tests {
     #[test]
     fn a_text_default_is_quoted_once_and_numbers_are_left() {
         assert_eq!(super::rust_literal("String", "hi"), "String::from(\"hi\")");
-        assert_eq!(super::rust_literal("String", "\"hi\""), "String::from(\"hi\")");
+        assert_eq!(
+            super::rust_literal("String", "\"hi\""),
+            "String::from(\"hi\")"
+        );
         assert_eq!(super::rust_literal("&str", "hi"), "\"hi\"");
         assert_eq!(super::rust_literal("i32", "4"), "4");
     }

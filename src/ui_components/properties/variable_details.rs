@@ -52,8 +52,19 @@ impl PropertiesRenderer {
         let written = crate::core::types::is_text(&var.var_type)
             || matches!(
                 var.var_type.as_str(),
-                "bool" | "i8" | "i16" | "i32" | "i64" | "isize" | "u8" | "u16" | "u32" | "u64"
-                    | "usize" | "f32" | "f64"
+                "bool"
+                    | "i8"
+                    | "i16"
+                    | "i32"
+                    | "i64"
+                    | "isize"
+                    | "u8"
+                    | "u16"
+                    | "u32"
+                    | "u64"
+                    | "usize"
+                    | "f32"
+                    | "f64"
             );
         if !written {
             let value = var.default_value.clone().unwrap_or_else(|| "—".to_string());
