@@ -13,7 +13,8 @@ provides = [
     "5e0f6c1a-7b3d-4c9e-8a21-3d4f9b6a1c77",
   ] },
 ]
-requires = []
+# The Viewport tab lights the class with a LightComponent.
+requires = [{ id = "pulsar.lights.classes" }]
 
 # The plugin's root crate (the package in this directory): the one place it
 # registers everything it contributes. An editor tool: a game never links it.
