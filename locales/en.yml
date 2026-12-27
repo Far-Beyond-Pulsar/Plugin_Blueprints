@@ -284,7 +284,6 @@ Blueprint.Error.NoClassForTraits: "No class loaded — cannot resolve Blueprint 
 Blueprint.Error.NoProjectRoot: "Could not determine project root to resolve Blueprint traits"
 Blueprint.Error.NoMainTab: "No main graph tab found"
 Blueprint.Error.NoMainGraph: "The main graph is not available"
-Blueprint.Error.NoPrefabLoadPath: "No class path available for prefab load"
 Blueprint.Error.NoPrefabSavePath: "No class path available for prefab save"
 Blueprint.Error.NoClass: "No class currently loaded"
 Blueprint.Error.NoAutosavePath: "No file path set - cannot load autosave"
