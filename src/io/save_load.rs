@@ -321,7 +321,9 @@ impl BlueprintEditorPanel {
             return;
         }
 
-        if self.is_saving {
+        // Until the class's files arrive the editor holds no document to
+        // write: saving now would replace the file with an empty graph.
+        if self.is_saving || self.file_loading {
             return;
         }
 
@@ -610,33 +612,98 @@ impl BlueprintEditorPanel {
             self.current_class_path
         );
         if let Some(path) = self.get_graph_file_path() {
-            match self.load_from_path(&path, window, cx) {
-                Ok(()) => {
-                    tracing::info!(">>> plugin_reload: SUCCESS reloaded from {:?}", path);
-                    self.is_dirty = false;
+            self.read_document(path, window.window_handle(), cx);
+        } else {
+            tracing::warn!(">>> plugin_reload: No file path set");
+        }
+    }
 
-                    // Clear dirty flags for all tabs after reload
+    pub(crate) fn read_task() -> editor_task_queue::TaskDescription {
+        editor_task_queue::TaskDescription::new(
+            rust_i18n::t!("Blueprint.Load.Loading").to_string(),
+            "Blueprints",
+            editor_task_queue::TaskDuration::Short,
+        )
+    }
+
+    /// Read the graph at `path`, its prefab sidecar and the macro libraries
+    /// in a task, and show them when they arrive. A newer read replaces an
+    /// older one, and closing the editor drops it.
+    pub(crate) fn read_document(
+        &mut self,
+        path: PathBuf,
+        window: AnyWindowHandle,
+        cx: &mut Context<Self>,
+    ) {
+        use ui_common::in_task::InTask as _;
+
+        self.file_loading = true;
+        self.reading = Some(cx.in_task(
+            Self::read_task(),
+            move |_| {
+                // The first canvas asks for the node definitions, which read
+                // the libraries too.
+                crate::core::definitions::NodeDefinitions::load();
+                (
+                    Self::read_blueprint_files(&path),
+                    crate::io::libraries::load_all(),
+                )
+            },
+            move |_, (loaded, libraries), cx| {
+                // Showing it needs the window, which this update does not hold.
+                let editor = cx.entity().downgrade();
+                cx.defer(move |cx| {
+                    let _ = window.update(cx, |_, window, cx| {
+                        let _ = editor.update(cx, |editor, cx| {
+                            editor.show_document(loaded, libraries, window, cx)
+                        });
+                    });
+                });
+            },
+        ));
+        cx.notify();
+    }
+
+    fn show_document(
+        &mut self,
+        loaded: Result<LoadedBlueprint, String>,
+        libraries: graphy_blueprint::LibraryManager,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.file_loading = false;
+        self.library_manager = libraries;
+        match loaded.and_then(|loaded| self.apply_loaded_asset(loaded, window, cx)) {
+            Ok(()) => {
+                self.load_error = None;
+                if self.shown {
+                    // A reload: what was edited is gone.
+                    self.is_dirty = false;
                     for tab in &mut self.open_tabs {
                         tab.is_dirty = false;
                     }
                     for (_, canvas) in &self.graph_panels {
                         canvas.update(cx, |canvas, _| canvas.is_dirty = false);
                     }
-
-                    cx.notify();
-                }
-                Err(e) => {
-                    tracing::error!(">>> plugin_reload: FAILED: {}", e);
-                    self.compilation_status.state = CompilationState::Error;
-                    self.compilation_status.message =
-                        rust_i18n::t!("Blueprint.Save.ReloadFailed", error = e.to_string())
-                            .to_string();
-                    cx.notify();
+                } else {
+                    self.shown = true;
+                    if let Some(class) = self.current_class_path.clone() {
+                        self.attach_ai_graph_updates(class, window.window_handle(), cx);
+                    }
                 }
             }
-        } else {
-            tracing::warn!(">>> plugin_reload: No file path set");
+            Err(error) if self.shown => {
+                tracing::error!("Failed to reload blueprint: {error}");
+                self.compilation_status.state = CompilationState::Error;
+                self.compilation_status.message =
+                    rust_i18n::t!("Blueprint.Save.ReloadFailed", error = error).to_string();
+            }
+            Err(error) => {
+                tracing::error!("Failed to load blueprint: {error}");
+                self.load_error = Some(error);
+            }
         }
+        cx.notify();
     }
 
     /// Save blueprint to a specific path
@@ -1089,5 +1156,72 @@ impl BlueprintEditorPanel {
             .and_then(|name| name.to_str())
             .map(|name| name.to_string());
         self.current_class_path = Some(class_path);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // Named one by one: a glob would bring in gpui's own `test` attribute.
+    use super::{formats, serialize_blueprint_asset, BlueprintEditorPanel, CompilationState};
+    use gpui::AppContext as _;
+
+    fn until_read(panel: &gpui::Entity<BlueprintEditorPanel>, cx: &mut gpui::TestAppContext) {
+        for _ in 0..1000 {
+            cx.run_until_parked();
+            if !panel.read_with(cx, |panel, _| panel.file_loading) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("the class was never read");
+    }
+
+    #[gpui::test]
+    fn a_class_is_read_in_a_task_when_opened_and_reloaded(cx: &mut gpui::TestAppContext) {
+        cx.executor().allow_parking();
+        cx.update(ui::init);
+        let class = std::env::temp_dir()
+            .join(format!("blueprint_open_{}", std::process::id()))
+            .join("Door.class");
+        std::fs::create_dir_all(&class).unwrap();
+        let graph_file = class.join("graph_save.json");
+        let asset = formats::BlueprintAsset {
+            format_version: formats::current_format_version(),
+            main_graph: graphy::GraphDescription::new("EventGraph"),
+            subgraphs: Vec::new(),
+            local_events: Vec::new(),
+            variables: Vec::new(),
+            editor_state: None,
+            blueprint_metadata: Default::default(),
+        };
+        std::fs::write(&graph_file, serialize_blueprint_asset(&asset).unwrap()).unwrap();
+
+        let window = cx.add_window(|_, _| gpui::Empty);
+        let panel = window
+            .update(cx, |_, window, cx| {
+                cx.new(|cx| BlueprintEditorPanel::new_with_path(class.clone(), window, cx).unwrap())
+            })
+            .unwrap();
+        assert!(panel.read_with(cx, |panel, _| panel.file_loading));
+        until_read(&panel, cx);
+        assert!(panel.read_with(cx, |panel, _| panel.load_error.is_none() && panel.shown));
+
+        std::fs::remove_file(&graph_file).unwrap();
+        window
+            .update(cx, |_, window, cx| {
+                panel.update(cx, |panel, cx| panel.plugin_reload(window, cx))
+            })
+            .unwrap();
+        assert!(panel.read_with(cx, |panel, _| panel.file_loading));
+        until_read(&panel, cx);
+        // The graph shown stays, and the failure is reported.
+        panel.read_with(cx, |panel, _| {
+            assert!(panel.load_error.is_none());
+            assert!(matches!(
+                panel.compilation_status.state,
+                CompilationState::Error
+            ));
+        });
+        let _ = std::fs::remove_dir_all(class.parent().unwrap());
     }
 }

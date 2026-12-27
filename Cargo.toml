@@ -107,3 +107,7 @@ pulsar_scenedb = { workspace = true }
 
 [lints]
 workspace = true
+
+[dev-dependencies.gpui-ce]
+workspace = true
+features = ["test-support"]

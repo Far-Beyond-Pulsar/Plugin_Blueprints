@@ -59,6 +59,12 @@ pub struct BlueprintEditorPanel {
     pub tab_title: Option<String>,
     /// Initial graph data is being read on the background executor.
     pub file_loading: bool,
+    /// The read of the class's files (or of the macro libraries) in flight.
+    /// A newer one replaces it; closing the editor drops it.
+    pub(crate) reading: Option<gpui::Task<()>>,
+    /// Whether the class has been shown once: a read that fails after that
+    /// keeps what is shown.
+    pub(crate) shown: bool,
     /// Set when a requested file could not be loaded. Failed opens render an
     /// explicit error state instead of presenting an empty, editable document.
     pub load_error: Option<String>,
@@ -326,7 +332,18 @@ impl BlueprintEditorPanel {
 
     /// Create a new blueprint editor panel
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::new_internal(None, window, cx)
+        use ui_common::in_task::InTask as _;
+
+        let mut panel = Self::new_internal(None, window, cx);
+        panel.reading = Some(cx.in_task(
+            Self::read_task(),
+            |_| crate::io::libraries::load_all(),
+            |panel, libraries, cx| {
+                panel.library_manager = libraries;
+                panel.refresh_canvases(cx);
+            },
+        ));
+        panel
     }
 
     /// Create a new blueprint editor panel with a file path (for plugin)
@@ -342,36 +359,12 @@ impl BlueprintEditorPanel {
         );
 
         let mut panel = Self::new_internal(Some(file_path.clone()), window, cx);
-        panel.file_loading = true;
         panel.set_path(file_path.clone());
-        let graph_file = file_path.join("graph_save.json");
-        let window_handle = window.window_handle();
-        cx.spawn(async move |this, cx| {
-            let parsed = cx
-                .background_executor()
-                .spawn(async move { Self::read_blueprint_files(&graph_file) })
-                .await;
-            let _ = cx.update_window(window_handle, |_, window, cx| {
-                let _ = this.update(cx, |panel, cx| {
-                    let result =
-                        parsed.and_then(|loaded| panel.apply_loaded_asset(loaded, window, cx));
-                    panel.file_loading = false;
-                    match result {
-                        Ok(()) => {
-                            panel.load_error = None;
-                            panel.attach_ai_graph_updates(file_path, window_handle, cx);
-                            log::info!("Loaded blueprint asynchronously");
-                        }
-                        Err(error) => {
-                            tracing::error!("Failed to load blueprint: {error}");
-                            panel.load_error = Some(error);
-                        }
-                    }
-                    cx.notify();
-                });
-            });
-        })
-        .detach();
+        panel.read_document(
+            file_path.join("graph_save.json"),
+            window.window_handle(),
+            cx,
+        );
 
         Ok(panel)
     }
@@ -387,28 +380,6 @@ impl BlueprintEditorPanel {
     ) -> Self {
         let mut panel = Self::new_internal(Some(file_path), window, cx);
         panel.load_error = Some(error);
-        panel
-    }
-
-    /// Create a new blueprint editor panel with a file to load
-    pub fn new_with_file(
-        file_path: std::path::PathBuf,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        let mut panel = Self::new_internal(Some(file_path.clone()), window, cx);
-
-        // Keep a failed open visibly distinct from a successfully loaded empty
-        // graph. The latter is a valid document; the former must not be edited
-        // or saved over the unreadable source.
-        match panel.load_blueprint(file_path.to_str().unwrap(), window, cx) {
-            Ok(()) => println!("Loaded blueprint from {:?}", file_path),
-            Err(error) => {
-                log::error!("Failed to load blueprint: {}", error);
-                panel.load_error = Some(error);
-            }
-        }
-
         panel
     }
 
@@ -572,6 +543,8 @@ impl BlueprintEditorPanel {
             current_class_path: None,
             tab_title: None,
             file_loading: false,
+            reading: None,
+            shown: false,
             load_error: None,
             class_variables: Vec::new(),
             selected_variable: None,
@@ -610,14 +583,8 @@ impl BlueprintEditorPanel {
             find_search_query: String::new(),
             find_output_scroll_handle: VirtualListScrollHandle::new(),
             find_output_scrollbar_state: ScrollbarState::default(),
-            library_manager: {
-                let mut lib_manager = LibraryManager::default();
-                if let Err(e) = lib_manager.load_all_libraries(crate::io::libraries::load_directory)
-                {
-                    eprintln!("Failed to load sub-graph libraries: {}", e);
-                }
-                lib_manager
-            },
+            // Read with the class, off this thread.
+            library_manager: LibraryManager::default(),
             subgraphs: Vec::new(),
             selected_macro: None,
             local_event_defs: Vec::new(),
@@ -1073,38 +1040,5 @@ impl BlueprintEditorPanel {
         cx.emit(ShowNodePickerRequest {
             graph_position: graph_pos,
         });
-    }
-
-    // ============================================================================
-    // File I/O Operations
-    // ============================================================================
-
-    /// Load blueprint from file.
-    /// Delegates to `load_from_path` which uses the authoritative format/legacy
-    /// pipeline and the clean `load_blueprint_asset` loader.
-    pub fn load_blueprint(
-        &mut self,
-        file_path: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Result<(), String> {
-        let path = std::path::PathBuf::from(file_path);
-        tracing::info!(
-            ">>> load_blueprint: file_path={:?}, current_class_path={:?}, open_tabs={}, graph_panels={}",
-            file_path, self.current_class_path, self.open_tabs.len(), self.graph_panels.len(),
-        );
-
-        self.load_from_path(&path, window, cx)?;
-
-        // Reload library manager so any library macros are available.
-        self.library_manager = graphy_blueprint::LibraryManager::default();
-        if let Err(e) = self
-            .library_manager
-            .load_all_libraries(crate::io::libraries::load_directory)
-        {
-            eprintln!("Failed to reload sub-graph libraries: {}", e);
-        }
-
-        Ok(())
     }
 }
