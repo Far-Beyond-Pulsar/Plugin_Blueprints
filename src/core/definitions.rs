@@ -65,9 +65,12 @@ pub struct PinDefinition {
 /// pulsar_std nodes no longer offered (see `populate_categories_from_metadata`).
 const RETIRED_NODES: [&str; 3] = ["emit_event", "on_event", "remove_event_listener"];
 
-/// Global node definitions (loaded once at startup)
-use std::sync::OnceLock;
-static NODE_DEFINITIONS: OnceLock<NodeDefinitions> = OnceLock::new();
+/// The node definitions for each set of natives the enabled plugins made.
+type MadeDefinitions = Vec<(
+    &'static pulsar_script_vm::NativeRegistry,
+    &'static NodeDefinitions,
+)>;
+static NODE_DEFINITIONS: std::sync::Mutex<MadeDefinitions> = std::sync::Mutex::new(Vec::new());
 
 pub(crate) fn extract_canonical_node_metadata(
 ) -> std::collections::HashMap<String, graphy::NodeMetadata> {
@@ -93,9 +96,17 @@ pub(crate) fn extract_canonical_node_metadata(
 }
 
 impl NodeDefinitions {
-    /// Get the global node definitions, loading them if necessary.
+    /// The node definitions of the engine and the enabled plugins, loaded the
+    /// first time these plugins are enabled together.
     pub fn load() -> &'static NodeDefinitions {
-        NODE_DEFINITIONS.get_or_init(|| {
+        let natives = crate::features::compilation::compiler::script_natives();
+        let mut all = NODE_DEFINITIONS
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        if let Some((_, made)) = all.iter().find(|(of, _)| std::ptr::eq(*of, natives)) {
+            return made;
+        }
+        let made: &'static NodeDefinitions = Box::leak(Box::new({
             // Load dynamic node definitions from the `pulsar_std` catalogue, then canonicalize type names.
             let metadata = extract_canonical_node_metadata();
 
@@ -107,7 +118,9 @@ impl NodeDefinitions {
 
             // Convert metadata to UI format (includes both regular nodes and sub-graphs)
             Self::from_node_metadata_and_libraries(metadata, lib_manager)
-        })
+        }));
+        all.push((natives, made));
+        made
     }
 
     fn from_node_metadata_and_libraries(
