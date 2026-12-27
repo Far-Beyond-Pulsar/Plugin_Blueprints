@@ -3,6 +3,15 @@ use engine_fs::virtual_fs;
 use graphy_blueprint::SubGraphLibrary;
 use std::path::Path;
 
+/// Every macro library the editor knows. Reads the disk.
+pub(crate) fn load_all() -> graphy_blueprint::LibraryManager {
+    let mut libraries = graphy_blueprint::LibraryManager::default();
+    if let Err(error) = libraries.load_all_libraries(load_directory) {
+        tracing::error!("Failed to load sub-graph libraries: {error}");
+    }
+    libraries
+}
+
 pub fn load_directory(path: &Path) -> Result<Vec<SubGraphLibrary>, Box<dyn std::error::Error>> {
     if !virtual_fs::exists(path)? {
         return Ok(Vec::new());

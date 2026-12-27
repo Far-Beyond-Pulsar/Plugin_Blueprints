@@ -769,6 +769,7 @@ impl Render for BlueprintEditorPanel {
                         div()
                             .absolute()
                             .inset_0()
+                            .occlude()
                             .flex()
                             .items_center()
                             .justify_center()
