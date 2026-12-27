@@ -366,73 +366,69 @@ fn with_session<R>(f: impl FnOnce(&BlueprintAiSession) -> Result<R>) -> Result<R
 
 fn with_session_mut<R>(f: impl FnOnce(&mut BlueprintAiSession) -> Result<R>) -> Result<R> {
     refresh_session()?;
+    // The edit is made on a copy and the lock released: the UI thread takes it
+    // too (an editor opening or reloading), so waiting for that thread while
+    // holding it would stop both.
+    let (key, route, mut session) = {
+        let guard = state()
+            .lock()
+            .map_err(|_| anyhow!("AI session state lock poisoned"))?;
+        let requested = requested_file(&guard)?;
+        let key =
+            resolve_session_key(&guard, &requested).ok_or_else(|| not_open(&guard, &requested))?;
+        let route =
+            guard.live_editors.get(&key).cloned().ok_or_else(|| {
+                anyhow!("No live Blueprint editor is attached to {}", key.display())
+            })?;
+        let session = guard
+            .sessions
+            .get(&key)
+            .cloned()
+            .ok_or_else(|| anyhow!("Blueprint is not open in editor: {}", key.display()))?;
+        (key, route, session)
+    };
+    let before = session.graph.clone();
+    // A call that fails here or below leaves the stored session as it was.
+    let result = f(&mut session)?;
+    if graphs_match(&session.graph, &before) {
+        store_session(&key, session.graph, session.dirty)?;
+        return Ok(result);
+    }
+    let (response, receiver) = smol::channel::bounded(1);
+    route
+        .send_blocking(AiGraphUpdate {
+            save: false,
+            read: false,
+            before,
+            after: session.graph,
+            response,
+        })
+        .map_err(|_| anyhow!("Live Blueprint editor is no longer available"))?;
+    let ack = receiver
+        .recv_blocking()
+        .map_err(|_| anyhow!("Live Blueprint editor did not acknowledge the AI edit"))?
+        .map_err(|error| anyhow!("Could not apply AI edit to live Blueprint: {error}"))?;
+    if ack.applied {
+        store_session(&key, ack.graph, session.dirty)?;
+        Ok(result)
+    } else {
+        store_session(&key, ack.graph, true)?;
+        Err(anyhow!(
+            "The live graph changed since the AI snapshot. The session was refreshed; retry the edit."
+        ))
+    }
+}
+
+/// Keep what a call made of the session `key`. Takes the state lock.
+fn store_session(key: &Path, graph: GraphDescription, dirty: bool) -> Result<()> {
     let mut guard = state()
         .lock()
         .map_err(|_| anyhow!("AI session state lock poisoned"))?;
-    let requested = requested_file(&guard)?;
-    let key =
-        resolve_session_key(&guard, &requested).ok_or_else(|| not_open(&guard, &requested))?;
-    let route = guard
-        .live_editors
-        .get(&key)
-        .cloned()
-        .ok_or_else(|| anyhow!("No live Blueprint editor is attached to {}", key.display()))?;
-    let session = guard
-        .sessions
-        .get_mut(&key)
-        .ok_or_else(|| anyhow!("Blueprint is not open in editor: {}", key.display()))?;
-    let before = session.graph.clone();
-    let was_dirty = session.dirty;
-    let result = match f(session) {
-        Ok(result) => result,
-        Err(error) => {
-            session.graph = before;
-            session.dirty = was_dirty;
-            return Err(error);
-        }
-    };
-    if !graphs_match(&session.graph, &before) {
-        let (response, receiver) = smol::channel::bounded(1);
-        if route
-            .send_blocking(AiGraphUpdate {
-                save: false,
-                read: false,
-                before: before.clone(),
-                after: session.graph.clone(),
-                response,
-            })
-            .is_err()
-        {
-            session.graph = before;
-            session.dirty = was_dirty;
-            return Err(anyhow!("Live Blueprint editor is no longer available"));
-        }
-        match receiver.recv_blocking() {
-            Ok(Ok(ack)) if ack.applied => {
-                session.graph = ack.graph;
-            }
-            Ok(Ok(ack)) => {
-                session.graph = ack.graph;
-                session.dirty = true;
-                return Err(anyhow!("The live graph changed since the AI snapshot. The session was refreshed; retry the edit."));
-            }
-            Ok(Err(error)) => {
-                session.graph = before;
-                session.dirty = was_dirty;
-                return Err(anyhow!(
-                    "Could not apply AI edit to live Blueprint: {error}"
-                ));
-            }
-            Err(_) => {
-                session.graph = before;
-                session.dirty = was_dirty;
-                return Err(anyhow!(
-                    "Live Blueprint editor did not acknowledge the AI edit"
-                ));
-            }
-        }
+    if let Some(session) = guard.sessions.get_mut(key) {
+        session.graph = graph;
+        session.dirty = dirty;
     }
-    Ok(result)
+    Ok(())
 }
 
 fn requested_file(guard: &RuntimeState) -> Result<PathBuf> {

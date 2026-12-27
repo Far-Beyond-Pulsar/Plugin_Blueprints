@@ -1268,6 +1268,60 @@ mod tests {
         }
         panel.update(cx, |panel, _| panel.file_loading = false);
 
+        // While a call waits for the editor to apply its edit, the UI thread
+        // can still take the tools' lock, as an editor opening there does.
+        let (route, requests) = smol::channel::unbounded();
+        let fake = std::env::temp_dir().join(format!("bp_lock_{}.class", std::process::id()));
+        let receiver = crate::ai_tools::register_live_editor(
+            fake.clone(),
+            graphy::GraphDescription::new("EventGraph"),
+            Default::default(),
+        );
+        let file = fake.clone();
+        let worker = std::thread::spawn(move || {
+            crate::ai_tools::execute_compiled_tool(
+                &file,
+                "blueprint_add_comment",
+                serde_json::json!({ "text": "held", "x": 0.0, "y": 0.0 }),
+            )
+            .map_err(|error| error.to_string())
+        });
+        let read = receiver.recv_blocking().unwrap();
+        smol::block_on(read.respond(Ok(crate::ai_tools::AiGraphUpdateAck {
+            graph: graphy::GraphDescription::new("EventGraph"),
+            applied: true,
+        })));
+        let edit = receiver.recv_blocking().unwrap();
+        assert!(!edit.read);
+        let other = fake.clone();
+        let opening = std::thread::spawn(move || {
+            let _requests = crate::ai_tools::register_live_editor(
+                other,
+                graphy::GraphDescription::new("EventGraph"),
+                Default::default(),
+            );
+            let _ = route.send_blocking(());
+        });
+        let mut registered = false;
+        for _ in 0..1000 {
+            if requests.try_recv().is_ok() {
+                registered = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(
+            registered,
+            "the tools' lock is held while the editor answers"
+        );
+        let graph = edit.after.clone();
+        smol::block_on(edit.respond(Ok(crate::ai_tools::AiGraphUpdateAck {
+            graph,
+            applied: true,
+        })));
+        worker.join().unwrap().unwrap();
+        opening.join().unwrap();
+
         std::fs::remove_file(&graph_file).unwrap();
         window
             .update(cx, |_, window, cx| {
