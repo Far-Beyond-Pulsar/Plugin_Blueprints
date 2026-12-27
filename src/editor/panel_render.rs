@@ -40,6 +40,12 @@ impl Panel for BlueprintEditorPanel {
         self.has_unsaved_changes(cx)
     }
 
+    fn set_active(&mut self, active: bool, _window: &mut Window, cx: &mut App) {
+        if let Some(viewport) = &self.viewport_panel {
+            viewport.update(cx, |viewport, cx| viewport.set_editor_shown(active, cx));
+        }
+    }
+
     fn title(&self, _window: &Window, _cx: &App) -> AnyElement {
         h_flex()
             .gap_2()

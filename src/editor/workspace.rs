@@ -98,6 +98,7 @@ impl BlueprintEditorPanel {
 
             // The class's 3D view stands before its graphs; a graph opens in front.
             let viewport_panel = cx.new(|cx| ViewportPanel::new(editor_weak.clone(), cx));
+            self.viewport_panel = Some(viewport_panel.clone());
             let center = DockItem::tabs(
                 std::iter::once(Arc::new(viewport_panel) as Arc<dyn ui::dock::PanelView>)
                     .chain(center_panels.iter().map(|(_, panel)| {

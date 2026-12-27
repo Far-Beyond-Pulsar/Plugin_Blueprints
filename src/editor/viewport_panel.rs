@@ -22,6 +22,11 @@ pub struct ViewportPanel {
     editor: WeakEntity<BlueprintEditorPanel>,
     focus_handle: FocusHandle,
     view: Entity<PreviewView>,
+    /// Whether this tab is in front in the editor's own dock.
+    tab_active: bool,
+    /// Whether the editor's tab is in front. The inner dock is not told when
+    /// it is not, so the editor says so ([`Self::set_editor_shown`]).
+    editor_shown: bool,
     /// The instance in the view's scene.
     root: Option<SceneEntity>,
     /// Fingerprint of the components the scene holds, or last failed to.
@@ -75,6 +80,8 @@ impl ViewportPanel {
             editor,
             focus_handle: cx.focus_handle(),
             view,
+            tab_active: true,
+            editor_shown: true,
             root: None,
             built: None,
             module: None,
@@ -86,6 +93,24 @@ impl ViewportPanel {
             history: Default::default(),
             adopted: false,
         }
+    }
+
+    /// Whether the view is on screen.
+    fn shown(&self) -> bool {
+        self.tab_active && self.editor_shown
+    }
+
+    /// The editor's tab came to the front or left it. A view that is not on
+    /// screen draws nothing, and its renderer can be freed while a game plays
+    /// in the editor.
+    pub(crate) fn set_editor_shown(&mut self, shown: bool, cx: &mut App) {
+        self.editor_shown = shown;
+        self.follow_shown(cx);
+    }
+
+    fn follow_shown(&self, cx: &mut App) {
+        let shown = self.shown();
+        self.view.update(cx, |view, cx| view.set_visible(shown, cx));
     }
 
     /// The editor's selected component, by slot.
@@ -358,8 +383,9 @@ impl ViewportPanel {
             self.view.update(cx, |view, cx| {
                 view.look_at(glam::Vec3::new(0.0, 1.0, 0.0), 2.0, cx);
                 view.set_scene(preview, cx);
-                view.set_visible(true, cx);
             });
+            // The tab may have been left while the scene was being made.
+            self.follow_shown(cx);
             self.built = Some(made.built);
             return;
         }
@@ -403,8 +429,8 @@ impl Panel for ViewportPanel {
 
     fn set_active(&mut self, active: bool, _window: &mut Window, cx: &mut App) {
         // A view with no scene yet keeps the flag and uses it when one comes.
-        self.view
-            .update(cx, |view, cx| view.set_visible(active, cx));
+        self.tab_active = active;
+        self.follow_shown(cx);
     }
 }
 
@@ -493,5 +519,44 @@ impl Render for ViewportPanel {
             .bg(cx.theme().background)
             .child(tools)
             .child(picture)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // Named one by one: a glob would bring in gpui's own `test` attribute.
+    use super::BlueprintEditorPanel;
+    use gpui::AppContext as _;
+    use ui::dock::Panel as _;
+
+    #[gpui::test]
+    fn the_view_is_hidden_with_its_tab_and_with_the_editors(cx: &mut gpui::TestAppContext) {
+        cx.executor().allow_parking();
+        cx.update(ui::init);
+        let window = cx.add_window(|_, _| gpui::Empty);
+        window
+            .update(cx, |_, window, cx| {
+                let editor = cx.new(|cx| BlueprintEditorPanel::new(window, cx));
+                editor.update(cx, |editor, cx| editor.initialize_workspace(window, cx));
+                let viewport = editor
+                    .read(cx)
+                    .viewport_panel
+                    .clone()
+                    .expect("the workspace has a viewport tab");
+
+                // The editor's tab is left (Play opens the Game tab).
+                editor.update(cx, |editor, cx| editor.set_active(false, window, cx));
+                assert!(!viewport.read(cx).shown());
+                editor.update(cx, |editor, cx| editor.set_active(true, window, cx));
+                assert!(viewport.read(cx).shown());
+
+                // A graph is opened over the viewport tab: coming back to the
+                // editor must not show the view behind it.
+                viewport.update(cx, |viewport, cx| viewport.set_active(false, window, cx));
+                editor.update(cx, |editor, cx| editor.set_active(false, window, cx));
+                editor.update(cx, |editor, cx| editor.set_active(true, window, cx));
+                assert!(!viewport.read(cx).shown());
+            })
+            .unwrap();
     }
 }
