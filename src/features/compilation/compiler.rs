@@ -233,6 +233,7 @@ impl CompileInput {
         // The host owns the one-language rule: a class that is another
         // language's (or two) is refused before anything is overwritten.
         pulsar_class::check_owned(&class_path, crate::LANGUAGE_ID)?;
+        let files_before = crate::features::class_dirs::files_hash(&class_path);
         let (module, inputs) = self.compile().inspect_err(|_| {
             // Never leave a module from an older graph behind.
             crate::features::class_dirs::remove_module(&class_path);
@@ -241,8 +242,12 @@ impl CompileInput {
         let json = module
             .to_json()
             .map_err(|e| rust_i18n::t!("Blueprint.Error.SerialiseModule", e = e).into_owned())?;
-        let out_path =
-            crate::features::class_dirs::store_module(&class_path, json.as_bytes(), &inputs)?;
+        let out_path = crate::features::class_dirs::store_module_compiled_since(
+            &class_path,
+            json.as_bytes(),
+            &inputs,
+            &files_before,
+        )?;
         tracing::info!("Script module written to {}", out_path.display());
         crate::features::events::asset_events::record_dependencies(&class_path, &inputs.assets);
         Ok(out_path)
@@ -783,7 +788,14 @@ impl BlueprintEditorPanel {
             let compile_result = match build {
                 Ok(Build::Done(path)) => Ok(path),
                 Ok(Build::ScriptModule(input)) => {
-                    write_script_module_in_task(input).await.map(Some)
+                    let class_dir = input.class_path.clone();
+                    write_script_module_in_task(input).await.map(|path| {
+                        // Published here: the panel may have closed while it
+                        // compiled. Placed instances and a running game reload
+                        // the class.
+                        crate::features::prefabs::publish_class_updated(&class_dir);
+                        Some(path)
+                    })
                 }
                 Err(error) => Err(error),
             };
@@ -838,9 +850,11 @@ impl BlueprintEditorPanel {
                             progress: 1.0,
                             is_compiling: false,
                         };
-                        // The module is written: placed instances and a
-                        // running game reload the class.
-                        if let Some(class_dir) = panel.current_class_path.clone() {
+                        // The Rust export is written; a script module was
+                        // published when its task ended.
+                        if let (CompileMode::DirectRust, Some(class_dir)) =
+                            (&compile_mode, panel.current_class_path.clone())
+                        {
                             crate::features::prefabs::publish_class_updated(&class_dir);
                         }
 

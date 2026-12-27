@@ -165,6 +165,32 @@ pub fn store_module(
     store.write(&entry, LANGUAGE_ID, source_hash(dir, inputs), module_json)
 }
 
+/// The hash of the class's own files as they are now: taken before a compile
+/// that runs off the UI thread, for [`store_module_compiled_since`].
+pub fn files_hash(dir: &Path) -> String {
+    pulsar_class::modules::source_hash_with(&source_files(dir), "")
+}
+
+/// [`store_module`] for a compile that began when the files hashed to
+/// `files_before`. A save made while it ran is not in the module, so the
+/// module is then recorded as coming from the older files: it reads as stale
+/// and is compiled again.
+pub fn store_module_compiled_since(
+    dir: &Path,
+    module_json: &[u8],
+    inputs: &ModuleInputs,
+    files_before: &str,
+) -> Result<PathBuf, String> {
+    let (entry, store) =
+        class_and_store(dir).ok_or_else(|| format!("{} is in no project", dir.display()))?;
+    let hash = if files_hash(dir) == files_before {
+        source_hash(dir, inputs)
+    } else {
+        files_before.to_owned()
+    };
+    store.write(&entry, LANGUAGE_ID, hash, module_json)
+}
+
 /// Whether `dir`'s stored module was compiled from the class's files as they
 /// are now and from `inputs`.
 pub fn module_is_current(dir: &Path, inputs: &ModuleInputs) -> bool {
@@ -183,6 +209,26 @@ pub fn remove_module(dir: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_module_compiled_across_a_save_reads_as_stale() {
+        let root = std::env::temp_dir().join(format!("bp_stale_module_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let class = root.join("Door.class");
+        std::fs::create_dir_all(root.join("Pulsar")).unwrap();
+        std::fs::create_dir_all(&class).unwrap();
+        std::fs::write(class.join(GRAPH_FILE), "{}").unwrap();
+        let inputs = ModuleInputs::default();
+
+        let before = files_hash(&class);
+        store_module_compiled_since(&class, b"{}", &inputs, &before).unwrap();
+        assert!(module_is_current(&class, &inputs));
+
+        std::fs::write(class.join(GRAPH_FILE), "{ }").unwrap();
+        store_module_compiled_since(&class, b"{}", &inputs, &before).unwrap();
+        assert!(!module_is_current(&class, &inputs));
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn class_folders_anywhere_in_the_project_are_found_and_named_without_extension() {
