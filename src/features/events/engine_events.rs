@@ -209,10 +209,6 @@ fn read_input_events(root: &Path) -> Vec<EventDescriptor> {
         .collect()
 }
 
-/// How long a read of the project's input actions is reused: the palette and
-/// every compile ask, and the project is not walked each time.
-const INPUT_CACHE: std::time::Duration = std::time::Duration::from_secs(3);
-
 /// Input action events of the project the class at `class_path` belongs to,
 /// one "On" node per phase of every action: a character Blueprint handles
 /// `input::Move.triggered` here, with `Self` scope (the first field is
@@ -240,21 +236,24 @@ fn input_palette_events<'a>(
         .collect()
 }
 
-/// The descriptors of [`input_events`], not yet converted.
+/// The descriptors of [`input_events`], not yet converted. The palette and
+/// every compile ask: the project is walked again only once one of its files
+/// changed.
 fn input_descriptors(class_path: Option<&Path>) -> Vec<EventDescriptor> {
     use std::sync::Mutex;
-    use std::time::Instant;
-    static CACHE: Mutex<Option<(PathBuf, Instant, Vec<EventDescriptor>)>> = Mutex::new(None);
+    static CACHE: Mutex<Option<(PathBuf, u64, Vec<EventDescriptor>)>> = Mutex::new(None);
 
     let Some(root) = class_path.and_then(crate::features::class_dirs::project_root_of) else {
         return Vec::new();
     };
     let mut cache = CACHE.lock().unwrap_or_else(|p| p.into_inner());
+    // Taken before the read, so a change made during it is read next time.
+    let now = engine_fs::events::generation();
     match cache.as_ref() {
-        Some((cached, at, found)) if *cached == root && at.elapsed() < INPUT_CACHE => found.clone(),
+        Some((cached, at, found)) if *cached == root && *at == now => found.clone(),
         _ => {
             let found = read_input_events(&root);
-            *cache = Some((root, Instant::now(), found.clone()));
+            *cache = Some((root, now, found.clone()));
             found
         }
     }

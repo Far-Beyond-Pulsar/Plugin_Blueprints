@@ -4,6 +4,8 @@
 //! [`BlueprintEditorPanel::refresh_catalog`] whenever they may have changed.
 
 use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
 use gpui::App;
 use graphy::DataType;
@@ -196,7 +198,9 @@ impl BlueprintEditorPanel {
                     entries,
                     definitions,
                     families,
-                } = file_nodes(class_path.as_deref(), &prefab, |phase| ctx.set_phase(phase));
+                } = Arc::unwrap_or_clone(file_nodes(class_path.as_deref(), &prefab, |phase| {
+                    ctx.set_phase(phase)
+                }));
 
                 let mut data = shared.write().unwrap_or_else(|e| e.into_inner());
                 if data.catalog_generation != generation {
@@ -228,16 +232,94 @@ impl BlueprintEditorPanel {
 }
 
 /// The Add-menu nodes that need files read, as [`file_nodes`] answers them.
+#[derive(Clone)]
 struct FileNodes {
     entries: Vec<CatalogEntry>,
     definitions: HashMap<String, NodeDefinition>,
     families: HashMap<String, engine_backend::EventFamily>,
 }
 
-/// Reads the nodes of the class at `class_path` that are not known from memory:
-/// what its components' assets declare, other classes' events and the project's
-/// input actions. `phase` hears what is being read.
+/// What the nodes of [`file_nodes`] were read from: they stand while all of it
+/// does.
+struct ReadFrom {
+    class_dir: PathBuf,
+    /// The prefab's components, which the inspector edits before they are saved.
+    components: Vec<pulsar_class::prefab::PrefabComponent>,
+    /// `engine_fs::events::generation` and `pulsar_plugins::generation`.
+    generations: (u64, u64),
+    /// Some node titles are translated.
+    locale: String,
+}
+
+impl ReadFrom {
+    fn holds_for(&self, now: &ReadFrom) -> bool {
+        // Slot ids are left out: no node depends on one, and a prefab saved
+        // before there were any gets new ones at each load.
+        let same_components = self.components.len() == now.components.len()
+            && self.components.iter().zip(&now.components).all(|(a, b)| {
+                a.class_name == b.class_name && a.enabled == b.enabled && a.data == b.data
+            });
+        self.class_dir == now.class_dir
+            && self.generations == now.generations
+            && self.locale == now.locale
+            && same_components
+    }
+}
+
+/// How many classes' nodes are kept: the Blueprint tabs one works in.
+const CLASSES_KEPT: usize = 8;
+
+/// The nodes of the class at `class_path` that are not known from memory: what
+/// its components' assets declare, other classes' events, the project's traits
+/// and input actions. Reading them walks the project, so they are kept until a
+/// file of the project, the components or the plugins change. `phase` hears
+/// what is being read.
 fn file_nodes(
+    class_path: Option<&std::path::Path>,
+    prefab: &pulsar_class::PrefabAsset,
+    phase: impl Fn(&str),
+) -> Arc<FileNodes> {
+    static KEPT: Mutex<Vec<(ReadFrom, Arc<FileNodes>)>> = Mutex::new(Vec::new());
+
+    let Some((class_dir, root)) =
+        class_path.and_then(|dir| Some((dir, crate::features::class_dirs::project_root_of(dir)?)))
+    else {
+        return Arc::new(read_file_nodes(class_path, prefab, phase));
+    };
+    // Its watcher is what hears the changes made outside the editor. Without it
+    // (it reports its own error) only the editor's writes are seen.
+    let _ = engine_fs::open_project_file_index(&root);
+    // Taken before the read, so a change made during it is read next time.
+    let now = ReadFrom {
+        class_dir: class_dir.to_path_buf(),
+        components: prefab.components.clone(),
+        generations: (
+            engine_fs::events::generation(),
+            pulsar_plugins::generation(),
+        ),
+        locale: rust_i18n::locale().to_string(),
+    };
+    let kept = KEPT
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|(from, _)| from.holds_for(&now))
+        .map(|(_, nodes)| nodes.clone());
+    if let Some(nodes) = kept {
+        return nodes;
+    }
+    let nodes = Arc::new(read_file_nodes(class_path, prefab, phase));
+    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    kept.retain(|(from, _)| from.class_dir != now.class_dir);
+    if kept.len() >= CLASSES_KEPT {
+        kept.remove(0);
+    }
+    kept.push((now, nodes.clone()));
+    nodes
+}
+
+/// Reads what [`file_nodes`] keeps.
+fn read_file_nodes(
     class_path: Option<&std::path::Path>,
     prefab: &pulsar_class::PrefabAsset,
     phase: impl Fn(&str),
@@ -273,8 +355,8 @@ pub fn palette_nodes_from_files(class_dir: &std::path::Path) -> Result<Vec<Strin
     let nodes = file_nodes(Some(class_dir), &prefab, |_| {});
     Ok(nodes
         .entries
-        .into_iter()
-        .map(|entry| entry.definition)
+        .iter()
+        .map(|entry| entry.definition.clone())
         .collect())
 }
 
