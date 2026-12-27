@@ -644,7 +644,7 @@ impl BlueprintEditorPanel {
         if !self.shown {
             self.ai_loading = class.clone().map(crate::ai_tools::PendingLoad::begin);
         }
-        self.reading = Some(cx.in_task(
+        self.reading = Some(cx.try_in_task(
             Self::read_task(),
             move |_| {
                 // The first canvas asks for the node definitions, which read
@@ -663,7 +663,12 @@ impl BlueprintEditorPanel {
                     identity,
                 )
             },
-            move |_, (loaded, libraries, identity), cx| {
+            move |_, read, cx| {
+                // A read that panicked or was cancelled is a failed load.
+                let (loaded, libraries, identity) = match read {
+                    Ok((loaded, libraries, identity)) => (loaded, Some(libraries), identity),
+                    Err(failed) => (Err(failed.to_string()), None, None),
+                };
                 // Showing it needs the window, which this update does not hold.
                 let editor = cx.entity().downgrade();
                 cx.defer(move |cx| {
@@ -681,13 +686,15 @@ impl BlueprintEditorPanel {
     fn show_document(
         &mut self,
         loaded: Result<LoadedBlueprint, String>,
-        libraries: graphy_blueprint::LibraryManager,
+        libraries: Option<graphy_blueprint::LibraryManager>,
         identity: Option<(plugin_editor_api::DocumentId, PathBuf)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.file_loading = false;
-        self.library_manager = libraries;
+        if let Some(libraries) = libraries {
+            self.library_manager = libraries;
+        }
         let session_key = identity.map(|(document, key)| {
             self.document_id = Some(document);
             key

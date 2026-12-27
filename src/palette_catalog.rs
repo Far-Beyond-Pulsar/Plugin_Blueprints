@@ -178,6 +178,12 @@ impl BlueprintEditorPanel {
         let shared = self.profile_data.clone();
         let class_path = self.current_class_path.clone();
         let prefab = self.prefab_asset.clone();
+        // Made here: a task cancelled while queued drops it too, which ends the
+        // loading indicator.
+        let loading = LoadingGuard {
+            data: shared.clone(),
+            generation,
+        };
         editor_task_queue::global().submit(
             editor_task_queue::TaskDescription::new(
                 rust_i18n::t!("Blueprint.Task.LoadingPalette").to_string(),
@@ -185,10 +191,7 @@ impl BlueprintEditorPanel {
                 editor_task_queue::TaskDuration::Short,
             ),
             move |ctx| {
-                let _loading = LoadingGuard {
-                    data: shared.clone(),
-                    generation,
-                };
+                let _loading = loading;
                 let FileNodes {
                     entries,
                     definitions,
