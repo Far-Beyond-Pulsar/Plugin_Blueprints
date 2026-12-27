@@ -188,7 +188,7 @@ impl BlueprintEditorPanel {
     /// result both compile targets are built from (see `blueprint_compiler`).
     /// `Err` carries every diagnostic. Also returns what the module takes from
     /// the assets the class's components name.
-    fn compile_module(
+    pub(crate) fn compile_module(
         &self,
         cx: &App,
     ) -> Result<

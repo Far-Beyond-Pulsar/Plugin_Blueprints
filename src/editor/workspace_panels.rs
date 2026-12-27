@@ -29,6 +29,11 @@ macro_rules! editor_panel_shell {
 
         impl $panel {
             pub fn new(editor: WeakEntity<BlueprintEditorPanel>, cx: &mut Context<Self>) -> Self {
+                // These panels show the editor's state (its selection among
+                // it) and the dock caches them: redraw when it changes.
+                if let Some(editor) = editor.upgrade() {
+                    cx.observe(&editor, |_, _, cx| cx.notify()).detach();
+                }
                 Self {
                     editor,
                     focus_handle: cx.focus_handle(),

@@ -91,6 +91,16 @@ Blueprint.Toolbar.StepBack: Pas en arrière
 Blueprint.Toolbar.StepForward: Pas en avant
 Blueprint.Toolbar.StopSession: Arrêter la session de débogage
 Blueprint.Panel.Variables: Variables
+Blueprint.Panel.Viewport: Vue 3D
+Blueprint.Viewport.Renderer: Vue 3D du Blueprint
+Blueprint.Viewport.Opening: Ouverture de la vue 3D…
+Blueprint.Viewport.Snap: Magnétisme 0,25 m
+Blueprint.Undo.MoveComponent: Déplacer le composant
+Blueprint.Viewport.Move: Déplacer (W)
+Blueprint.Viewport.Rotate: Pivoter (E)
+Blueprint.Viewport.Scale: Échelle (R)
+Blueprint.Viewport.Frame: Cadrer (F)
+Blueprint.Task.Viewport: Construire l’aperçu de la classe
 Blueprint.Panel.Traits: Traits
 Blueprint.Panel.Macros: Macros
 Blueprint.Panel.Events: Événements

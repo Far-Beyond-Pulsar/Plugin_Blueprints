@@ -12,6 +12,7 @@ mod sharing;
 pub mod tabs;
 pub mod toolbar;
 pub mod undo_ops;
+pub mod viewport_panel;
 pub mod workspace;
 pub mod workspace_panels;
 

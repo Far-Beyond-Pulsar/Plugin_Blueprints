@@ -91,6 +91,16 @@ Blueprint.Toolbar.StepBack: Schritt zurück
 Blueprint.Toolbar.StepForward: Schritt vorwärts
 Blueprint.Toolbar.StopSession: Debug-Sitzung beenden
 Blueprint.Panel.Variables: Variablen
+Blueprint.Panel.Viewport: Viewport
+Blueprint.Viewport.Renderer: Blueprint-Viewport
+Blueprint.Viewport.Opening: Viewport wird geöffnet…
+Blueprint.Viewport.Snap: Raster 0,25 m
+Blueprint.Undo.MoveComponent: Komponente verschieben
+Blueprint.Viewport.Move: Verschieben (W)
+Blueprint.Viewport.Rotate: Drehen (E)
+Blueprint.Viewport.Scale: Skalieren (R)
+Blueprint.Viewport.Frame: Einpassen (F)
+Blueprint.Task.Viewport: Klassenvorschau erstellen
 Blueprint.Panel.Traits: Traits
 Blueprint.Panel.Macros: Makros
 Blueprint.Panel.Events: Ereignisse

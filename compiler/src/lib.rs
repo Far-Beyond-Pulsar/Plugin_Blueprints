@@ -314,6 +314,7 @@ pub const TRAIT_CALL_PREFIX: &str = "trait::call::";
 /// Event nodes with fixed names and signatures.
 fn builtin_event(node_type: &str) -> Option<(&'static str, Vec<(&'static str, Type)>)> {
     Some(match node_type {
+        "on_construct" => ("construct", vec![]),
         "begin_play" => ("begin_play", vec![]),
         "on_tick" => ("tick", vec![("delta_time", Type::Float)]),
         "on_end_play" => ("end_play", vec![]),
