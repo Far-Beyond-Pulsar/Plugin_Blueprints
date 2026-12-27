@@ -638,24 +638,33 @@ impl BlueprintEditorPanel {
         use ui_common::in_task::InTask as _;
 
         self.file_loading = true;
+        let class = self.current_class_path.clone();
         self.reading = Some(cx.in_task(
             Self::read_task(),
             move |_| {
                 // The first canvas asks for the node definitions, which read
                 // the libraries too.
                 crate::core::definitions::NodeDefinitions::load();
+                // Both ask the file system for the canonical path.
+                let identity = class.map(|class| {
+                    (
+                        plugin_editor_api::DocumentId::for_path(&class),
+                        crate::ai_tools::normalize_file_key(&class),
+                    )
+                });
                 (
                     Self::read_blueprint_files(&path),
                     crate::io::libraries::load_all(),
+                    identity,
                 )
             },
-            move |_, (loaded, libraries), cx| {
+            move |_, (loaded, libraries, identity), cx| {
                 // Showing it needs the window, which this update does not hold.
                 let editor = cx.entity().downgrade();
                 cx.defer(move |cx| {
                     let _ = window.update(cx, |_, window, cx| {
                         let _ = editor.update(cx, |editor, cx| {
-                            editor.show_document(loaded, libraries, window, cx)
+                            editor.show_document(loaded, libraries, identity, window, cx)
                         });
                     });
                 });
@@ -668,11 +677,16 @@ impl BlueprintEditorPanel {
         &mut self,
         loaded: Result<LoadedBlueprint, String>,
         libraries: graphy_blueprint::LibraryManager,
+        identity: Option<(plugin_editor_api::DocumentId, PathBuf)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.file_loading = false;
         self.library_manager = libraries;
+        let session_key = identity.map(|(document, key)| {
+            self.document_id = Some(document);
+            key
+        });
         match loaded.and_then(|loaded| self.apply_loaded_asset(loaded, window, cx)) {
             Ok(()) => {
                 self.load_error = None;
@@ -687,8 +701,8 @@ impl BlueprintEditorPanel {
                     }
                 } else {
                     self.shown = true;
-                    if let Some(class) = self.current_class_path.clone() {
-                        self.attach_ai_graph_updates(class, window.window_handle(), cx);
+                    if let Some(key) = session_key {
+                        self.attach_ai_graph_updates(key, window.window_handle(), cx);
                     }
                 }
             }
@@ -703,6 +717,8 @@ impl BlueprintEditorPanel {
                 self.load_error = Some(error);
             }
         }
+        // Graphs that were there before the blueprint was known.
+        self.adopt_graph_histories(cx);
         cx.notify();
     }
 

@@ -82,6 +82,199 @@ pub(crate) fn runs_on(saved: graphy_blueprint::EventRunsOn) -> Option<pulsar_scr
 
 // ── BlueprintEditorPanel helpers ──────────────────────────────────────────────
 
+/// A class as its panel holds it, compiled away from the panel: the compile
+/// reads the project's traits, assets and other classes' modules, which the UI
+/// thread must not wait for.
+pub(crate) struct CompileInput {
+    class_path: PathBuf,
+    variables: Vec<blueprint_compiler::VariableSource>,
+    /// The expanded graph of the main tab, or why it cannot be built.
+    graph: Result<graphy::GraphDescription, String>,
+    local_event_defs: Vec<crate::core::graph::EventDefinition>,
+    project_root: Option<PathBuf>,
+    blueprint_metadata: graphy_blueprint::BlueprintMetadata,
+    prefab_asset: pulsar_class::PrefabAsset,
+    component_event_metadata: Vec<plugin_editor_api::ComponentEventMetadata>,
+}
+
+impl CompileInput {
+    /// Compile the class to an engine script module: the one language-neutral
+    /// result both compile targets are built from (see `blueprint_compiler`).
+    /// `Err` carries every diagnostic. Also returns what the module takes from
+    /// the assets the class's components name.
+    fn compile(
+        self,
+    ) -> Result<
+        (
+            pulsar_script_vm::Module,
+            crate::features::events::asset_events::ModuleInputs,
+        ),
+        String,
+    > {
+        let class_path = &self.class_path;
+        let class_name = crate::features::class_dirs::class_name_of(class_path)
+            .unwrap_or_else(|| "unnamed_blueprint".to_owned());
+        let variables = self.variables;
+        let mut graph = self.graph?;
+        // Engine events (#924): this class's custom events are declared;
+        // event nodes are checked against the built-in and other classes'.
+        let mut events =
+            crate::features::events::engine_events::event_sources(&self.local_event_defs);
+        // Declared traits contribute one event per required method.
+        let local_names: Vec<&str> = self
+            .local_event_defs
+            .iter()
+            .map(|def| def.name.as_str())
+            .collect();
+        if let Some(root) = self
+            .project_root
+            .clone()
+            .or_else(|| crate::features::class_dirs::project_root_of(class_path))
+            .filter(|_| {
+                !self.blueprint_metadata.implemented_trait_ids.is_empty()
+                    || !self.blueprint_metadata.implemented_traits.is_empty()
+                    || crate::features::traits::events::calls_traits(&graph)
+            })
+        {
+            if let Some(index) = crate::features::traits::events::project_traits(&root) {
+                events.extend(crate::features::traits::events::declared_event_sources(
+                    &self.blueprint_metadata,
+                    &index,
+                    &local_names,
+                ));
+                let stale = crate::features::traits::events::check_trait_calls(&graph, &index);
+                if !stale.is_empty() {
+                    let lines: Vec<String> = stale
+                        .into_iter()
+                        .map(|(node, message)| format!("{node}: {message}"))
+                        .collect();
+                    return Err(rust_i18n::t!(
+                        "Blueprint.Compile.ScriptFailed",
+                        errors = lines.join("\n")
+                    )
+                    .to_string());
+                }
+            }
+        }
+        let asset_events = crate::features::events::asset_events::of_prefab(
+            Some(class_path.as_path()),
+            &self.prefab_asset,
+        );
+        // What is compiled follows the mapping as it is now: a family node's saved
+        // snapshot (its events and how its pins are built) is brought in line with
+        // the live catalog first, so a renamed or retyped action compiles as it is.
+        let reconciled = crate::features::events::asset_events::reconcile_family_nodes(
+            &mut graph,
+            &crate::features::events::asset_events::families(&asset_events),
+        );
+        if reconciled > 0 {
+            tracing::info!(
+                reconciled,
+                "input event nodes brought in line with their mapping"
+            );
+        }
+        let stale = crate::features::events::asset_events::check_asset_calls(
+            &graph,
+            &asset_events,
+            script_natives(),
+        );
+        if !stale.is_empty() {
+            let lines: Vec<String> = stale
+                .into_iter()
+                .map(|(node, message)| format!("{node}: {message}"))
+                .collect();
+            return Err(
+                rust_i18n::t!("Blueprint.Compile.ScriptFailed", errors = lines.join("\n"))
+                    .to_string(),
+            );
+        }
+        let known_events = crate::features::events::engine_events::known_event_signatures_with_components_and_assets(
+            Some(class_path.as_path()),
+            &self.component_event_metadata,
+            &asset_events,
+            &graph,
+        );
+        let source = blueprint_compiler::ClassSource {
+            name: &class_name,
+            graph: &graph,
+            variables: &variables,
+            events: &events,
+            known_events: &known_events,
+            version: 0,
+        };
+        let module =
+            blueprint_compiler::compile(&source, script_natives()).map_err(|diagnostics| {
+                let lines: Vec<String> = diagnostics
+                    .iter()
+                    .map(|diagnostic| {
+                        let line = diagnostic.to_string();
+                        match plugin_editor_api::pulsar_world_registry::explain_disabled_plugin(
+                            &line,
+                        ) {
+                            Some(why) => format!("{line} ({why})"),
+                            None => line,
+                        }
+                    })
+                    .collect();
+                rust_i18n::t!("Blueprint.Compile.ScriptFailed", errors = lines.join("\n"))
+                    .to_string()
+            })?;
+        let inputs = crate::features::events::asset_events::module_inputs(&asset_events, &graph);
+        Ok((module, inputs))
+    }
+
+    /// Compile the class and store the module in the project's module store
+    /// (`pulsar_class::modules`, keyed by the class id; the class folder itself
+    /// is never written, so a read-only class compiles too): the
+    /// language-neutral bytecode `pulsar_script_runtime` loads (see
+    /// `blueprint_compiler`). Reads and writes files: run it in a task.
+    fn write_script_module(self) -> Result<PathBuf, String> {
+        let class_path = self.class_path.clone();
+        // The host owns the one-language rule: a class that is another
+        // language's (or two) is refused before anything is overwritten.
+        pulsar_class::check_owned(&class_path, crate::LANGUAGE_ID)?;
+        let (module, inputs) = self.compile().inspect_err(|_| {
+            // Never leave a module from an older graph behind.
+            crate::features::class_dirs::remove_module(&class_path);
+        })?;
+
+        let json = module
+            .to_json()
+            .map_err(|e| rust_i18n::t!("Blueprint.Error.SerialiseModule", e = e).into_owned())?;
+        let out_path =
+            crate::features::class_dirs::store_module(&class_path, json.as_bytes(), &inputs)?;
+        tracing::info!("Script module written to {}", out_path.display());
+        crate::features::events::asset_events::record_dependencies(&class_path, &inputs.assets);
+        Ok(out_path)
+    }
+}
+
+/// What the UI-thread half of a compile leaves to do.
+enum Build {
+    /// Finished already (the Rust export).
+    Done(Option<PathBuf>),
+    /// The script module, compiled and stored in a task.
+    ScriptModule(CompileInput),
+}
+
+/// Compile and store the script module in a task and wait for it.
+async fn write_script_module_in_task(input: CompileInput) -> Result<PathBuf, String> {
+    let (done, result) = smol::channel::bounded(1);
+    editor_task_queue::global().submit(
+        editor_task_queue::TaskDescription::new(
+            rust_i18n::t!("Blueprint.Status.Compiling").to_string(),
+            "Blueprint",
+            editor_task_queue::TaskDuration::Short,
+        ),
+        move |_| {
+            let _ = done.send_blocking(input.write_script_module());
+            Ok::<(), String>(())
+        },
+    );
+    // A closed channel means the task panicked; its log says why.
+    result.recv().await.map_err(|error| error.to_string())?
+}
+
 impl BlueprintEditorPanel {
     fn push_compilation_history(
         &mut self,
@@ -219,26 +412,13 @@ impl BlueprintEditorPanel {
         Ok(library)
     }
 
-    /// Compile the class to an engine script module: the one language-neutral
-    /// result both compile targets are built from (see `blueprint_compiler`).
-    /// `Err` carries every diagnostic. Also returns what the module takes from
-    /// the assets the class's components name.
-    fn compile_module(
-        &self,
-        cx: &App,
-    ) -> Result<
-        (
-            pulsar_script_vm::Module,
-            crate::features::events::asset_events::ModuleInputs,
-        ),
-        String,
-    > {
+    /// What a compile reads of the panel. It touches no file, so it is taken
+    /// on the UI thread and compiled elsewhere ([`CompileInput`]).
+    fn compile_input(&self, cx: &App) -> Result<CompileInput, String> {
         let class_path = self
             .current_class_path
-            .as_ref()
+            .clone()
             .ok_or(rust_i18n::t!("Blueprint.Compile.NoClass").to_string())?;
-        let class_name = crate::features::class_dirs::class_name_of(class_path)
-            .unwrap_or_else(|| "unnamed_blueprint".to_owned());
         let variables: Vec<blueprint_compiler::VariableSource> = self
             .class_variables
             .iter()
@@ -251,154 +431,16 @@ impl BlueprintEditorPanel {
                 on_change: v.on_change.clone(),
             })
             .collect();
-        let mut graph = self.build_graphy_description(cx)?;
-        // Engine events (#924): this class's custom events are declared;
-        // event nodes are checked against the built-in and other classes'.
-        let mut events =
-            crate::features::events::engine_events::event_sources(&self.local_event_defs);
-        // Declared traits contribute one event per required method.
-        let local_names: Vec<&str> = self
-            .local_event_defs
-            .iter()
-            .map(|def| def.name.as_str())
-            .collect();
-        if let Some(root) = self
-            .project_root
-            .clone()
-            .or_else(|| crate::features::class_dirs::project_root_of(class_path))
-            .filter(|_| {
-                !self.blueprint_metadata.implemented_trait_ids.is_empty()
-                    || !self.blueprint_metadata.implemented_traits.is_empty()
-                    || crate::features::traits::events::calls_traits(&graph)
-            })
-        {
-            if let Some(index) = crate::features::traits::events::project_traits(&root) {
-                events.extend(crate::features::traits::events::declared_event_sources(
-                    &self.blueprint_metadata,
-                    &index,
-                    &local_names,
-                ));
-                let stale = crate::features::traits::events::check_trait_calls(&graph, &index);
-                if !stale.is_empty() {
-                    let lines: Vec<String> = stale
-                        .into_iter()
-                        .map(|(node, message)| format!("{node}: {message}"))
-                        .collect();
-                    return Err(rust_i18n::t!(
-                        "Blueprint.Compile.ScriptFailed",
-                        errors = lines.join("\n")
-                    )
-                    .to_string());
-                }
-            }
-        }
-        let asset_events = crate::features::events::asset_events::of_prefab(
-            Some(class_path.as_path()),
-            &self.prefab_asset,
-        );
-        // What is compiled follows the mapping as it is now: a family node's saved
-        // snapshot (its events and how its pins are built) is brought in line with
-        // the live catalog first, so a renamed or retyped action compiles as it is.
-        let reconciled = crate::features::events::asset_events::reconcile_family_nodes(
-            &mut graph,
-            &crate::features::events::asset_events::families(&asset_events),
-        );
-        if reconciled > 0 {
-            tracing::info!(
-                reconciled,
-                "input event nodes brought in line with their mapping"
-            );
-        }
-        let stale = crate::features::events::asset_events::check_asset_calls(
-            &graph,
-            &asset_events,
-            script_natives(),
-        );
-        if !stale.is_empty() {
-            let lines: Vec<String> = stale
-                .into_iter()
-                .map(|(node, message)| format!("{node}: {message}"))
-                .collect();
-            return Err(
-                rust_i18n::t!("Blueprint.Compile.ScriptFailed", errors = lines.join("\n"))
-                    .to_string(),
-            );
-        }
-        let known_events = crate::features::events::engine_events::known_event_signatures_with_components_and_assets(
-            Some(class_path.as_path()),
-            &self.component_event_metadata,
-            &asset_events,
-            &graph,
-        );
-        let source = blueprint_compiler::ClassSource {
-            name: &class_name,
-            graph: &graph,
-            variables: &variables,
-            events: &events,
-            known_events: &known_events,
-            version: 0,
-        };
-        let module =
-            blueprint_compiler::compile(&source, script_natives()).map_err(|diagnostics| {
-                let lines: Vec<String> = diagnostics
-                    .iter()
-                    .map(|diagnostic| {
-                        let line = diagnostic.to_string();
-                        match plugin_editor_api::pulsar_world_registry::explain_disabled_plugin(
-                            &line,
-                        ) {
-                            Some(why) => format!("{line} ({why})"),
-                            None => line,
-                        }
-                    })
-                    .collect();
-                rust_i18n::t!("Blueprint.Compile.ScriptFailed", errors = lines.join("\n"))
-                    .to_string()
-            })?;
-        let inputs = crate::features::events::asset_events::module_inputs(&asset_events, &graph);
-        Ok((module, inputs))
-    }
-
-    /// Compile the class to an engine script module and store it in the
-    /// project's module store (`pulsar_class::modules`, keyed by the class
-    /// id; the class folder itself is never written, so a read-only class
-    /// compiles too): the language-neutral bytecode `pulsar_script_runtime`
-    /// loads (see `blueprint_compiler`).
-    pub fn compile_to_script_module(&self, cx: &App) -> Result<PathBuf, String> {
-        let class_path = self
-            .current_class_path
-            .as_ref()
-            .ok_or(rust_i18n::t!("Blueprint.Compile.NoClass").to_string())?;
-        // The host owns the one-language rule: a class that is another
-        // language's (or two) is refused before anything is overwritten.
-        pulsar_class::check_owned(class_path, crate::LANGUAGE_ID)?;
-        let (module, inputs) = self.compile_module(cx).inspect_err(|_| {
-            // Never leave a module from an older graph behind.
-            crate::features::class_dirs::remove_module(class_path);
-        })?;
-
-        let json = module
-            .to_json()
-            .map_err(|e| rust_i18n::t!("Blueprint.Error.SerialiseModule", e = e).into_owned())?;
-        let out_path =
-            crate::features::class_dirs::store_module(class_path, json.as_bytes(), &inputs)?;
-        tracing::info!("Script module written to {}", out_path.display());
-        let class_dir = class_path.clone();
-        editor_task_queue::global().submit(
-            editor_task_queue::TaskDescription::new(
-                rust_i18n::t!("Blueprint.Task.RecordAssets").to_string(),
-                "Blueprint",
-                editor_task_queue::TaskDuration::Short,
-            ),
-            move |_| {
-                crate::features::events::asset_events::record_dependencies(
-                    &class_dir,
-                    &inputs.assets,
-                );
-                Ok(())
-            },
-        );
-        Ok(out_path)
+        Ok(CompileInput {
+            class_path,
+            variables,
+            graph: self.build_graphy_description(cx),
+            local_event_defs: self.local_event_defs.clone(),
+            project_root: self.project_root.clone(),
+            blueprint_metadata: self.blueprint_metadata.clone(),
+            prefab_asset: self.prefab_asset.clone(),
+            component_event_metadata: self.component_event_metadata.clone(),
+        })
     }
 
     /// The prefab components the exported actor hydrates at `begin_play`.
@@ -422,7 +464,7 @@ impl BlueprintEditorPanel {
             .as_deref()
             .and_then(crate::features::class_dirs::class_name_of)
             .unwrap_or_else(|| "compiled_blueprint".to_owned());
-        let (module, _) = self.compile_module(cx)?;
+        let (module, _) = self.compile_input(cx)?.compile()?;
         let mut source = pulsar_script_codegen::actor::generate_actor(
             &blueprint_name,
             &module,
@@ -620,6 +662,10 @@ impl BlueprintEditorPanel {
 
     /// Start compilation (called from toolbar)
     pub fn start_compilation(&mut self, cx: &mut Context<Self>) {
+        // Two builds of one class would write its module in either order.
+        if self.compilation_status.is_compiling {
+            return;
+        }
         let panel_entity = cx.weak_entity();
         cx.spawn(async move |_entity, mut cx| {
             Self::compile_async(panel_entity, &mut cx).await;
@@ -716,7 +762,7 @@ impl BlueprintEditorPanel {
 
                     panel
                         .compile_to_class_directory(cx)
-                        .map(|_| None::<PathBuf>)
+                        .map(|_| Build::Done(None))
                 }
                 CompileMode::BytecodeVm => {
                     panel.push_compilation_history(
@@ -728,12 +774,19 @@ impl BlueprintEditorPanel {
                     cx.notify();
 
                     // The engine script module is what the game runtime runs.
-                    panel.compile_to_script_module(cx).map(Some)
+                    panel.compile_input(cx).map(Build::ScriptModule)
                 }
             }
         });
 
-        if let Ok(compile_result) = result {
+        if let Ok(build) = result {
+            let compile_result = match build {
+                Ok(Build::Done(path)) => Ok(path),
+                Ok(Build::ScriptModule(input)) => {
+                    write_script_module_in_task(input).await.map(Some)
+                }
+                Err(error) => Err(error),
+            };
             match compile_result {
                 Ok(maybe_path) => {
                     // Success
@@ -860,5 +913,36 @@ impl BlueprintEditorPanel {
                 cx.notify();
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod compile_input_tests {
+    use super::CompileInput;
+
+    #[test]
+    fn a_class_compiles_from_what_the_panel_held_on_another_thread() {
+        let project = std::env::temp_dir().join(format!("bp_compile_input_{}", std::process::id()));
+        std::fs::create_dir_all(project.join("Pulsar")).unwrap();
+        let class_path = project.join("Door.class");
+        std::fs::create_dir_all(&class_path).unwrap();
+        let input = |graph| CompileInput {
+            class_path: class_path.clone(),
+            variables: Vec::new(),
+            graph,
+            local_event_defs: Vec::new(),
+            project_root: Some(project.clone()),
+            blueprint_metadata: Default::default(),
+            prefab_asset: Default::default(),
+            component_event_metadata: Vec::new(),
+        };
+
+        let empty = input(Ok(graphy::GraphDescription::new("EventGraph")));
+        let compiled = std::thread::spawn(move || empty.compile()).join().unwrap();
+        assert!(compiled.is_ok(), "{:?}", compiled.err());
+
+        let broken = input(Err("no graph".to_owned()));
+        assert_eq!(broken.compile().err().as_deref(), Some("no graph"));
+        let _ = std::fs::remove_dir_all(&project);
     }
 }

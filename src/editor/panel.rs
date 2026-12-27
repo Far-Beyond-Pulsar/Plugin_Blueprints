@@ -163,6 +163,9 @@ pub struct BlueprintEditorPanel {
 
     /// The host's undo histories (Pulsar-Native#931), once given them.
     pub undo_service: Option<plugin_editor_api::UndoService>,
+    /// The blueprint's identity in the host's undo histories, found by the
+    /// read of its files (it asks the file system).
+    pub(crate) document_id: Option<plugin_editor_api::DocumentId>,
 
     // ── Debugger ──────────────────────────────────────────────────────────────
     /// Set of node IDs that have an active breakpoint.
@@ -217,7 +220,7 @@ impl BlueprintEditorPanel {
     /// the UI thread and acknowledges it before the tool reports success.
     pub(crate) fn attach_ai_graph_updates(
         &mut self,
-        file_path: std::path::PathBuf,
+        session_key: std::path::PathBuf,
         window_handle: AnyWindowHandle,
         cx: &mut Context<Self>,
     ) {
@@ -225,11 +228,8 @@ impl BlueprintEditorPanel {
             .main_canvas()
             .map(|canvas| canvas.read(cx).graph(cx).clone())
             .unwrap_or_else(|| graphy::GraphDescription::new("EventGraph"));
-        let receiver = crate::ai_tools::register_live_editor(
-            file_path.clone(),
-            initial,
-            self.profile_data.clone(),
-        );
+        let receiver =
+            crate::ai_tools::register_live_editor(session_key, initial, self.profile_data.clone());
         cx.spawn(async move |this, cx| {
             while let Ok(update) = receiver.recv().await {
                 if update.read {
@@ -618,6 +618,7 @@ impl BlueprintEditorPanel {
             confirm: ConfirmHost::new(cx),
             is_saving: false,
             undo_service: None,
+            document_id: None,
             breakpoints: HashSet::new(),
             debug_session: None,
             dragging_macro: None,

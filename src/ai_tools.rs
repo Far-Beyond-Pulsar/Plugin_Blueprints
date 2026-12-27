@@ -87,7 +87,9 @@ fn state() -> &'static Mutex<RuntimeState> {
     STATE.get_or_init(|| Mutex::new(RuntimeState::default()))
 }
 
-fn normalize_file_key(file_path: &Path) -> PathBuf {
+/// The key a Blueprint's session is held by. Asks the file system
+/// (`canonicalize`): an editor computes it in its read task.
+pub(crate) fn normalize_file_key(file_path: &Path) -> PathBuf {
     let candidate = if file_path
         .file_name()
         .and_then(|n| n.to_str())
@@ -123,11 +125,10 @@ pub fn upsert_session(file_path: PathBuf, graph: GraphDescription) {
 
 /// Register the UI-thread bridge used to apply AI edits to the live canvas.
 pub(crate) fn register_live_editor(
-    file_path: PathBuf,
+    key: PathBuf,
     graph: GraphDescription,
     published: SharedProfileData,
 ) -> smol::channel::Receiver<AiGraphUpdate> {
-    let key = normalize_file_key(&file_path);
     let (sender, receiver) = smol::channel::unbounded();
     if let Ok(mut guard) = state().lock() {
         guard.active_file = Some(key.clone());
