@@ -12,12 +12,47 @@ use std::path::PathBuf;
 /// times by the editor/serialization path.
 ///
 /// Example: `"\"2\""` -> `2`
-/// Every native the engine registers (pulsar_std, world components,
-/// reflected methods), built once: what compiled modules link against.
+/// Every native the engine and the enabled plugins register (pulsar_std, world
+/// components, reflected methods): what compiled modules link against. Made
+/// again when the enabled plugins change; plugins that were enabled together
+/// before get the registry made then, so each set is kept once.
 pub(crate) fn script_natives() -> &'static pulsar_script_vm::NativeRegistry {
-    static NATIVES: std::sync::OnceLock<pulsar_script_vm::NativeRegistry> =
-        std::sync::OnceLock::new();
-    NATIVES.get_or_init(pulsar_script_vm::NativeRegistry::with_engine_natives)
+    static MADE: std::sync::Mutex<MadeNatives> = std::sync::Mutex::new(MadeNatives {
+        generation: 0,
+        current: None,
+        all: Vec::new(),
+    });
+    let mut made = MADE.lock().unwrap_or_else(|poison| poison.into_inner());
+    let generation = pulsar_plugins::generation();
+    if let Some(natives) = made.current.filter(|_| made.generation == generation) {
+        return natives;
+    }
+    let natives = pulsar_script_vm::NativeRegistry::with_engine_natives();
+    let functions = natives.functions().map(|native| &native.name);
+    let poly = natives.poly_functions().map(|native| &native.name);
+    let generic = natives.generic_functions().map(|native| &native.name);
+    let mut names: Vec<String> = functions.chain(poly).chain(generic).cloned().collect();
+    names.sort_unstable();
+    let kept = made.all.iter().find(|(before, _)| *before == names);
+    let natives = match kept {
+        Some((_, natives)) => *natives,
+        None => {
+            let natives: &'static _ = Box::leak(Box::new(natives));
+            made.all.push((names, natives));
+            natives
+        }
+    };
+    made.generation = generation;
+    made.current = Some(natives);
+    natives
+}
+
+struct MadeNatives {
+    /// The [`pulsar_plugins::generation`] `current` is of.
+    generation: u64,
+    current: Option<&'static pulsar_script_vm::NativeRegistry>,
+    /// One for each set of natives there has been, by their sorted names.
+    all: Vec<(Vec<String>, &'static pulsar_script_vm::NativeRegistry)>,
 }
 
 pub(crate) use blueprint_compiler::authored::property_value_from_raw;
