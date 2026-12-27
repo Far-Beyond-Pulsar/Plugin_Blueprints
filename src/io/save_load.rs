@@ -645,7 +645,7 @@ impl BlueprintEditorPanel {
                 // The first canvas asks for the node definitions, which read
                 // the libraries too.
                 crate::core::definitions::NodeDefinitions::load();
-                // Both ask the file system for the canonical path.
+                // The session key asks the file system for the canonical path.
                 let identity = class.map(|class| {
                     (
                         plugin_editor_api::DocumentId::for_path(&class),
