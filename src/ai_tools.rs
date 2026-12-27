@@ -290,7 +290,7 @@ fn refuse_while_loading(requested: &Path) -> Result<()> {
                     .is_some_and(|route| !route.is_closed());
                 if !read_elsewhere {
                     return Err(anyhow!(
-                        "The Blueprint {} could not be loaded: {error}. Nothing was read or changed; fix the file, then reload or reopen its editor.",
+                        "The Blueprint {} could not be loaded: {error}. Nothing was read or changed; fix the file, then close and reopen its editor.",
                         folder.display()
                     ));
                 }
