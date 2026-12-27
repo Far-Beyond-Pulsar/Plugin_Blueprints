@@ -91,6 +91,16 @@ Blueprint.Toolbar.StepBack: 一歩戻る
 Blueprint.Toolbar.StepForward: 一歩進む
 Blueprint.Toolbar.StopSession: デバッグを停止
 Blueprint.Panel.Variables: 変数
+Blueprint.Panel.Viewport: ビューポート
+Blueprint.Viewport.Renderer: Blueprint ビューポート
+Blueprint.Viewport.Opening: ビューポートを開いています…
+Blueprint.Viewport.Snap: スナップ 0.25 m
+Blueprint.Undo.MoveComponent: コンポーネントを移動
+Blueprint.Viewport.Move: 移動 (W)
+Blueprint.Viewport.Rotate: 回転 (E)
+Blueprint.Viewport.Scale: 拡大縮小 (R)
+Blueprint.Viewport.Frame: 全体表示 (F)
+Blueprint.Task.Viewport: クラスのプレビューを構築
 Blueprint.Panel.Traits: トレイト
 Blueprint.Panel.Macros: マクロ
 Blueprint.Panel.Events: イベント

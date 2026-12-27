@@ -91,6 +91,16 @@ Blueprint.Toolbar.StepBack: 后退一步
 Blueprint.Toolbar.StepForward: 前进一步
 Blueprint.Toolbar.StopSession: 停止调试会话
 Blueprint.Panel.Variables: 变量
+Blueprint.Panel.Viewport: 视口
+Blueprint.Viewport.Renderer: Blueprint 视口
+Blueprint.Viewport.Opening: 正在打开视口…
+Blueprint.Viewport.Snap: 吸附 0.25 m
+Blueprint.Undo.MoveComponent: 移动组件
+Blueprint.Viewport.Move: 移动 (W)
+Blueprint.Viewport.Rotate: 旋转 (E)
+Blueprint.Viewport.Scale: 缩放 (R)
+Blueprint.Viewport.Frame: 框选视图 (F)
+Blueprint.Task.Viewport: 构建类预览
 Blueprint.Panel.Traits: 特征
 Blueprint.Panel.Macros: 宏
 Blueprint.Panel.Events: 事件

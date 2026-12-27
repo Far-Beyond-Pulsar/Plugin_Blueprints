@@ -50,6 +50,13 @@ plugin_editor_api = { workspace = true, features = ["editor"] }
 plugin_manager = { workspace = true, optional = true }
 ui_common          = { workspace = true }
 engine_backend     = { workspace = true }
+# The Viewport tab: the class in a scene of its own, shown by the shared preview view.
+ui_helio_viewport  = { workspace = true }
+pulsar_scene_model = { workspace = true }
+pulsar_scenedb     = { workspace = true }
+# The class's construction hook, run on the Viewport's instance.
+pulsar_game        = { workspace = true }
+glam               = { workspace = true }
 # The one prefab model (`prefab.json`), with its record migrations on load.
 pulsar_class       = { workspace = true }
 # The `Language` this plugin registers (identity, class marker, compiler).
@@ -102,8 +109,6 @@ windows = { version = "0.62.2", features = ["Win32_Graphics_Direct3D12", "Win32_
 parking_lot = "0.12"
 
 [dev-dependencies]
-# Runs the compiled examples (tests/examples.rs).
-pulsar_scenedb = { workspace = true }
 
 [lints]
 workspace = true

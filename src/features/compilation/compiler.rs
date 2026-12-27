@@ -108,7 +108,7 @@ impl CompileInput {
     /// result both compile targets are built from (see `blueprint_compiler`).
     /// `Err` carries every diagnostic. Also returns what the module takes from
     /// the assets the class's components name.
-    fn compile(
+    pub(crate) fn compile(
         self,
     ) -> Result<
         (
@@ -643,7 +643,7 @@ impl BlueprintEditorPanel {
 
     /// What a compile reads of the panel. It touches no file, so it is taken
     /// on the UI thread and compiled elsewhere ([`CompileInput`]).
-    fn compile_input(&self, cx: &App) -> Result<CompileInput, String> {
+    pub(crate) fn compile_input(&self, cx: &App) -> Result<CompileInput, String> {
         let class_path = self
             .current_class_path
             .clone()

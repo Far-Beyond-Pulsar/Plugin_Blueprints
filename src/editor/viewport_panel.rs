@@ -1,0 +1,497 @@
+//! The Viewport tab: the class's components in a 3D view that follows the
+//! editor's edits.
+
+use editor_task_queue::{TaskDescription, TaskDuration};
+use engine_backend::GizmoMode;
+use gpui::*;
+use plugin_editor_api::{undo, SharedHistory, UndoEntry};
+use pulsar_class::TRANSFORM_KEY;
+use pulsar_scenedb::Entity as SceneEntity;
+use ui::{
+    button::{Button, ButtonVariants as _},
+    dock::{Panel, PanelEvent},
+    ActiveTheme, Selectable as _, Sizable as _,
+};
+use ui_common::in_task::InTask as _;
+use ui_helio_viewport::preview::{PreviewEvent, PreviewScene, PreviewView};
+
+use crate::editor::panel::BlueprintEditorPanel;
+use crate::features::viewport::scene;
+
+pub struct ViewportPanel {
+    editor: WeakEntity<BlueprintEditorPanel>,
+    focus_handle: FocusHandle,
+    view: Entity<PreviewView>,
+    /// The instance in the view's scene.
+    root: Option<SceneEntity>,
+    /// Fingerprint of the components the scene holds, or last failed to.
+    built: Option<u64>,
+    /// The class's script as last compiled here, and the editor's compile
+    /// count it was taken at.
+    module: Option<(usize, Option<pulsar_script_vm::Module>)>,
+    task: Option<Task<()>>,
+    failed: Option<SharedString>,
+    observing: Option<Subscription>,
+    _picking: Subscription,
+    /// The component slot the view shows as selected.
+    selected: Option<String>,
+    /// The moves made here, offered to the host's undo.
+    history: SharedHistory<MoveEdit>,
+    adopted: bool,
+}
+
+/// A move in the view: each moved component's data before and after.
+struct MoveEdit(Vec<(String, serde_json::Value, serde_json::Value)>);
+
+impl UndoEntry for MoveEdit {
+    fn label(&self) -> String {
+        rust_i18n::t!("Blueprint.Undo.MoveComponent").to_string()
+    }
+}
+
+/// The snap of the view's toolbar.
+const SNAP_METRES: f32 = 0.25;
+const SNAP_DEGREES: f32 = 15.0;
+
+struct Made {
+    scene: Option<(PreviewScene, SceneEntity)>,
+    def: pulsar_class::registry::ClassDefinition,
+    module: Option<pulsar_script_vm::Module>,
+    built: u64,
+}
+
+impl ViewportPanel {
+    pub fn new(editor: WeakEntity<BlueprintEditorPanel>, cx: &mut Context<Self>) -> Self {
+        let view = cx.new(|cx| {
+            PreviewView::new(
+                "blueprint_editor",
+                rust_i18n::t!("Blueprint.Viewport.Renderer").to_string(),
+                rust_i18n::t!("Blueprint.Panel.Viewport").to_string(),
+                cx,
+            )
+        });
+        let picking = cx.subscribe(&view, |this, _, event, cx| this.on_view(event, cx));
+        Self {
+            editor,
+            focus_handle: cx.focus_handle(),
+            view,
+            root: None,
+            built: None,
+            module: None,
+            task: None,
+            failed: None,
+            observing: None,
+            _picking: picking,
+            selected: None,
+            history: Default::default(),
+            adopted: false,
+        }
+    }
+
+    /// The editor's selected component, by slot.
+    fn editor_selection(&self, cx: &App) -> Option<String> {
+        let editor = self.editor.upgrade()?;
+        let editor = editor.read(cx);
+        let index = editor.selected_prefab_component?;
+        let component = editor.prefab_asset.components.get(index)?;
+        Some(component.slot_id.clone())
+    }
+
+    /// Shows the editor's selection in the view. `again` after a rebuild,
+    /// which replaced the selected object.
+    fn show_selection(&mut self, again: bool, cx: &mut Context<Self>) {
+        let selected = self.editor_selection(cx);
+        if !again && selected == self.selected {
+            return;
+        }
+        let Some(root) = self.root else {
+            return;
+        };
+        let Some(shared) = self.view.read(cx).scene().cloned() else {
+            return;
+        };
+        let entity = {
+            let Some(scene) = shared.try_read() else {
+                cx.notify();
+                return;
+            };
+            selected
+                .as_deref()
+                .and_then(|slot| scene::object_of(&scene.world, root, slot))
+        };
+        if self.view.update(cx, |view, _| view.select(entity)) {
+            self.selected = selected;
+        } else {
+            cx.notify();
+        }
+    }
+
+    fn on_view(&mut self, event: &PreviewEvent, cx: &mut Context<Self>) {
+        let Some(shared) = self.view.read(cx).scene().cloned() else {
+            return;
+        };
+        let Some(editor) = self.editor.upgrade() else {
+            return;
+        };
+        match event {
+            PreviewEvent::Picked(entity) => {
+                let slot = entity.and_then(|entity| scene::slot_of(&shared.read().world, entity));
+                self.selected = slot.clone();
+                editor.update(cx, |editor, cx| {
+                    let index = slot.and_then(|slot| {
+                        let components = &editor.prefab_asset.components;
+                        components.iter().position(|c| c.slot_id == slot)
+                    });
+                    match index {
+                        Some(index) => editor.select_prefab_component(index),
+                        None => editor.select_prefab_root(),
+                    }
+                    cx.notify();
+                });
+            }
+            PreviewEvent::Moved(entities) => {
+                let moves: Vec<_> = {
+                    let scene = shared.read();
+                    entities
+                        .iter()
+                        .filter_map(|&entity| {
+                            let slot = scene::slot_of(&scene.world, entity)?;
+                            Some((slot, scene::local_transform(&scene.world, entity)?))
+                        })
+                        .collect()
+                };
+                if moves.is_empty() {
+                    return;
+                }
+                self.adopt_history(cx);
+                let mut edit = MoveEdit(Vec::new());
+                let built = editor.update(cx, |editor, cx| {
+                    for (slot, transform) in moves {
+                        let components = &mut editor.prefab_asset.components;
+                        let Some(component) = components.iter_mut().find(|c| c.slot_id == slot)
+                        else {
+                            continue;
+                        };
+                        let before = component.data.clone();
+                        if let Some(data) = component.data.as_object_mut() {
+                            data.insert(TRANSFORM_KEY.to_string(), transform.to_value());
+                            edit.0.push((slot, before, component.data.clone()));
+                            editor.is_dirty = true;
+                        }
+                    }
+                    editor.prefab_property_state.clear();
+                    cx.notify();
+                    scene::fingerprint(&editor.prefab_asset)
+                });
+                // The view already stands where the components now say.
+                self.built = Some(built);
+                if !edit.0.is_empty() {
+                    let mut history = undo::lock(&self.history);
+                    history.push(edit);
+                    history.seal();
+                }
+            }
+        }
+    }
+
+    fn adopt_history(&mut self, cx: &App) {
+        if self.adopted {
+            return;
+        }
+        let Some(editor) = self.editor.upgrade() else {
+            return;
+        };
+        let editor = editor.read(cx);
+        if let (Some(service), Some(path)) = (&editor.undo_service, &editor.current_class_path) {
+            let blueprint = plugin_editor_api::DocumentId::for_path(path);
+            let view = plugin_editor_api::DocumentId::new(format!("{blueprint}#viewport"));
+            service.adopt(&view, &self.history);
+            self.adopted = true;
+        }
+    }
+
+    /// Takes a move back, or makes it again.
+    fn step(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let Some(editor) = self.editor.upgrade() else {
+            return;
+        };
+        let history = self.history.clone();
+        let mut apply = |edit: &mut MoveEdit| {
+            editor.update(cx, |editor, cx| {
+                for (slot, before, after) in &edit.0 {
+                    let components = &mut editor.prefab_asset.components;
+                    if let Some(c) = components.iter_mut().find(|c| c.slot_id == *slot) {
+                        c.data = if forward { after } else { before }.clone();
+                    }
+                }
+                editor.is_dirty = true;
+                editor.prefab_property_state.clear();
+                cx.notify();
+            });
+            true
+        };
+        let mut history = undo::lock(&history);
+        if forward {
+            history.redo(&mut apply);
+        } else {
+            history.undo(&mut apply);
+        }
+    }
+
+    fn key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+        let keys = &event.keystroke;
+        if !(keys.modifiers.control || keys.modifiers.platform) {
+            return;
+        }
+        match keys.key.as_str() {
+            "z" => self.step(keys.modifiers.shift, cx),
+            "y" => self.step(true, cx),
+            _ => return,
+        }
+        cx.stop_propagation();
+    }
+
+    fn tool(
+        &self,
+        id: &'static str,
+        label: String,
+        mode: GizmoMode,
+        cx: &mut Context<Self>,
+    ) -> Button {
+        Button::new(id)
+            .ghost()
+            .small()
+            .label(label)
+            .selected(self.view.read(cx).gizmo() == mode)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.view
+                    .update(cx, |view, cx| view.set_gizmo(mode, cx));
+                cx.notify();
+            }))
+    }
+
+    /// Brings the view up to the editor's components.
+    fn sync(&mut self, cx: &mut Context<Self>) {
+        let Some(editor) = self.editor.upgrade() else {
+            return;
+        };
+        if self.observing.is_none() {
+            self.observing = Some(cx.observe(&editor, |_, _, cx| cx.notify()));
+        }
+        if self.task.is_some() {
+            return;
+        }
+        let editor = editor.read(cx);
+        let Some(dir) = editor.current_class_path.clone() else {
+            return;
+        };
+        if editor.file_loading {
+            return;
+        }
+        // Compiling is what brings the hook up to date, as for a game.
+        let compiled = editor.compilation_history.len();
+        // Taken here, compiled in the task: a compile reads files.
+        let input = if self.module.as_ref().is_none_or(|(at, _)| *at != compiled) {
+            self.built = None;
+            Some(editor.compile_input(cx).ok())
+        } else {
+            None
+        };
+        let built = scene::fingerprint(&editor.prefab_asset);
+        if self.built == Some(built) {
+            return;
+        }
+        let cached = self.module.as_ref().and_then(|(_, module)| module.clone());
+        let def = scene::definition(&dir, editor.prefab_asset.clone());
+        let new_scene = self.root.is_none();
+        self.task = Some(cx.in_task(
+            TaskDescription::new(
+                rust_i18n::t!("Blueprint.Task.Viewport").to_string(),
+                "blueprint.editor",
+                TaskDuration::Short,
+            ),
+            move |_| {
+                let module = match input {
+                    Some(input) => input
+                        .and_then(|input| input.compile().ok())
+                        .map(|(module, _)| module),
+                    None => cached,
+                };
+                let scene = if new_scene {
+                    Some(scene::build(&def, module.clone())?)
+                } else {
+                    // Decodes and loads off the UI thread; applied from cache.
+                    pulsar_class::template(&def);
+                    None
+                };
+                Ok::<_, String>(Made {
+                    scene,
+                    def,
+                    module,
+                    built,
+                })
+            },
+            move |this, made, cx| {
+                this.task = None;
+                match made {
+                    Ok(made) => {
+                        this.module = Some((compiled, made.module.clone()));
+                        this.apply(made, cx)
+                    }
+                    Err(why) => {
+                        tracing::warn!("blueprint viewport: {why}");
+                        this.module = Some((compiled, None));
+                        this.built = Some(built);
+                        this.failed = Some(why.into());
+                    }
+                }
+                cx.notify();
+            },
+        ));
+    }
+
+    fn apply(&mut self, made: Made, cx: &mut Context<Self>) {
+        self.failed = None;
+        if let Some((preview, root)) = made.scene {
+            self.selected = None;
+            self.root = Some(root);
+            self.view.update(cx, |view, cx| {
+                view.look_at(glam::Vec3::new(0.0, 1.0, 0.0), 2.0, cx);
+                view.set_scene(preview, cx);
+                view.set_visible(true, cx);
+            });
+            self.built = Some(made.built);
+            return;
+        }
+        let (Some(root), Some(shared)) = (self.root, self.view.read(cx).scene().cloned()) else {
+            return;
+        };
+        if scene::rebuild(&shared, root, &made.def, made.module) {
+            self.built = Some(made.built);
+            self.view.read(cx).redraw();
+            self.show_selection(true, cx);
+        }
+    }
+}
+
+impl EventEmitter<PanelEvent> for ViewportPanel {}
+
+impl Focusable for ViewportPanel {
+    fn focus_handle(&self, _cx: &App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
+impl Panel for ViewportPanel {
+    fn panel_name(&self) -> &'static str {
+        "blueprint-viewport"
+    }
+
+    fn title(&self, _window: &Window, _cx: &App) -> AnyElement {
+        rust_i18n::t!("Blueprint.Panel.Viewport")
+            .to_string()
+            .into_any_element()
+    }
+
+    fn closable(&self, _cx: &App) -> bool {
+        false
+    }
+
+    fn inner_padding(&self, _cx: &App) -> bool {
+        false
+    }
+
+    fn set_active(&mut self, active: bool, _window: &mut Window, cx: &mut App) {
+        // A view with no scene yet keeps the flag and uses it when one comes.
+        self.view
+            .update(cx, |view, cx| view.set_visible(active, cx));
+    }
+}
+
+impl Render for ViewportPanel {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync(cx);
+        self.show_selection(false, cx);
+        let tools = div()
+            .flex()
+            .gap_1()
+            .p_1()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .child(self.tool(
+                "bp-view-move",
+                rust_i18n::t!("Blueprint.Viewport.Move").to_string(),
+                GizmoMode::Translate,
+                cx,
+            ))
+            .child(self.tool(
+                "bp-view-rotate",
+                rust_i18n::t!("Blueprint.Viewport.Rotate").to_string(),
+                GizmoMode::Rotate,
+                cx,
+            ))
+            .child(self.tool(
+                "bp-view-scale",
+                rust_i18n::t!("Blueprint.Viewport.Scale").to_string(),
+                GizmoMode::Scale,
+                cx,
+            ))
+            .child(
+                Button::new("bp-view-snap")
+                    .ghost()
+                    .small()
+                    .label(rust_i18n::t!("Blueprint.Viewport.Snap").to_string())
+                    .selected(self.view.read(cx).snapping())
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.view.update(cx, |view, cx| {
+                            let (metres, degrees) = if view.snapping() {
+                                (0.0, 0.0)
+                            } else {
+                                (SNAP_METRES, SNAP_DEGREES)
+                            };
+                            view.set_snap(metres, degrees, cx);
+                        });
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Button::new("bp-view-frame")
+                    .ghost()
+                    .small()
+                    .label(rust_i18n::t!("Blueprint.Viewport.Frame").to_string())
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.view.update(cx, |view, cx| view.frame(cx));
+                    })),
+            );
+        let note = self.failed.clone().or_else(|| {
+            self.root
+                .is_none()
+                .then(|| rust_i18n::t!("Blueprint.Viewport.Opening").to_string().into())
+        });
+        let picture = div()
+            .flex_1()
+            .min_h_0()
+            .relative()
+            .child(self.view.clone())
+            .children(note.map(|note| {
+                div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(note)
+            }));
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .track_focus(&self.focus_handle)
+            .on_key_down(cx.listener(|this, event, _, cx| this.key(event, cx)))
+            .bg(cx.theme().background)
+            .child(tools)
+            .child(picture)
+    }
+}
