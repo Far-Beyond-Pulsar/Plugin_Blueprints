@@ -166,6 +166,8 @@ pub struct BlueprintEditorPanel {
     /// The blueprint's identity in the host's undo histories, found by the
     /// read of its files.
     pub(crate) document_id: Option<plugin_editor_api::DocumentId>,
+    /// Refuses the AI tools until the class is first read.
+    pub(crate) ai_loading: Option<crate::ai_tools::PendingLoad>,
 
     // ── Debugger ──────────────────────────────────────────────────────────────
     /// Set of node IDs that have an active breakpoint.
@@ -238,6 +240,21 @@ impl BlueprintEditorPanel {
         );
         cx.spawn(async move |this, cx| {
             while let Ok(update) = receiver.recv().await {
+                // A reload is about to replace the canvas: an edit made now
+                // would be lost, and a save is skipped while reading.
+                let reading = this
+                    .update(cx, |editor, _| editor.file_loading)
+                    .unwrap_or(false);
+                if reading {
+                    update
+                        .respond(Err(
+                            "The Blueprint is still loading from disk. Nothing was \
+                                      read, changed or saved; retry the call in a moment."
+                                .to_string(),
+                        ))
+                        .await;
+                    continue;
+                }
                 if update.read {
                     let result = this
                         .update(cx, |editor, cx| {
@@ -632,6 +649,7 @@ impl BlueprintEditorPanel {
             is_saving: false,
             undo_service: None,
             document_id: None,
+            ai_loading: None,
             breakpoints: HashSet::new(),
             debug_session: None,
             dragging_macro: None,

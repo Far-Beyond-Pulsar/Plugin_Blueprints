@@ -211,15 +211,111 @@ fn not_open(guard: &RuntimeState, requested: &Path) -> anyhow::Error {
     )
 }
 
+/// A Blueprint an editor is still reading, or could not read.
+struct PendingRead {
+    id: u64,
+    /// As the editor was given it: listing it must not ask the disk.
+    folder: PathBuf,
+    failed: Option<String>,
+}
+
+fn pending_reads() -> std::sync::MutexGuard<'static, Vec<PendingRead>> {
+    static PENDING: Mutex<Vec<PendingRead>> = Mutex::new(Vec::new());
+    PENDING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Held by an editor from the moment it starts reading its Blueprint until the
+/// tools can reach its canvas. Tool calls made meanwhile are refused: they
+/// would see an empty graph, and the read would replace what they changed.
+/// Dropped with the editor, so a closed one refuses nothing.
+pub(crate) struct PendingLoad(u64);
+
+impl PendingLoad {
+    pub(crate) fn begin(folder: PathBuf) -> Self {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        pending_reads().push(PendingRead {
+            id,
+            folder,
+            failed: None,
+        });
+        Self(id)
+    }
+
+    /// The read ended without a Blueprint: calls stay refused, saying why.
+    pub(crate) fn failed(&self, error: &str) {
+        if let Some(read) = pending_reads().iter_mut().find(|read| read.id == self.0) {
+            read.failed = Some(error.to_owned());
+        }
+    }
+}
+
+impl Drop for PendingLoad {
+    fn drop(&mut self) {
+        pending_reads().retain(|read| read.id != self.0);
+    }
+}
+
+/// Refuse a call for a Blueprint whose files are still being read, or could
+/// not be. A call that names no Blueprint would go to whichever one is open,
+/// which need not be the one being opened, so any load in progress refuses it.
+/// Takes the state lock, so the caller must not hold it.
+fn refuse_while_loading(requested: &Path) -> Result<()> {
+    // Copied out: the UI thread takes this lock, and the keys ask the disk.
+    let pending: Vec<(PathBuf, Option<String>)> = pending_reads()
+        .iter()
+        .map(|read| (read.folder.clone(), read.failed.clone()))
+        .collect();
+    let named = names_a_blueprint(requested);
+    for (folder, failed) in pending {
+        if named && comparable(&normalize_file_key(&folder)) != comparable(requested) {
+            continue;
+        }
+        match failed {
+            None => {
+                return Err(anyhow!(
+                    "The Blueprint {} is still loading. Nothing was read or changed; retry the call in a moment.",
+                    folder.display()
+                ))
+            }
+            // Another editor of the same Blueprint may have read it.
+            Some(error) if named => {
+                let guard = state()
+                    .lock()
+                    .map_err(|_| anyhow!("AI session state lock poisoned"))?;
+                let read_elsewhere = resolve_session_key(&guard, requested)
+                    .and_then(|key| guard.live_editors.get(&key))
+                    .is_some_and(|route| !route.is_closed());
+                if !read_elsewhere {
+                    return Err(anyhow!(
+                        "The Blueprint {} could not be loaded: {error}. Nothing was read or changed; fix the file, then reload or reopen its editor.",
+                        folder.display()
+                    ));
+                }
+            }
+            Some(_) => {}
+        }
+    }
+    Ok(())
+}
+
 /// Copy the live canvas into the session, so a call sees what the editor
 /// shows (the user's edits too). The canvas is built by the editor's first
 /// frame, so a Blueprint that has not drawn yet is an error, not an empty graph.
 fn refresh_session() -> Result<()> {
+    let requested = {
+        let guard = state()
+            .lock()
+            .map_err(|_| anyhow!("AI session state lock poisoned"))?;
+        requested_file(&guard)?
+    };
+    refuse_while_loading(&requested)?;
     let (key, route) = {
         let guard = state()
             .lock()
             .map_err(|_| anyhow!("AI session state lock poisoned"))?;
-        let requested = requested_file(&guard)?;
         let key =
             resolve_session_key(&guard, &requested).ok_or_else(|| not_open(&guard, &requested))?;
         match guard.live_editors.get(&key) {
@@ -654,12 +750,18 @@ fn sorted_nodes(graph: &GraphDescription) -> Vec<&NodeInstance> {
 /// The write runs as an editor task; follow it with logs_query.
 #[tool(category = "blueprint")]
 pub fn blueprint_save() -> Result<Value> {
+    let requested = {
+        let guard = state()
+            .lock()
+            .map_err(|_| anyhow!("AI session state lock poisoned"))?;
+        requested_file(&guard)?
+    };
+    refuse_while_loading(&requested)?;
     // The state lock is released before waiting for the UI thread.
     let (key, route, graph) = {
         let guard = state()
             .lock()
             .map_err(|_| anyhow!("AI session state lock poisoned"))?;
-        let requested = requested_file(&guard)?;
         let key =
             resolve_session_key(&guard, &requested).ok_or_else(|| not_open(&guard, &requested))?;
         let route =
