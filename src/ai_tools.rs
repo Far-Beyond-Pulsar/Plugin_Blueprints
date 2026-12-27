@@ -87,7 +87,9 @@ fn state() -> &'static Mutex<RuntimeState> {
     STATE.get_or_init(|| Mutex::new(RuntimeState::default()))
 }
 
-fn normalize_file_key(file_path: &Path) -> PathBuf {
+/// The key a Blueprint's session is held by. Asks the file system
+/// (`canonicalize`): an editor computes it in its read task.
+pub(crate) fn normalize_file_key(file_path: &Path) -> PathBuf {
     let candidate = if file_path
         .file_name()
         .and_then(|n| n.to_str())
@@ -99,10 +101,6 @@ fn normalize_file_key(file_path: &Path) -> PathBuf {
     };
 
     engine_fs::virtual_fs::canonicalize(&candidate).unwrap_or_else(|_| candidate.to_path_buf())
-}
-
-pub(crate) fn same_file_key(left: &Path, right: &Path) -> bool {
-    normalize_file_key(left) == normalize_file_key(right)
 }
 
 pub fn upsert_session(file_path: PathBuf, graph: GraphDescription) {
@@ -123,11 +121,10 @@ pub fn upsert_session(file_path: PathBuf, graph: GraphDescription) {
 
 /// Register the UI-thread bridge used to apply AI edits to the live canvas.
 pub(crate) fn register_live_editor(
-    file_path: PathBuf,
+    key: PathBuf,
     graph: GraphDescription,
     published: SharedProfileData,
 ) -> smol::channel::Receiver<AiGraphUpdate> {
-    let key = normalize_file_key(&file_path);
     let (sender, receiver) = smol::channel::unbounded();
     if let Ok(mut guard) = state().lock() {
         guard.active_file = Some(key.clone());
@@ -214,15 +211,111 @@ fn not_open(guard: &RuntimeState, requested: &Path) -> anyhow::Error {
     )
 }
 
+/// A Blueprint an editor is still reading, or could not read.
+struct PendingRead {
+    id: u64,
+    /// As the editor was given it: listing it must not ask the disk.
+    folder: PathBuf,
+    failed: Option<String>,
+}
+
+fn pending_reads() -> std::sync::MutexGuard<'static, Vec<PendingRead>> {
+    static PENDING: Mutex<Vec<PendingRead>> = Mutex::new(Vec::new());
+    PENDING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Held by an editor from the moment it starts reading its Blueprint until the
+/// tools can reach its canvas. Tool calls made meanwhile are refused: they
+/// would see an empty graph, and the read would replace what they changed.
+/// Dropped with the editor, so a closed one refuses nothing.
+pub(crate) struct PendingLoad(u64);
+
+impl PendingLoad {
+    pub(crate) fn begin(folder: PathBuf) -> Self {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        pending_reads().push(PendingRead {
+            id,
+            folder,
+            failed: None,
+        });
+        Self(id)
+    }
+
+    /// The read ended without a Blueprint: calls stay refused, saying why.
+    pub(crate) fn failed(&self, error: &str) {
+        if let Some(read) = pending_reads().iter_mut().find(|read| read.id == self.0) {
+            read.failed = Some(error.to_owned());
+        }
+    }
+}
+
+impl Drop for PendingLoad {
+    fn drop(&mut self) {
+        pending_reads().retain(|read| read.id != self.0);
+    }
+}
+
+/// Refuse a call for a Blueprint whose files are still being read, or could
+/// not be. A call that names no Blueprint would go to whichever one is open,
+/// which need not be the one being opened, so any load in progress refuses it.
+/// Takes the state lock, so the caller must not hold it.
+fn refuse_while_loading(requested: &Path) -> Result<()> {
+    // Copied out: the UI thread takes this lock, and the keys ask the disk.
+    let pending: Vec<(PathBuf, Option<String>)> = pending_reads()
+        .iter()
+        .map(|read| (read.folder.clone(), read.failed.clone()))
+        .collect();
+    let named = names_a_blueprint(requested);
+    for (folder, failed) in pending {
+        if named && comparable(&normalize_file_key(&folder)) != comparable(requested) {
+            continue;
+        }
+        match failed {
+            None => {
+                return Err(anyhow!(
+                    "The Blueprint {} is still loading. Nothing was read or changed; retry the call in a moment.",
+                    folder.display()
+                ))
+            }
+            // Another editor of the same Blueprint may have read it.
+            Some(error) if named => {
+                let guard = state()
+                    .lock()
+                    .map_err(|_| anyhow!("AI session state lock poisoned"))?;
+                let read_elsewhere = resolve_session_key(&guard, requested)
+                    .and_then(|key| guard.live_editors.get(&key))
+                    .is_some_and(|route| !route.is_closed());
+                if !read_elsewhere {
+                    return Err(anyhow!(
+                        "The Blueprint {} could not be loaded: {error}. Nothing was read or changed; fix the file, then close and reopen its editor.",
+                        folder.display()
+                    ));
+                }
+            }
+            Some(_) => {}
+        }
+    }
+    Ok(())
+}
+
 /// Copy the live canvas into the session, so a call sees what the editor
 /// shows (the user's edits too). The canvas is built by the editor's first
 /// frame, so a Blueprint that has not drawn yet is an error, not an empty graph.
 fn refresh_session() -> Result<()> {
+    let requested = {
+        let guard = state()
+            .lock()
+            .map_err(|_| anyhow!("AI session state lock poisoned"))?;
+        requested_file(&guard)?
+    };
+    refuse_while_loading(&requested)?;
     let (key, route) = {
         let guard = state()
             .lock()
             .map_err(|_| anyhow!("AI session state lock poisoned"))?;
-        let requested = requested_file(&guard)?;
         let key =
             resolve_session_key(&guard, &requested).ok_or_else(|| not_open(&guard, &requested))?;
         match guard.live_editors.get(&key) {
@@ -271,75 +364,79 @@ fn with_session<R>(f: impl FnOnce(&BlueprintAiSession) -> Result<R>) -> Result<R
     f(session)
 }
 
+/// One editing call at a time, from its read of the canvas to the editor's
+/// answer: two at once would start from the same graph. The UI thread never
+/// takes this, so waiting for it under this lock cannot stop both.
+static EDITS: Mutex<()> = Mutex::new(());
+
 fn with_session_mut<R>(f: impl FnOnce(&mut BlueprintAiSession) -> Result<R>) -> Result<R> {
+    let _edit = EDITS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     refresh_session()?;
+    // The edit is made on a copy and the state lock released: the UI thread
+    // takes it too (an editor opening or reloading), so waiting for that thread
+    // while holding it would stop both.
+    let (key, route, mut session) = {
+        let guard = state()
+            .lock()
+            .map_err(|_| anyhow!("AI session state lock poisoned"))?;
+        let requested = requested_file(&guard)?;
+        let key =
+            resolve_session_key(&guard, &requested).ok_or_else(|| not_open(&guard, &requested))?;
+        let route =
+            guard.live_editors.get(&key).cloned().ok_or_else(|| {
+                anyhow!("No live Blueprint editor is attached to {}", key.display())
+            })?;
+        let session = guard
+            .sessions
+            .get(&key)
+            .cloned()
+            .ok_or_else(|| anyhow!("Blueprint is not open in editor: {}", key.display()))?;
+        (key, route, session)
+    };
+    let before = session.graph.clone();
+    // A call that fails here or below leaves the stored session as it was.
+    let result = f(&mut session)?;
+    if graphs_match(&session.graph, &before) {
+        store_session(&key, session.graph, session.dirty)?;
+        return Ok(result);
+    }
+    let (response, receiver) = smol::channel::bounded(1);
+    route
+        .send_blocking(AiGraphUpdate {
+            save: false,
+            read: false,
+            before,
+            after: session.graph,
+            response,
+        })
+        .map_err(|_| anyhow!("Live Blueprint editor is no longer available"))?;
+    let ack = receiver
+        .recv_blocking()
+        .map_err(|_| anyhow!("Live Blueprint editor did not acknowledge the AI edit"))?
+        .map_err(|error| anyhow!("Could not apply AI edit to live Blueprint: {error}"))?;
+    if ack.applied {
+        store_session(&key, ack.graph, session.dirty)?;
+        Ok(result)
+    } else {
+        store_session(&key, ack.graph, true)?;
+        Err(anyhow!(
+            "The live graph changed since the AI snapshot. The session was refreshed; retry the edit."
+        ))
+    }
+}
+
+/// Keep what a call made of the session `key`. Takes the state lock.
+fn store_session(key: &Path, graph: GraphDescription, dirty: bool) -> Result<()> {
     let mut guard = state()
         .lock()
         .map_err(|_| anyhow!("AI session state lock poisoned"))?;
-    let requested = requested_file(&guard)?;
-    let key =
-        resolve_session_key(&guard, &requested).ok_or_else(|| not_open(&guard, &requested))?;
-    let route = guard
-        .live_editors
-        .get(&key)
-        .cloned()
-        .ok_or_else(|| anyhow!("No live Blueprint editor is attached to {}", key.display()))?;
-    let session = guard
-        .sessions
-        .get_mut(&key)
-        .ok_or_else(|| anyhow!("Blueprint is not open in editor: {}", key.display()))?;
-    let before = session.graph.clone();
-    let was_dirty = session.dirty;
-    let result = match f(session) {
-        Ok(result) => result,
-        Err(error) => {
-            session.graph = before;
-            session.dirty = was_dirty;
-            return Err(error);
-        }
-    };
-    if !graphs_match(&session.graph, &before) {
-        let (response, receiver) = smol::channel::bounded(1);
-        if route
-            .send_blocking(AiGraphUpdate {
-                save: false,
-                read: false,
-                before: before.clone(),
-                after: session.graph.clone(),
-                response,
-            })
-            .is_err()
-        {
-            session.graph = before;
-            session.dirty = was_dirty;
-            return Err(anyhow!("Live Blueprint editor is no longer available"));
-        }
-        match receiver.recv_blocking() {
-            Ok(Ok(ack)) if ack.applied => {
-                session.graph = ack.graph;
-            }
-            Ok(Ok(ack)) => {
-                session.graph = ack.graph;
-                session.dirty = true;
-                return Err(anyhow!("The live graph changed since the AI snapshot. The session was refreshed; retry the edit."));
-            }
-            Ok(Err(error)) => {
-                session.graph = before;
-                session.dirty = was_dirty;
-                return Err(anyhow!(
-                    "Could not apply AI edit to live Blueprint: {error}"
-                ));
-            }
-            Err(_) => {
-                session.graph = before;
-                session.dirty = was_dirty;
-                return Err(anyhow!(
-                    "Live Blueprint editor did not acknowledge the AI edit"
-                ));
-            }
-        }
+    if let Some(session) = guard.sessions.get_mut(key) {
+        session.graph = graph;
+        session.dirty = dirty;
     }
-    Ok(result)
+    Ok(())
 }
 
 fn requested_file(guard: &RuntimeState) -> Result<PathBuf> {
@@ -657,12 +754,18 @@ fn sorted_nodes(graph: &GraphDescription) -> Vec<&NodeInstance> {
 /// The write runs as an editor task; follow it with logs_query.
 #[tool(category = "blueprint")]
 pub fn blueprint_save() -> Result<Value> {
+    let requested = {
+        let guard = state()
+            .lock()
+            .map_err(|_| anyhow!("AI session state lock poisoned"))?;
+        requested_file(&guard)?
+    };
+    refuse_while_loading(&requested)?;
     // The state lock is released before waiting for the UI thread.
     let (key, route, graph) = {
         let guard = state()
             .lock()
             .map_err(|_| anyhow!("AI session state lock poisoned"))?;
-        let requested = requested_file(&guard)?;
         let key =
             resolve_session_key(&guard, &requested).ok_or_else(|| not_open(&guard, &requested))?;
         let route =

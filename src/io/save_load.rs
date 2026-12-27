@@ -638,24 +638,43 @@ impl BlueprintEditorPanel {
         use ui_common::in_task::InTask as _;
 
         self.file_loading = true;
-        self.reading = Some(cx.in_task(
+        let class = self.current_class_path.clone();
+        // A first read has no canvas the tools can reach yet; a reload's bridge
+        // refuses by `file_loading`.
+        if !self.shown {
+            self.ai_loading = class.clone().map(crate::ai_tools::PendingLoad::begin);
+        }
+        self.reading = Some(cx.try_in_task(
             Self::read_task(),
             move |_| {
                 // The first canvas asks for the node definitions, which read
                 // the libraries too.
                 crate::core::definitions::NodeDefinitions::load();
+                // The session key asks the file system for the canonical path.
+                let identity = class.map(|class| {
+                    (
+                        plugin_editor_api::DocumentId::for_path(&class),
+                        crate::ai_tools::normalize_file_key(&class),
+                    )
+                });
                 (
                     Self::read_blueprint_files(&path),
                     crate::io::libraries::load_all(),
+                    identity,
                 )
             },
-            move |_, (loaded, libraries), cx| {
+            move |_, read, cx| {
+                // A read that panicked or was cancelled is a failed load.
+                let (loaded, libraries, identity) = match read {
+                    Ok((loaded, libraries, identity)) => (loaded, Some(libraries), identity),
+                    Err(failed) => (Err(failed.to_string()), None, None),
+                };
                 // Showing it needs the window, which this update does not hold.
                 let editor = cx.entity().downgrade();
                 cx.defer(move |cx| {
                     let _ = window.update(cx, |_, window, cx| {
                         let _ = editor.update(cx, |editor, cx| {
-                            editor.show_document(loaded, libraries, window, cx)
+                            editor.show_document(loaded, libraries, identity, window, cx)
                         });
                     });
                 });
@@ -667,12 +686,19 @@ impl BlueprintEditorPanel {
     fn show_document(
         &mut self,
         loaded: Result<LoadedBlueprint, String>,
-        libraries: graphy_blueprint::LibraryManager,
+        libraries: Option<graphy_blueprint::LibraryManager>,
+        identity: Option<(plugin_editor_api::DocumentId, PathBuf)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.file_loading = false;
-        self.library_manager = libraries;
+        if let Some(libraries) = libraries {
+            self.library_manager = libraries;
+        }
+        let session_key = identity.map(|(document, key)| {
+            self.document_id = Some(document);
+            key
+        });
         match loaded.and_then(|loaded| self.apply_loaded_asset(loaded, window, cx)) {
             Ok(()) => {
                 self.load_error = None;
@@ -687,9 +713,11 @@ impl BlueprintEditorPanel {
                     }
                 } else {
                     self.shown = true;
-                    if let Some(class) = self.current_class_path.clone() {
-                        self.attach_ai_graph_updates(class, window.window_handle(), cx);
+                    if let Some(key) = session_key {
+                        self.attach_ai_graph_updates(key, window.window_handle(), cx);
                     }
+                    // Only now can a call reach the canvas.
+                    self.ai_loading = None;
                 }
             }
             Err(error) if self.shown => {
@@ -700,9 +728,14 @@ impl BlueprintEditorPanel {
             }
             Err(error) => {
                 tracing::error!("Failed to load blueprint: {error}");
+                if let Some(loading) = &self.ai_loading {
+                    loading.failed(&error);
+                }
                 self.load_error = Some(error);
             }
         }
+        // Graphs that were there before the blueprint was known.
+        self.adopt_graph_histories(cx);
         cx.notify();
     }
 
@@ -1203,8 +1236,98 @@ mod tests {
             })
             .unwrap();
         assert!(panel.read_with(cx, |panel, _| panel.file_loading));
+        // Nothing has run the read yet.
+        let error = crate::ai_tools::execute_compiled_tool(
+            &class,
+            "blueprint_add_comment",
+            serde_json::json!({ "text": "early", "x": 0.0, "y": 0.0 }),
+        )
+        .expect_err("edited before the class was read")
+        .to_string();
+        assert!(error.contains("still loading"), "{error}");
         until_read(&panel, cx);
         assert!(panel.read_with(cx, |panel, _| panel.load_error.is_none() && panel.shown));
+
+        // An edit or a save that reaches the editor while it reloads is
+        // refused, not applied and then replaced.
+        panel.update(cx, |panel, _| panel.file_loading = true);
+        for (tool, args) in [
+            (
+                "blueprint_add_comment",
+                serde_json::json!({ "text": "lost", "x": 0.0, "y": 0.0 }),
+            ),
+            ("blueprint_save", serde_json::json!({})),
+        ] {
+            let file = class.clone();
+            let worker = std::thread::spawn(move || {
+                crate::ai_tools::execute_compiled_tool(&file, tool, args)
+                    .map_err(|error| error.to_string())
+            });
+            while !worker.is_finished() {
+                cx.run_until_parked();
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            let error = worker
+                .join()
+                .unwrap()
+                .expect_err("answered during a reload");
+            assert!(error.contains("still loading"), "{error}");
+        }
+        panel.update(cx, |panel, _| panel.file_loading = false);
+
+        // While a call waits for the editor to apply its edit, the UI thread
+        // can still take the tools' lock, as an editor opening there does.
+        let (route, requests) = smol::channel::unbounded();
+        let fake = std::env::temp_dir().join(format!("bp_lock_{}.class", std::process::id()));
+        let receiver = crate::ai_tools::register_live_editor(
+            fake.clone(),
+            graphy::GraphDescription::new("EventGraph"),
+            Default::default(),
+        );
+        let file = fake.clone();
+        let worker = std::thread::spawn(move || {
+            crate::ai_tools::execute_compiled_tool(
+                &file,
+                "blueprint_add_comment",
+                serde_json::json!({ "text": "held", "x": 0.0, "y": 0.0 }),
+            )
+            .map_err(|error| error.to_string())
+        });
+        let read = receiver.recv_blocking().unwrap();
+        smol::block_on(read.respond(Ok(crate::ai_tools::AiGraphUpdateAck {
+            graph: graphy::GraphDescription::new("EventGraph"),
+            applied: true,
+        })));
+        let edit = receiver.recv_blocking().unwrap();
+        assert!(!edit.read);
+        let other = fake.clone();
+        let opening = std::thread::spawn(move || {
+            let _requests = crate::ai_tools::register_live_editor(
+                other,
+                graphy::GraphDescription::new("EventGraph"),
+                Default::default(),
+            );
+            let _ = route.send_blocking(());
+        });
+        let mut registered = false;
+        for _ in 0..1000 {
+            if requests.try_recv().is_ok() {
+                registered = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(
+            registered,
+            "the tools' lock is held while the editor answers"
+        );
+        let graph = edit.after.clone();
+        smol::block_on(edit.respond(Ok(crate::ai_tools::AiGraphUpdateAck {
+            graph,
+            applied: true,
+        })));
+        worker.join().unwrap().unwrap();
+        opening.join().unwrap();
 
         std::fs::remove_file(&graph_file).unwrap();
         window

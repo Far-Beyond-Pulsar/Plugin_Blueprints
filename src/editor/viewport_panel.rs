@@ -290,16 +290,18 @@ impl ViewportPanel {
         }
         // Compiling is what brings the hook up to date, as for a game.
         let compiled = editor.compilation_history.len();
-        if self.module.as_ref().is_none_or(|(at, _)| *at != compiled) {
-            let module = editor.compile_module(cx).ok().map(|(module, _)| module);
-            self.module = Some((compiled, module));
+        // Taken here, compiled in the task: a compile reads files.
+        let input = if self.module.as_ref().is_none_or(|(at, _)| *at != compiled) {
             self.built = None;
-        }
+            Some(editor.compile_input(cx).ok())
+        } else {
+            None
+        };
         let built = scene::fingerprint(&editor.prefab_asset);
         if self.built == Some(built) {
             return;
         }
-        let module = self.module.as_ref().and_then(|(_, module)| module.clone());
+        let cached = self.module.as_ref().and_then(|(_, module)| module.clone());
         let def = scene::definition(&dir, editor.prefab_asset.clone());
         let new_scene = self.root.is_none();
         self.task = Some(cx.in_task(
@@ -309,6 +311,12 @@ impl ViewportPanel {
                 TaskDuration::Short,
             ),
             move |_| {
+                let module = match input {
+                    Some(input) => input
+                        .and_then(|input| input.compile().ok())
+                        .map(|(module, _)| module),
+                    None => cached,
+                };
                 let scene = if new_scene {
                     Some(scene::build(&def, module.clone())?)
                 } else {
@@ -326,9 +334,13 @@ impl ViewportPanel {
             move |this, made, cx| {
                 this.task = None;
                 match made {
-                    Ok(made) => this.apply(made, cx),
+                    Ok(made) => {
+                        this.module = Some((compiled, made.module.clone()));
+                        this.apply(made, cx)
+                    }
                     Err(why) => {
                         tracing::warn!("blueprint viewport: {why}");
+                        this.module = Some((compiled, None));
                         this.built = Some(built);
                         this.failed = Some(why.into());
                     }
