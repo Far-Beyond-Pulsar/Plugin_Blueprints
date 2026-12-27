@@ -1187,7 +1187,7 @@ mod tests {
         let graph_file = class.join("graph_save.json");
         let asset = formats::BlueprintAsset {
             format_version: formats::current_format_version(),
-            main_graph: graphy::GraphDescription::new("EventGraph"),
+            main_graph: graphy_blueprint::GraphDescription::new("EventGraph"),
             subgraphs: Vec::new(),
             local_events: Vec::new(),
             variables: Vec::new(),
