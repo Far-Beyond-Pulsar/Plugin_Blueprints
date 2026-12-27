@@ -20,20 +20,33 @@ pub fn is_internal_component(class_name: &str) -> bool {
 
 /// Tell the editor and a running game that the class in `class_dir` was
 /// rewritten (#921): the level editor rebuilds its placed instances, a
-/// running game reloads its script module.
+/// running game reloads its script module. The class id is read in a task,
+/// which then publishes.
 pub fn publish_class_updated(class_dir: &std::path::Path) {
-    let id = engine_fs::virtual_fs::read_to_string(&class_dir.join(CLASS_META_FILE))
-        .ok()
-        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-        .and_then(|meta| {
-            meta.get("class_id")
-                .and_then(|v| v.as_str())
-                .map(str::to_string)
-        });
-    let mut event = plugin_editor_api::AssetUpdated::new(plugin_editor_api::AssetKind::Blueprint)
-        .with_path(class_dir.to_path_buf());
-    event.id = id;
-    plugin_editor_api::publish_asset_updated(event);
+    let class_dir = class_dir.to_path_buf();
+    editor_task_queue::global().submit(
+        editor_task_queue::TaskDescription::new(
+            "Publish class update",
+            "Blueprint",
+            editor_task_queue::TaskDuration::Short,
+        ),
+        move |_| {
+            let id = engine_fs::virtual_fs::read_to_string(&class_dir.join(CLASS_META_FILE))
+                .ok()
+                .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+                .and_then(|meta| {
+                    meta.get("class_id")
+                        .and_then(|v| v.as_str())
+                        .map(str::to_string)
+                });
+            let mut event =
+                plugin_editor_api::AssetUpdated::new(plugin_editor_api::AssetKind::Blueprint)
+                    .with_path(class_dir);
+            event.id = id;
+            plugin_editor_api::publish_asset_updated(event);
+            Ok::<(), String>(())
+        },
+    );
 }
 
 /// Class metadata file holding the class GUID (`pulsar_class::ClassMeta`).
@@ -147,30 +160,28 @@ impl BlueprintEditorPanel {
             .map(|p| p.join("prefab.json"))
     }
 
-    pub fn load_prefab_sidecar(&mut self) -> Result<(), String> {
-        let Some(path) = self.prefab_file_path() else {
-            return Ok(());
-        };
-
+    /// The prefab sidecar of the class in `class_dir`; `None` without one.
+    /// Reads the disk.
+    pub(crate) fn read_prefab_sidecar(
+        class_dir: &std::path::Path,
+    ) -> Result<Option<pulsar_class::prefab::PrefabLoad>, String> {
+        let path = class_dir.join("prefab.json");
         if !engine_fs::virtual_fs::exists(&path).unwrap_or(false) {
-            return Ok(());
+            return Ok(None);
         }
 
         // `pulsar_class` owns the model: it runs the record migrations and
         // assigns the component slot ids in memory. Opening a class writes
         // nothing (it may be read-only); the next save writes the migrated
         // form and records the replaced ids (`prefab_slot_aliases`).
-        let class_dir = self
-            .current_class_path
-            .as_deref()
-            .ok_or_else(|| rust_i18n::t!("Blueprint.Error.NoPrefabLoadPath").into_owned())?;
-        let load = pulsar_class::prefab::PrefabAsset::read_migrated(class_dir)?;
+        pulsar_class::prefab::PrefabAsset::read_migrated(class_dir).map(Some)
+    }
 
+    pub(crate) fn apply_prefab_sidecar(&mut self, load: pulsar_class::prefab::PrefabLoad) {
         self.prefab_asset = load.prefab;
         self.prefab_slot_aliases = load.aliases;
         self.prefab_property_state.clear();
         self.selected_prefab_component = None;
-        Ok(())
     }
 
     pub fn add_prefab_component(&mut self, component_type: String) {

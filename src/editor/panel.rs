@@ -349,13 +349,12 @@ impl BlueprintEditorPanel {
         cx.spawn(async move |this, cx| {
             let parsed = cx
                 .background_executor()
-                .spawn(async move { Self::parse_asset_from_path(&graph_file) })
+                .spawn(async move { Self::read_blueprint_files(&graph_file) })
                 .await;
             let _ = cx.update_window(window_handle, |_, window, cx| {
                 let _ = this.update(cx, |panel, cx| {
-                    let result = parsed.and_then(|(path, asset)| {
-                        panel.apply_loaded_asset(path, asset, window, cx)
-                    });
+                    let result =
+                        parsed.and_then(|loaded| panel.apply_loaded_asset(loaded, window, cx));
                     panel.file_loading = false;
                     match result {
                         Ok(()) => {
@@ -494,8 +493,7 @@ impl BlueprintEditorPanel {
         })
         .detach();
 
-        let variable_default_input: Entity<InputState> =
-            cx.new(|cx| InputState::new(window, cx));
+        let variable_default_input: Entity<InputState> = cx.new(|cx| InputState::new(window, cx));
         cx.subscribe_in(
             &variable_default_input,
             window,

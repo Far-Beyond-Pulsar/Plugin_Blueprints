@@ -284,7 +284,6 @@ Blueprint.Error.NoClassForTraits: "Keine Klasse geladen: Blueprint-Traits könne
 Blueprint.Error.NoProjectRoot: "Projektordner zum Auflösen der Blueprint-Traits nicht ermittelbar"
 Blueprint.Error.NoMainTab: "Kein Tab des Hauptgraphen gefunden"
 Blueprint.Error.NoMainGraph: "Der Hauptgraph ist nicht verfügbar"
-Blueprint.Error.NoPrefabLoadPath: "Kein Klassenpfad zum Laden des Prefabs"
 Blueprint.Error.NoPrefabSavePath: "Kein Klassenpfad zum Speichern des Prefabs"
 Blueprint.Error.NoClass: "Derzeit ist keine Klasse geladen"
 Blueprint.Error.NoAutosavePath: "Kein Dateipfad: die automatische Sicherung kann nicht geladen werden"

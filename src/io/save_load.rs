@@ -242,6 +242,15 @@ fn refresh_blueprint_trait_index_at(project_root: Option<&Path>, saved: &Path) {
     }
 }
 
+/// What a load reads from disk, applied on the UI thread by
+/// `apply_loaded_asset`.
+pub(crate) struct LoadedBlueprint {
+    source_path: PathBuf,
+    asset: formats::BlueprintAsset,
+    /// `None`: the class has no prefab sidecar.
+    prefab: Result<Option<pulsar_class::prefab::PrefabLoad>, String>,
+}
+
 impl BlueprintEditorPanel {
     /// The Blueprint as it would be saved right now, as JSON: what trait
     /// conformance is checked against, unsaved edits included.
@@ -667,8 +676,20 @@ impl BlueprintEditorPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
+        let loaded = Self::read_blueprint_files(path)?;
+        self.apply_loaded_asset(loaded, window, cx)
+    }
+
+    /// Read a blueprint and its class's prefab sidecar without touching UI
+    /// state.
+    pub(crate) fn read_blueprint_files(path: &Path) -> Result<LoadedBlueprint, String> {
         let (source_path, asset) = Self::parse_asset_from_path(path)?;
-        self.apply_loaded_asset(source_path, asset, window, cx)
+        let prefab = Self::read_prefab_sidecar(&Self::class_dir_of(&source_path));
+        Ok(LoadedBlueprint {
+            source_path,
+            asset,
+            prefab,
+        })
     }
 
     /// Read and deserialize a blueprint without touching UI state. Saved-tab
@@ -716,14 +737,20 @@ impl BlueprintEditorPanel {
     /// UI thread because loading creates graph-canvas entities.
     pub(crate) fn apply_loaded_asset(
         &mut self,
-        source_path: PathBuf,
-        asset: formats::BlueprintAsset,
+        loaded: LoadedBlueprint,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
+        let LoadedBlueprint {
+            source_path,
+            asset,
+            prefab,
+        } = loaded;
         self.load_blueprint_asset(asset, window, cx)?;
         self.set_path(source_path);
-        self.load_prefab_sidecar()?;
+        if let Some(prefab) = prefab? {
+            self.apply_prefab_sidecar(prefab);
+        }
 
         Ok(())
     }
@@ -994,6 +1021,19 @@ impl BlueprintEditorPanel {
 }
 /// Utility functions for file path handling
 impl BlueprintEditorPanel {
+    /// The class folder of the file or folder `path`.
+    fn class_dir_of(path: &Path) -> PathBuf {
+        if path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.eq_ignore_ascii_case(GRAPH_SAVE_FILE_NAME))
+        {
+            path.parent().unwrap_or(path).to_path_buf()
+        } else {
+            path.to_path_buf()
+        }
+    }
+
     fn resolve_blueprint_path(path: &Path) -> PathBuf {
         if path
             .file_name()
@@ -1042,15 +1082,7 @@ impl BlueprintEditorPanel {
 
     /// Set the current file path
     pub fn set_path(&mut self, path: PathBuf) {
-        let class_path = if path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| name.eq_ignore_ascii_case(GRAPH_SAVE_FILE_NAME))
-        {
-            path.parent().unwrap_or(&path).to_path_buf()
-        } else {
-            path
-        };
+        let class_path = Self::class_dir_of(&path);
 
         self.tab_title = class_path
             .file_name()

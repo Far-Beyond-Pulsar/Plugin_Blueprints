@@ -284,7 +284,6 @@ Blueprint.Error.NoClassForTraits: "Nenhuma classe carregada: não é possível r
 Blueprint.Error.NoProjectRoot: "Não foi possível determinar a raiz do projeto para resolver os traits"
 Blueprint.Error.NoMainTab: "Aba do grafo principal não encontrada"
 Blueprint.Error.NoMainGraph: "O grafo principal não está disponível"
-Blueprint.Error.NoPrefabLoadPath: "Nenhum caminho de classe para carregar o prefab"
 Blueprint.Error.NoPrefabSavePath: "Nenhum caminho de classe para salvar o prefab"
 Blueprint.Error.NoClass: "Nenhuma classe carregada"
 Blueprint.Error.NoAutosavePath: "Nenhum caminho de arquivo: não é possível carregar o salvamento automático"

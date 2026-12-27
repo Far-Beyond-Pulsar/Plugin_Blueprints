@@ -284,7 +284,6 @@ Blueprint.Error.NoClassForTraits: "Aucune classe chargée : impossible de résou
 Blueprint.Error.NoProjectRoot: "Impossible de déterminer la racine du projet pour résoudre les traits"
 Blueprint.Error.NoMainTab: "Onglet du graphe principal introuvable"
 Blueprint.Error.NoMainGraph: "Le graphe principal n'est pas disponible"
-Blueprint.Error.NoPrefabLoadPath: "Aucun chemin de classe pour charger le prefab"
 Blueprint.Error.NoPrefabSavePath: "Aucun chemin de classe pour enregistrer le prefab"
 Blueprint.Error.NoClass: "Aucune classe chargée"
 Blueprint.Error.NoAutosavePath: "Aucun chemin de fichier : impossible de charger la sauvegarde automatique"
