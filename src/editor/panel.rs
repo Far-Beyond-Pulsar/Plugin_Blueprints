@@ -163,6 +163,11 @@ pub struct BlueprintEditorPanel {
 
     /// The host's undo histories (Pulsar-Native#931), once given them.
     pub undo_service: Option<plugin_editor_api::UndoService>,
+    /// The blueprint's identity in the host's undo histories, found by the
+    /// read of its files.
+    pub(crate) document_id: Option<plugin_editor_api::DocumentId>,
+    /// Refuses the AI tools until the class is first read.
+    pub(crate) ai_loading: Option<crate::ai_tools::PendingLoad>,
 
     // ── Debugger ──────────────────────────────────────────────────────────────
     /// Set of node IDs that have an active breakpoint.
@@ -217,7 +222,7 @@ impl BlueprintEditorPanel {
     /// the UI thread and acknowledges it before the tool reports success.
     pub(crate) fn attach_ai_graph_updates(
         &mut self,
-        file_path: std::path::PathBuf,
+        session_key: std::path::PathBuf,
         window_handle: AnyWindowHandle,
         cx: &mut Context<Self>,
     ) {
@@ -225,13 +230,31 @@ impl BlueprintEditorPanel {
             .main_canvas()
             .map(|canvas| canvas.read(cx).graph(cx).clone())
             .unwrap_or_else(|| graphy::GraphDescription::new("EventGraph"));
+        // What the bridge is registered for: an edit that arrives once the panel
+        // shows another class is refused. Compared as held, without the disk.
+        let registered = self.current_class_path.clone();
         let receiver = crate::ai_tools::register_live_editor(
-            file_path.clone(),
+            session_key.clone(),
             initial,
             self.profile_data.clone(),
         );
         cx.spawn(async move |this, cx| {
             while let Ok(update) = receiver.recv().await {
+                // A reload is about to replace the canvas: an edit made now
+                // would be lost, and a save is skipped while reading.
+                let reading = this
+                    .update(cx, |editor, _| editor.file_loading)
+                    .unwrap_or(false);
+                if reading {
+                    update
+                        .respond(Err(
+                            "The Blueprint is still loading from disk. Nothing was \
+                                      read, changed or saved; retry the call in a moment."
+                                .to_string(),
+                        ))
+                        .await;
+                    continue;
+                }
                 if update.read {
                     let result = this
                         .update(cx, |editor, cx| {
@@ -271,7 +294,13 @@ impl BlueprintEditorPanel {
                 }
                 let result = this
                     .update(cx, |editor, cx| {
-                        editor.apply_ai_graph_update(&file_path, &update.before, &update.after, cx)
+                        editor.apply_ai_graph_update(
+                            &session_key,
+                            registered.as_deref(),
+                            &update.before,
+                            &update.after,
+                            cx,
+                        )
                     })
                     .map_err(|error| error.to_string())
                     .and_then(|result| result);
@@ -293,6 +322,7 @@ impl BlueprintEditorPanel {
     fn apply_ai_graph_update(
         &mut self,
         file_path: &std::path::Path,
+        registered: Option<&std::path::Path>,
         before: &graphy::GraphDescription,
         after: &graphy::GraphDescription,
         cx: &mut Context<Self>,
@@ -300,7 +330,7 @@ impl BlueprintEditorPanel {
         let Some(open_path) = self.current_class_path.as_deref() else {
             return Err(rust_i18n::t!("Blueprint.Error.NotLoaded").into_owned());
         };
-        if !crate::ai_tools::same_file_key(open_path, file_path) {
+        if Some(open_path) != registered {
             return Err(rust_i18n::t!(
                 "Blueprint.Error.WrongEditor",
                 requested = file_path.display(),
@@ -618,6 +648,8 @@ impl BlueprintEditorPanel {
             confirm: ConfirmHost::new(cx),
             is_saving: false,
             undo_service: None,
+            document_id: None,
+            ai_loading: None,
             breakpoints: HashSet::new(),
             debug_session: None,
             dragging_macro: None,
