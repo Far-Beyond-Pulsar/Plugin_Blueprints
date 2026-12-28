@@ -7,10 +7,10 @@ use std::sync::Arc;
 use ui::dock::DockItem;
 use ui::workspace::Workspace;
 
-use crate::editor::viewport_panel::ViewportPanel;
 use crate::editor::graph_canvas_panel::GraphCanvasPanel;
 use crate::editor::panel::BlueprintEditorPanel;
 use crate::editor::tabs::TabDoc;
+use crate::editor::viewport_panel::ViewportPanel;
 use crate::editor::workspace_panels::{
     AssetInspectorPanel, CompilerPanel, EventsPanel, FindPanel, ImplementedTraitsPanel,
     MacrosPanel, PrefabHierarchyPanel, PropertiesPanel, VariablesPanel,
@@ -99,17 +99,18 @@ impl BlueprintEditorPanel {
             // The class's 3D view stands before its graphs; a graph opens in front.
             let viewport_panel = cx.new(|cx| ViewportPanel::new(editor_weak.clone(), cx));
             self.viewport_panel = Some(viewport_panel.clone());
-            let center = DockItem::tabs(
-                std::iter::once(Arc::new(viewport_panel) as Arc<dyn ui::dock::PanelView>)
-                    .chain(center_panels.iter().map(|(_, panel)| {
-                        Arc::new(panel.clone()) as Arc<dyn ui::dock::PanelView>
-                    }))
-                    .collect(),
-                Some(self.active_tab_index + 1),
-                &dock_area_weak,
-                window,
-                cx,
-            );
+            let center =
+                DockItem::tabs(
+                    std::iter::once(Arc::new(viewport_panel) as Arc<dyn ui::dock::PanelView>)
+                        .chain(center_panels.iter().map(|(_, panel)| {
+                            Arc::new(panel.clone()) as Arc<dyn ui::dock::PanelView>
+                        }))
+                        .collect(),
+                    Some(self.active_tab_index + 1),
+                    &dock_area_weak,
+                    window,
+                    cx,
+                );
 
             if let ui::dock::DockItem::Tabs { view, .. } = &center {
                 center_tab_panel = Some(view.clone());

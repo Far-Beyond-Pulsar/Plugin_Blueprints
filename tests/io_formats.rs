@@ -1,5 +1,6 @@
 use blueprint_editor_plugin::io::formats::{
-    current_format_version, strip_header_comments, BlueprintAsset, BlueprintEditorState,
+    current_format_version, serialize_blueprint_with_header, strip_header_comments, BlueprintAsset,
+    BlueprintEditorState,
 };
 use blueprint_editor_plugin::io::legacy::{
     LegacyBlueprintComment, LegacyColor, LegacyConnection, LegacyPosition, LegacySize,
@@ -22,6 +23,23 @@ fn blueprint_asset_creation_uses_current_defaults() {
 fn header_comments_are_removed_before_deserialization() {
     let content = "// Comment 1\n// Comment 2\n{\"data\": \"value\"}";
     assert_eq!(strip_header_comments(content), "{\"data\": \"value\"}");
+}
+
+#[test]
+fn the_compile_target_of_a_saved_class_is_read_under_its_header() {
+    let class = std::env::temp_dir().join(format!("bp_compile_target_{}", std::process::id()));
+    std::fs::create_dir_all(&class).unwrap();
+    let saved = serialize_blueprint_with_header(&BlueprintAsset::new()).unwrap();
+    assert!(saved.starts_with("//"));
+    let target = |text: &str| {
+        std::fs::write(class.join(blueprint_compiler::GRAPH_FILE), text).unwrap();
+        blueprint_editor_plugin::script_language().compile_target(&class)
+    };
+    assert_eq!(target(&saved), Ok(None));
+    let to_rust = saved.replacen('{', "{ \"compile_target\": \"rust\",", 1);
+    assert_eq!(target(&to_rust), Ok(Some("rust".to_owned())));
+    assert!(target("// a header\nnot a graph").is_err());
+    std::fs::remove_dir_all(&class).ok();
 }
 
 #[test]

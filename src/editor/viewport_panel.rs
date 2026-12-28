@@ -289,8 +289,7 @@ impl ViewportPanel {
             .label(label)
             .selected(self.view.read(cx).gizmo() == mode)
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.view
-                    .update(cx, |view, cx| view.set_gizmo(mode, cx));
+                this.view.update(cx, |view, cx| view.set_gizmo(mode, cx));
                 cx.notify();
             }))
     }
@@ -490,9 +489,11 @@ impl Render for ViewportPanel {
                     })),
             );
         let note = self.failed.clone().or_else(|| {
-            self.root
-                .is_none()
-                .then(|| rust_i18n::t!("Blueprint.Viewport.Opening").to_string().into())
+            self.root.is_none().then(|| {
+                rust_i18n::t!("Blueprint.Viewport.Opening")
+                    .to_string()
+                    .into()
+            })
         });
         let picture = div()
             .flex_1()
