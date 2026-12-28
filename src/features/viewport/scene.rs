@@ -8,13 +8,14 @@ use std::sync::Arc;
 
 use engine_backend::scene::components::Transform;
 use engine_backend::scene::{new_scene, SharedScene};
+use pulsar_class::plan::LocalTransform;
 use pulsar_class::prefab::PrefabAsset;
 use pulsar_class::registry::ClassDefinition;
 use pulsar_class::world::{attach_components, expand_class_instance, instantiate_class};
-use pulsar_class::plan::LocalTransform;
 use pulsar_class::{ClassId, ClassInstance, TRANSFORM_KEY};
 use pulsar_scene_model::{
-    attachments, ComponentInstance, ObjectType, SceneWorldExt as _, SpawnObject, TransformValue, Visibility,
+    attachments, ComponentInstance, ObjectType, SceneWorldExt as _, SpawnObject, TransformValue,
+    Visibility,
 };
 use pulsar_scenedb::{Entity, World};
 use pulsar_script_vm::Module;
@@ -129,8 +130,7 @@ pub fn build(
             },
             object_type: ObjectType::Empty,
         };
-        instantiate_class(world, def, ClassInstance::default(), spec)
-            .map_err(|e| e.to_string())?;
+        instantiate_class(world, def, ClassInstance::default(), spec).map_err(|e| e.to_string())?;
         let root = world
             .entity_for(ROOT)
             .ok_or_else(|| "the class was not placed".to_string())?;
