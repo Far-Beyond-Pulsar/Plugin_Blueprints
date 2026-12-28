@@ -230,7 +230,7 @@ impl ScriptLanguage for BlueprintLanguage {
         let Ok(text) = engine_fs::virtual_fs::read_to_string(&graph) else {
             return Ok(None);
         };
-        serde_json::from_str::<Graph>(&text)
+        serde_json::from_str::<Graph>(&io::formats::strip_header_comments(&text))
             .map(|graph| graph.compile_target)
             .map_err(|error| format!("{}: {error}", graph.display()))
     }
