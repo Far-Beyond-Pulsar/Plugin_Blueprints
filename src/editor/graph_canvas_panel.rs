@@ -6,7 +6,7 @@
 //! of Graphy commands; the canvas reports it as `CanvasEvent::Edited`, which is
 //! where undo, dirty state and validation hook in.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use gpui::*;
@@ -25,6 +25,7 @@ use crate::canvas_profile::{
 use crate::editor::panel::BlueprintEditorPanel;
 use crate::editor::tabs::TabDoc;
 use crate::features::events::retarget::{self, NodeRequest};
+use crate::features::undo::class::GraphStep;
 use crate::features::undo::Command;
 use crate::io::canvas_doc::{self, AuthoredSidecar};
 
@@ -101,8 +102,9 @@ pub struct GraphCanvasPanel {
     pub macro_pin_add_mode: Option<bool>,
 
     /// Edits made by the editor itself (interface sync) that must not become
-    /// undo steps; counted down as their `Edited` events arrive.
-    silent_edits: usize,
+    /// undo steps, each with the edit of the class it follows, until its
+    /// `Edited` event arrives.
+    system_edits: VecDeque<Option<u64>>,
 
     node_problems: NodeProblems,
 
@@ -258,7 +260,7 @@ impl GraphCanvasPanel {
             variable_drop_menu_position: None,
             dragging_macro: None,
             macro_pin_add_mode: None,
-            silent_edits: 0,
+            system_edits: VecDeque::new(),
             node_problems,
             subscriptions: Vec::new(),
         }
@@ -369,9 +371,11 @@ impl GraphCanvasPanel {
     }
 
     /// Applies commands the editor itself generates (macro interface sync): they
-    /// mark the graph changed but are not undo steps.
+    /// mark the graph changed but are not undo steps. They go back with the edit
+    /// of the class that they follow (`BlueprintEditorPanel::edit_class`).
     pub fn apply_system(
         &mut self,
+        edit: Option<u64>,
         label: &'static str,
         commands: Vec<GraphCommand>,
         cx: &mut Context<Self>,
@@ -379,10 +383,26 @@ impl GraphCanvasPanel {
         if commands.is_empty() {
             return;
         }
-        self.silent_edits += 1;
+        self.system_edits.push_back(edit);
         if self.apply(label, commands, cx).is_err() {
-            self.silent_edits -= 1;
+            self.system_edits.pop_back();
         }
+    }
+
+    /// Takes back, or makes again, what followed an edit of the class.
+    pub(crate) fn step_system(&mut self, step: &GraphStep, forward: bool, cx: &mut Context<Self>) {
+        self.canvas.update(cx, |canvas, cx| {
+            if !forward {
+                // The class is undone from any tab: this graph may have been
+                // edited since.
+                let own = step.changes.still_mine(canvas.graph());
+                canvas.undo_changes(&own, cx);
+            } else if let Err(why) = canvas.redo_commands(&step.commands, cx) {
+                tracing::warn!("the graph could not follow a redo: {why}");
+            }
+        });
+        self.notify_editor_changed(cx);
+        cx.notify();
     }
 
     /// Replaces the whole document as one undoable edit (AI edits, reverts).
@@ -440,18 +460,25 @@ impl GraphCanvasPanel {
                 commands,
                 changes,
             } => {
-                if self.silent_edits > 0 {
-                    self.silent_edits -= 1;
+                if let Some(edit) = self.system_edits.pop_front() {
+                    if let (Some(edit), Some(panel)) = (edit, self.panel.upgrade()) {
+                        let step = GraphStep {
+                            tab: self.id.clone(),
+                            commands: commands.clone(),
+                            changes: changes.clone(),
+                        };
+                        panel.read(cx).graph_followed(edit, step);
+                    }
                 } else {
                     self.push_undo_command(Command::new(*label, commands.clone(), changes.clone()));
                     if let Some(panel) = self.panel.upgrade() {
-                        // The class's components are undone in one order with
-                        // the graph: what was undone there is past, too, and
+                        // The rest of the class is undone in one order with the
+                        // graph: what was undone there is past, too, and
                         // the next edit there is a step of its own.
-                        let components = &panel.read(cx).component_history;
-                        let mut components = plugin_editor_api::undo::lock(components);
-                        components.forget_redo();
-                        components.seal();
+                        let class = &panel.read(cx).class_history;
+                        let mut class = plugin_editor_api::undo::lock(class);
+                        class.forget_redo();
+                        class.seal();
                     }
                 }
                 self.notify_editor_changed(cx);
@@ -602,8 +629,9 @@ impl GraphCanvasPanel {
             let _ = cx.update_window(window_handle, |_, _, cx| {
                 if let Some(panel) = panel.upgrade() {
                     panel.update(cx, |panel, cx| {
-                        let uid = panel.create_event_def("NewEvent".to_string(), String::new());
-                        panel.sync_event_to_tab(&uid, &canvas_id, cx);
+                        let (uid, edit) =
+                            panel.create_event_def("NewEvent".to_string(), String::new(), cx);
+                        panel.sync_event_to_tab(&uid, &canvas_id, edit, cx);
                         cx.notify();
                     });
                 }
@@ -821,7 +849,7 @@ impl GraphCanvasPanel {
             };
             commands.extend(crate::canvas_profile::family_commands(&family, node));
         }
-        self.apply_system("Update input events", commands, cx);
+        self.apply_system(None, "Update input events", commands, cx);
         // What is orphaned follows the catalogue even when no node changed.
         self.refresh_presentation(cx);
     }

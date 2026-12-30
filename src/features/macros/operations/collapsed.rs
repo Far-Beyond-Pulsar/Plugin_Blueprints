@@ -185,33 +185,18 @@ impl GraphCanvasPanel {
             .any(|s| s.graph.nodes.values().any(|n| references(&n.node_type)));
         let remove_definition = !(other_in_this_graph || other_in_tabs || other_in_definitions);
 
-        let _ = self.apply("Blueprint.Undo.ExpandCollapsed", commands, cx);
+        let label = "Blueprint.Undo.ExpandCollapsed";
+        if remove_definition {
+            // One step: the graph follows the class.
+            let edit = panel.update(cx, |editor, cx| {
+                editor.remove_subgraph(&graph_id, label, window, cx)
+            });
+            self.apply_system(edit, label, commands, cx);
+        } else {
+            let _ = self.apply(label, commands, cx);
+        }
         self.canvas
             .update(cx, |canvas, cx| canvas.select_nodes(restored, cx));
-
-        if remove_definition {
-            panel.update(cx, |editor, panel_cx| {
-                let active_tab_id = editor
-                    .open_tabs
-                    .get(editor.active_tab_index)
-                    .map(|tab| tab.id.clone());
-                editor.subgraphs.retain(|subgraph| subgraph.id != graph_id);
-                editor.open_tabs.retain(|tab| tab.id != graph_id);
-                editor.active_tab_index = active_tab_id
-                    .and_then(|id| editor.open_tabs.iter().position(|tab| tab.id == id))
-                    .unwrap_or_else(|| {
-                        editor
-                            .active_tab_index
-                            .min(editor.open_tabs.len().saturating_sub(1))
-                    });
-                editor.graph_workspace_tabs_dirty = true;
-                editor.is_dirty = true;
-                editor.sync_profile_data();
-                editor.invalidate_palette(panel_cx);
-                editor.refresh_graph_workspace_tabs(window, panel_cx);
-                panel_cx.notify();
-            });
-        }
     }
 
     /// Replace the selected nodes with a single call node backed by a private
@@ -441,12 +426,15 @@ impl GraphCanvasPanel {
         let Some(panel) = self.panel.upgrade() else {
             return;
         };
-        panel.update(cx, |editor, panel_cx| {
-            editor.subgraphs.push(definition);
-            editor.is_dirty = true;
+        // One step: the graph follows the class.
+        let label = "Blueprint.Undo.CollapseToNode";
+        let edit = panel.update(cx, |editor, cx| {
+            let edit = editor.edit_class(label, None, &[Part::Macros], cx, |editor| {
+                editor.subgraphs.push(definition)
+            });
             editor.sync_profile_data();
-            editor.invalidate_palette(panel_cx);
-            panel_cx.notify();
+            editor.invalidate_palette(cx);
+            edit
         });
 
         // Replace the selection with the call node, in one edit.
@@ -465,7 +453,7 @@ impl GraphCanvasPanel {
             .collect();
         commands.push(GraphCommand::AddNode(replacement));
         commands.extend(parent_connections.into_iter().map(GraphCommand::Connect));
-        let _ = self.apply("Blueprint.Undo.CollapseToNode", commands, cx);
+        self.apply_system(edit, label, commands, cx);
         self.canvas
             .update(cx, |canvas, cx| canvas.select_nodes([instance_id], cx));
     }

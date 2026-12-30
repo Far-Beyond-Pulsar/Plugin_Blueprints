@@ -6,6 +6,7 @@
 pub mod canvas_render;
 pub mod canvas_view;
 pub mod graph_canvas_panel;
+mod keys;
 pub mod panel;
 pub mod panel_render;
 mod sharing;

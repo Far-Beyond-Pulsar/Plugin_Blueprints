@@ -49,6 +49,7 @@ plugin_editor_api = { workspace = true, features = ["editor"] }
 # Only for the built-in provider (feature `builtin`): registers this editor at link time.
 plugin_manager = { workspace = true, optional = true }
 ui_common          = { workspace = true }
+ui_keybindings     = { workspace = true }
 engine_backend     = { workspace = true }
 # The Viewport tab: the class in a scene of its own, shown by the shared preview view.
 ui_helio_viewport  = { workspace = true }

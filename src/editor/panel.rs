@@ -166,9 +166,9 @@ pub struct BlueprintEditorPanel {
 
     /// The host's undo histories (Pulsar-Native#931), once given them.
     pub undo_service: Option<plugin_editor_api::UndoService>,
-    /// The edits of the class's components, whichever part made them.
-    pub(crate) component_history:
-        plugin_editor_api::SharedHistory<crate::features::prefabs::history::ComponentEdit>,
+    /// The edits of the class beside its graphs, whichever part made them.
+    pub(crate) class_history:
+        plugin_editor_api::SharedHistory<crate::features::undo::class::ClassEdit>,
     /// The blueprint's identity in the host's undo histories, found by the
     /// read of its files.
     pub(crate) document_id: Option<plugin_editor_api::DocumentId>,
@@ -502,7 +502,8 @@ impl BlueprintEditorPanel {
             &variable_default_input,
             window,
             |this, input, event: &InputEvent, _window, cx| {
-                if matches!(event, InputEvent::Change) {
+                if matches!(event, InputEvent::Change | InputEvent::Blur) {
+                    // On leaving too: undoing in the field changes it silently.
                     let text = input.read(cx).text().to_string();
                     this.set_variable_default(&text, cx);
                 }
@@ -518,15 +519,15 @@ impl BlueprintEditorPanel {
         cx.subscribe_in(
             &rename_input,
             window,
-            move |this, input, event: &InputEvent, window, cx| {
+            move |this, input, event: &InputEvent, _window, cx| {
                 if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
                     if let Some(target) = this.renaming_target.take() {
                         let new_name = input.read(cx).text().to_string().trim().to_string();
                         if !new_name.is_empty() {
                             match target {
                                 RenameTarget::Event(uid) => {
-                                    this.rename_event_def(&uid, new_name);
-                                    this.sync_all_events(window, cx);
+                                    let edit = this.rename_event_def(&uid, new_name, cx);
+                                    this.sync_all_events(edit, cx);
                                 }
                                 RenameTarget::Macro(id) => {
                                     this.rename_local_macro(&id, new_name, cx);
@@ -555,6 +556,7 @@ impl BlueprintEditorPanel {
         )
         .detach();
 
+        super::keys::bind_default_keys(cx);
         let share = ui::collab::share_model(super::sharing::SHARED_FIELDS, window, cx);
 
         // Script errors from Play-in-Editor select the failing node.
@@ -653,7 +655,7 @@ impl BlueprintEditorPanel {
             confirm: ConfirmHost::new(cx),
             is_saving: false,
             undo_service: None,
-            component_history: Default::default(),
+            class_history: Default::default(),
             document_id: None,
             ai_loading: None,
             debugger: Default::default(),

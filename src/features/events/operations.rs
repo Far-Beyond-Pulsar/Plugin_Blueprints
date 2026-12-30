@@ -8,6 +8,7 @@ use crate::core::types::NodeType;
 use crate::editor::graph_canvas_panel::GraphCanvasPanel;
 use crate::editor::panel::BlueprintEditorPanel;
 use crate::features::macros::operations::{apply_to_doc, pin_instance};
+use crate::features::undo::class::Part;
 use gpui::*;
 use graphy::{
     DataType, GraphCommand, GraphDescription, NodeInstance, PinInstance, PinType, Position,
@@ -17,9 +18,16 @@ use uuid::Uuid;
 impl BlueprintEditorPanel {
     // ─── CRUD ──────────────────────────────────────────────────────────────────
 
-    pub fn create_event_def(&mut self, name: String, return_type: String) -> String {
-        let uid = Uuid::new_v4().to_string();
+    // Each edit returns its undo step, for the sync of the graphs that follows.
 
+    /// A new event, selected. Returns its uid.
+    pub fn create_event_def(
+        &mut self,
+        name: String,
+        return_type: String,
+        cx: &mut Context<Self>,
+    ) -> (String, Option<u64>) {
+        let uid = Uuid::new_v4().to_string();
         let def = EventDefinition {
             uid: uid.clone(),
             name,
@@ -27,36 +35,44 @@ impl BlueprintEditorPanel {
             return_type,
             ..Default::default()
         };
-        self.local_event_defs.push(def);
+        let edit = self.edit_class(
+            "Blueprint.Undo.AddEvent",
+            None,
+            &[Part::Events],
+            cx,
+            |panel| panel.local_event_defs.push(def),
+        );
         self.selected_event = Some(self.local_event_defs.len() - 1);
-        self.is_dirty = true;
-        uid
+        (uid, edit)
     }
 
-    pub fn delete_event_def(&mut self, uid: &str) {
-        let was_selected = self
-            .selected_event
-            .and_then(|i| self.local_event_defs.get(i))
-            .map(|d| d.uid.as_str())
-            == Some(uid);
-
-        self.local_event_defs.retain(|d| d.uid != uid);
-        for variable in &mut self.class_variables {
-            if variable.on_change.as_deref() == Some(uid) {
-                variable.on_change = None;
-            }
-        }
-        if was_selected {
-            self.selected_event = None;
-        }
-        self.is_dirty = true;
+    pub fn delete_event_def(&mut self, uid: &str, cx: &mut Context<Self>) -> Option<u64> {
+        let selected = self.selected_items();
+        let edit = self.edit_class(
+            "Blueprint.Undo.RemoveEvent",
+            None,
+            &[Part::Events, Part::Variables],
+            cx,
+            |panel| {
+                panel.local_event_defs.retain(|d| d.uid != uid);
+                for variable in &mut panel.class_variables {
+                    if variable.on_change.as_deref() == Some(uid) {
+                        variable.on_change = None;
+                    }
+                }
+            },
+        );
+        self.select_items(selected);
+        edit
     }
 
-    pub fn rename_event_def(&mut self, uid: &str, new_name: String) {
-        if let Some(def) = self.local_event_defs.iter_mut().find(|d| d.uid == uid) {
-            def.name = new_name;
-            self.is_dirty = true;
-        }
+    pub fn rename_event_def(
+        &mut self,
+        uid: &str,
+        new_name: String,
+        cx: &mut Context<Self>,
+    ) -> Option<u64> {
+        self.edit_event_def(uid, |def| def.name = new_name, cx)
     }
 
     /// Change the event with this uid, wherever it is in the list.
@@ -65,33 +81,40 @@ impl BlueprintEditorPanel {
         uid: &str,
         edit: impl FnOnce(&mut EventDefinition),
         cx: &mut Context<Self>,
-    ) {
-        if let Some(def) = self.local_event_defs.iter_mut().find(|d| d.uid == uid) {
-            edit(def);
-            self.is_dirty = true;
-            cx.notify();
-        }
+    ) -> Option<u64> {
+        cx.notify();
+        self.edit_class(
+            "Blueprint.Undo.EditEvent",
+            None,
+            &[Part::Events],
+            cx,
+            |panel| {
+                if let Some(def) = panel.local_event_defs.iter_mut().find(|d| d.uid == uid) {
+                    edit(def);
+                }
+            },
+        )
     }
 
-    pub fn add_event_field(&mut self, uid: &str, name: String, type_name: String) {
-        if let Some(def) = self.local_event_defs.iter_mut().find(|d| d.uid == uid) {
-            def.fields.push(CustomEventField { name, type_name });
-            self.is_dirty = true;
-        }
+    pub fn add_event_field(
+        &mut self,
+        uid: &str,
+        name: String,
+        type_name: String,
+        cx: &mut Context<Self>,
+    ) -> Option<u64> {
+        let field = CustomEventField { name, type_name };
+        self.edit_event_def(uid, |def| def.fields.push(field), cx)
     }
 
-    pub fn remove_event_field(&mut self, uid: &str, field_name: &str) {
-        if let Some(def) = self.local_event_defs.iter_mut().find(|d| d.uid == uid) {
-            def.fields.retain(|f| f.name != field_name);
-            self.is_dirty = true;
-        }
-    }
-
-    pub fn set_event_return_type(&mut self, uid: &str, return_type: String) {
-        if let Some(def) = self.local_event_defs.iter_mut().find(|d| d.uid == uid) {
-            def.return_type = return_type;
-            self.is_dirty = true;
-        }
+    pub fn remove_event_field(
+        &mut self,
+        uid: &str,
+        field_name: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<u64> {
+        let edit = |def: &mut EventDefinition| def.fields.retain(|f| f.name != field_name);
+        self.edit_event_def(uid, edit, cx)
     }
 
     // ─── Helpers ───────────────────────────────────────────────────────────────
@@ -270,18 +293,30 @@ impl BlueprintEditorPanel {
     }
 
     /// Ensure the On node for `uid` exists in the active graph (new events).
-    pub fn sync_event_to_active_graph(&mut self, uid: &str, cx: &mut Context<Self>) {
+    pub fn sync_event_to_active_graph(
+        &mut self,
+        uid: &str,
+        edit: Option<u64>,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(tab_id) = self
             .open_tabs
             .get(self.active_tab_index)
             .map(|t| t.id.clone())
         {
-            self.sync_event_to_tab(uid, &tab_id, cx);
+            self.sync_event_to_tab(uid, &tab_id, edit, cx);
         }
     }
 
-    /// Ensure the On node for `uid` exists in the graph of tab `tab_id`.
-    pub fn sync_event_to_tab(&mut self, uid: &str, tab_id: &str, cx: &mut Context<Self>) {
+    /// Ensure the On node for `uid` exists in the graph of tab `tab_id`, as part
+    /// of the undo step `edit`.
+    pub fn sync_event_to_tab(
+        &mut self,
+        uid: &str,
+        tab_id: &str,
+        edit: Option<u64>,
+        cx: &mut Context<Self>,
+    ) {
         let Some(def) = self.find_event_def(uid).cloned() else {
             return;
         };
@@ -296,7 +331,7 @@ impl BlueprintEditorPanel {
                 canvas.update(cx, |canvas, cx| {
                     let commands =
                         BlueprintEditorPanel::event_on_node_commands(&def, canvas.graph(cx));
-                    canvas.apply_system("Sync event", commands, cx);
+                    canvas.apply_system(edit, "Sync event", commands, cx);
                 });
             });
         } else if let Some(doc) = self
@@ -312,8 +347,8 @@ impl BlueprintEditorPanel {
     }
 
     /// Full sync: ensure all event On/Dispatch nodes match their definitions
-    /// across all open tabs and live canvases.
-    pub fn sync_all_events(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    /// across all open tabs and live canvases, as part of the undo step `edit`.
+    pub fn sync_all_events(&mut self, edit: Option<u64>, cx: &mut Context<Self>) {
         let defs: Vec<EventDefinition> = self.local_event_defs.clone();
         self.sync_profile_data();
 
@@ -330,7 +365,7 @@ impl BlueprintEditorPanel {
                 canvas.update(cx, |canvas, cx| {
                     let commands =
                         BlueprintEditorPanel::event_sync_commands(&defs, canvas.graph(cx));
-                    canvas.apply_system("Sync events", commands, cx);
+                    canvas.apply_system(edit, "Sync events", commands, cx);
                     canvas.refresh_presentation(cx);
                 });
             });
