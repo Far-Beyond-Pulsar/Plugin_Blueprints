@@ -871,6 +871,9 @@ impl BlueprintEditorPanel {
         if let Some(prefab) = prefab? {
             self.apply_prefab_sidecar(prefab);
         }
+        // The palette offers nodes for the assets that the components name, so it
+        // is read again now that they are known.
+        self.refresh_catalog(cx);
 
         Ok(())
     }
@@ -953,7 +956,6 @@ impl BlueprintEditorPanel {
             .collect();
 
         self.sync_profile_data();
-        self.refresh_catalog(cx);
 
         let mut main_doc = Self::tab_doc_from_authored(&graph_desc);
         let mut open_tabs = Vec::new();
@@ -1254,6 +1256,45 @@ mod tests {
         std::fs::write(class.join("prefab.json"), prefab.to_string()).unwrap();
         assert!(read().is_err());
         std::fs::remove_dir_all(class.parent().unwrap()).unwrap();
+    }
+
+    /// What the components' assets offer depends on the class's folder and its
+    /// prefab, so the palette must be read after both are known.
+    #[gpui::test]
+    fn the_palette_is_read_for_the_class_that_was_opened(cx: &mut gpui::TestAppContext) {
+        cx.executor().allow_parking();
+        cx.update(ui::init);
+        let class = std::env::temp_dir()
+            .join(format!("blueprint_palette_{}", std::process::id()))
+            .join("Menu.class");
+        std::fs::create_dir_all(&class).unwrap();
+        std::fs::write(
+            class.join("prefab.json"),
+            r#"{ "prefab_version": 1, "name": "Menu", "components": [] }"#,
+        )
+        .unwrap();
+        let window = cx.add_window(|_, _| gpui::Empty);
+        let panel = window
+            .update(cx, |_, window, cx| {
+                cx.new(|cx| {
+                    let mut panel = BlueprintEditorPanel::new(window, cx);
+                    panel
+                        .load_from_path(&class.join("graph_save.json"), window, cx)
+                        .unwrap();
+                    panel
+                })
+            })
+            .unwrap();
+        let data = panel.read_with(cx, |panel, _| panel.profile_data.clone());
+        for _ in 0..1000 {
+            cx.run_until_parked();
+            if !data.read().unwrap().catalog_loading {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(data.read().unwrap().class_dir.as_deref(), Some(&*class));
+        let _ = std::fs::remove_dir_all(class.parent().unwrap());
     }
 
     #[gpui::test]
