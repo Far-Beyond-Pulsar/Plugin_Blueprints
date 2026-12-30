@@ -369,6 +369,13 @@ struct Func {
     memo: HashMap<PinKey, Reg>,
     /// Exec path from the event to the node being emitted.
     path: Vec<String>,
+    /// The values being computed, outermost first: an output (node, pin),
+    /// or a node whose native is being called (node, ""). Meeting one again
+    /// means data wires form a loop.
+    resolving: Vec<PinKey>,
+    /// A data-wire loop was reported for the node being compiled: its
+    /// other values are not followed.
+    cyclic: bool,
 }
 
 impl Func {
@@ -382,6 +389,8 @@ impl Func {
             register_sources: HashMap::new(),
             memo: HashMap::new(),
             path: Vec::new(),
+            resolving: Vec::new(),
+            cyclic: false,
         }
     }
 
@@ -1363,6 +1372,7 @@ impl<'a> Compiler<'a> {
         };
         f.path.push(id.to_owned());
         f.memo.clear();
+        f.cyclic = false;
         f.lowering.push(id.to_owned());
         self.exec_node(f, node);
         f.lowering.pop();
@@ -1592,6 +1602,44 @@ impl<'a> Compiler<'a> {
         expected_output: Option<&Type>,
         requested_pin: Option<&str>,
     ) -> Option<Reg> {
+        self.resolve(f, (node.id.clone(), String::new()), |c, f| {
+            c.std_call_unchecked(f, node, expected_output, requested_pin)
+        })
+    }
+
+    /// Run `compute` for `key`, reporting data wires that lead back to it
+    /// instead of following them forever.
+    fn resolve(
+        &mut self,
+        f: &mut Func,
+        key: PinKey,
+        compute: impl FnOnce(&mut Self, &mut Func) -> Option<Reg>,
+    ) -> Option<Reg> {
+        if f.cyclic {
+            return None;
+        }
+        if f.resolving.contains(&key) {
+            self.error(
+                Some(&key.0),
+                "data wires loop back to this node, so its value depends on itself; \
+                 keep the previous value in a variable",
+            );
+            f.cyclic = true;
+            return None;
+        }
+        f.resolving.push(key);
+        let reg = compute(self, f);
+        f.resolving.pop();
+        reg
+    }
+
+    fn std_call_unchecked(
+        &mut self,
+        f: &mut Func,
+        node: &'a NodeInstance,
+        expected_output: Option<&Type>,
+        requested_pin: Option<&str>,
+    ) -> Option<Reg> {
         let id = node.id.as_str();
         let native_name = format!("std::{}", node.node_type);
         let native = self.natives.get(&native_name).cloned().or_else(|| {
@@ -1663,6 +1711,10 @@ impl<'a> Compiler<'a> {
             })
         });
         let Some(native) = native else {
+            // The inputs that would name the type are the loop just reported.
+            if f.cyclic {
+                return None;
+            }
             if self.natives.generic(&native_name).is_some() {
                 self.error(
                     Some(id),
@@ -2781,10 +2833,12 @@ impl<'a> Compiler<'a> {
 
     /// The value of output `pin` of `node`.
     fn value(&mut self, f: &mut Func, id: &str, pin: &str) -> Option<Reg> {
-        f.lowering.push(id.to_owned());
-        let reg = self.value_of(f, id, pin);
-        f.lowering.pop();
-        reg
+        self.resolve(f, (id.to_owned(), pin.to_owned()), |c, f| {
+            f.lowering.push(id.to_owned());
+            let reg = c.value_of(f, id, pin);
+            f.lowering.pop();
+            reg
+        })
     }
 
     fn value_of(&mut self, f: &mut Func, id: &str, pin: &str) -> Option<Reg> {
