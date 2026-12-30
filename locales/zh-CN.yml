@@ -33,13 +33,15 @@ Blueprint.Canvas.Add: + 添加
 Blueprint.Canvas.InputsHeading: 输入
 Blueprint.Canvas.OutputsHeading: 输出
 Blueprint.Canvas.MacroInterface: 📦 宏接口
-Blueprint.Debug.Breakpoint: ⏹ 断点
-Blueprint.Debug.Frame: 帧 %{current}/%{total} · 步骤 %{step}
-Blueprint.Debug.NoPins: 此节点没有数据引脚
-Blueprint.Debug.History: ◀ 历史
-Blueprint.Debug.Step: 单步 →
-Blueprint.Debug.ContinueButton: ▶ 继续
-Blueprint.Debug.StopButton: ■ 停止
+Blueprint.Debug.Paused: "已在 %{object} 中暂停"
+Blueprint.Debug.Inputs: "输入"
+Blueprint.Debug.Variables: "变量"
+Blueprint.Debug.Continue: "继续"
+Blueprint.Debug.StepOver: "单步跳过"
+Blueprint.Debug.StepInto: "单步进入"
+Blueprint.Debug.StepOut: "单步跳出"
+Blueprint.Debug.AllObjects: "所有对象"
+Blueprint.Debug.PickObject: "选择要调试的对象"
 Blueprint.Graph.CommentPlaceholder: 注释文本...
 Blueprint.Graph.StraightLengthPlaceholder: 直线长度（图表单位）
 Blueprint.Panel.NoComponentsFound: 未找到组件
@@ -78,18 +80,9 @@ Blueprint.Toolbar.CompileTooltip: 编译 Blueprint (F7)
 Blueprint.Toolbar.AddComment: 向图表添加注释
 Blueprint.Toolbar.Find: 在 Blueprint 中查找 (Ctrl+F)
 Blueprint.Toolbar.Breakpoints: "%{count} 个断点"
-Blueprint.Toolbar.ContinueTooltip: 继续执行 (F5)
-Blueprint.Toolbar.StepBackTooltip: 后退一步 (Shift+F10)
-Blueprint.Toolbar.StepForwardTooltip: 前进一步 (F10)
-Blueprint.Toolbar.Stop: 停止
-Blueprint.Toolbar.StopTooltip: 停止调试会话 (Shift+F5)
 Blueprint.Toolbar.MoreTooltip: Blueprint 设置和图表选项
 Blueprint.Toolbar.Reload: 重新加载 Blueprint
 Blueprint.Toolbar.CompileMode: 编译模式：%{mode}
-Blueprint.Toolbar.Continue: 继续
-Blueprint.Toolbar.StepBack: 后退一步
-Blueprint.Toolbar.StepForward: 前进一步
-Blueprint.Toolbar.StopSession: 停止调试会话
 Blueprint.Panel.Variables: 变量
 Blueprint.Panel.Viewport: 视口
 Blueprint.Viewport.Renderer: Blueprint 视口

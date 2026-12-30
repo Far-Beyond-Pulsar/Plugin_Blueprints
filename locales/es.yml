@@ -33,13 +33,15 @@ Blueprint.Canvas.Add: + Añadir
 Blueprint.Canvas.InputsHeading: ENTRADAS
 Blueprint.Canvas.OutputsHeading: SALIDAS
 Blueprint.Canvas.MacroInterface: 📦 Interfaz de la macro
-Blueprint.Debug.Breakpoint: ⏹ PUNTO DE INTERRUPCIÓN
-Blueprint.Debug.Frame: Fotograma %{current}/%{total} · Paso %{step}
-Blueprint.Debug.NoPins: Este nodo no tiene pines de datos
-Blueprint.Debug.History: ◀ Historial
-Blueprint.Debug.Step: Paso →
-Blueprint.Debug.ContinueButton: ▶ Continuar
-Blueprint.Debug.StopButton: ■ Detener
+Blueprint.Debug.Paused: "En pausa en %{object}"
+Blueprint.Debug.Inputs: "Entradas"
+Blueprint.Debug.Variables: "Variables"
+Blueprint.Debug.Continue: "Continuar"
+Blueprint.Debug.StepOver: "Saltar"
+Blueprint.Debug.StepInto: "Entrar"
+Blueprint.Debug.StepOut: "Salir"
+Blueprint.Debug.AllObjects: "Todos los objetos"
+Blueprint.Debug.PickObject: "Elegir el objeto que depurar"
 Blueprint.Graph.CommentPlaceholder: Texto del comentario...
 Blueprint.Graph.StraightLengthPlaceholder: Longitud recta (unidades del grafo)
 Blueprint.Panel.NoComponentsFound: No se encontraron componentes
@@ -78,18 +80,9 @@ Blueprint.Toolbar.CompileTooltip: Compilar Blueprint (F7)
 Blueprint.Toolbar.AddComment: Añadir comentario al grafo
 Blueprint.Toolbar.Find: Buscar en el Blueprint (Ctrl+F)
 Blueprint.Toolbar.Breakpoints: "%{count} puntos de interrupción"
-Blueprint.Toolbar.ContinueTooltip: Continuar ejecución (F5)
-Blueprint.Toolbar.StepBackTooltip: Retroceder un paso (Mayús+F10)
-Blueprint.Toolbar.StepForwardTooltip: Avanzar un paso (F10)
-Blueprint.Toolbar.Stop: Detener
-Blueprint.Toolbar.StopTooltip: Detener la depuración (Mayús+F5)
 Blueprint.Toolbar.MoreTooltip: Ajustes del Blueprint y opciones del grafo
 Blueprint.Toolbar.Reload: Recargar Blueprint
 Blueprint.Toolbar.CompileMode: "Modo de compilación: %{mode}"
-Blueprint.Toolbar.Continue: Continuar
-Blueprint.Toolbar.StepBack: Retroceder un paso
-Blueprint.Toolbar.StepForward: Avanzar un paso
-Blueprint.Toolbar.StopSession: Detener la depuración
 Blueprint.Panel.Variables: Variables
 Blueprint.Panel.Viewport: Vista 3D
 Blueprint.Viewport.Renderer: Vista 3D del Blueprint

@@ -33,13 +33,15 @@ Blueprint.Canvas.Add: + Hinzufügen
 Blueprint.Canvas.InputsHeading: EINGÄNGE
 Blueprint.Canvas.OutputsHeading: AUSGÄNGE
 Blueprint.Canvas.MacroInterface: 📦 Makro-Schnittstelle
-Blueprint.Debug.Breakpoint: ⏹ HALTEPUNKT
-Blueprint.Debug.Frame: Frame %{current}/%{total} · Schritt %{step}
-Blueprint.Debug.NoPins: Dieser Knoten hat keine Daten-Pins
-Blueprint.Debug.History: ◀ Verlauf
-Blueprint.Debug.Step: Schritt →
-Blueprint.Debug.ContinueButton: ▶ Fortsetzen
-Blueprint.Debug.StopButton: ■ Stopp
+Blueprint.Debug.Paused: "Angehalten in %{object}"
+Blueprint.Debug.Inputs: "Eingänge"
+Blueprint.Debug.Variables: "Variablen"
+Blueprint.Debug.Continue: "Fortsetzen"
+Blueprint.Debug.StepOver: "Prozedurschritt"
+Blueprint.Debug.StepInto: "Einzelschritt"
+Blueprint.Debug.StepOut: "Rücksprung"
+Blueprint.Debug.AllObjects: "Alle Objekte"
+Blueprint.Debug.PickObject: "Zu debuggendes Objekt wählen"
 Blueprint.Graph.CommentPlaceholder: Kommentartext...
 Blueprint.Graph.StraightLengthPlaceholder: Gerade Länge (Graph-Einheiten)
 Blueprint.Panel.NoComponentsFound: Keine Komponenten gefunden
@@ -78,18 +80,9 @@ Blueprint.Toolbar.CompileTooltip: Blueprint kompilieren (F7)
 Blueprint.Toolbar.AddComment: Kommentar zum Graphen hinzufügen
 Blueprint.Toolbar.Find: Im Blueprint suchen (Strg+F)
 Blueprint.Toolbar.Breakpoints: "%{count} Haltepunkte"
-Blueprint.Toolbar.ContinueTooltip: Ausführung fortsetzen (F5)
-Blueprint.Toolbar.StepBackTooltip: Schritt zurück (Umschalt+F10)
-Blueprint.Toolbar.StepForwardTooltip: Schritt vorwärts (F10)
-Blueprint.Toolbar.Stop: Stopp
-Blueprint.Toolbar.StopTooltip: Debug-Sitzung beenden (Umschalt+F5)
 Blueprint.Toolbar.MoreTooltip: Blueprint-Einstellungen und Graph-Optionen
 Blueprint.Toolbar.Reload: Blueprint neu laden
 Blueprint.Toolbar.CompileMode: "Kompiliermodus: %{mode}"
-Blueprint.Toolbar.Continue: Fortsetzen
-Blueprint.Toolbar.StepBack: Schritt zurück
-Blueprint.Toolbar.StepForward: Schritt vorwärts
-Blueprint.Toolbar.StopSession: Debug-Sitzung beenden
 Blueprint.Panel.Variables: Variablen
 Blueprint.Panel.Viewport: Viewport
 Blueprint.Viewport.Renderer: Blueprint-Viewport

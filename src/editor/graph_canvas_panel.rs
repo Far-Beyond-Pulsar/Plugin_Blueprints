@@ -72,9 +72,10 @@ pub struct GraphCanvasPanel {
 
     // ── Runtime / debug ────────────────────────────────────────────────────
     pub breakpoints: HashSet<String>,
-    pub debug_session: Option<crate::features::debug::DebugSession>,
-    /// Latest Play-in-Editor values keyed by opaque source node and pin ids.
-    pub debug_pin_values: HashMap<(String, String), String>,
+    /// Where a game is stopped in this class.
+    pub debug: Option<crate::features::debug::CanvasDebug>,
+    /// A step chosen here, until the panel takes it.
+    pub debug_step: Option<engine_backend::services::script_debug::Step>,
 
     // ── Comments ───────────────────────────────────────────────────────────
     /// Index of the comment whose title is being edited.
@@ -241,8 +242,8 @@ impl GraphCanvasPanel {
             history: crate::features::undo::new_history(),
             focus_handle: cx.focus_handle(),
             breakpoints: HashSet::new(),
-            debug_session: None,
-            debug_pin_values: HashMap::new(),
+            debug: None,
+            debug_step: None,
             editing_comment: None,
             comment_text_input,
             zip_tie_length_input,

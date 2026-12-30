@@ -186,11 +186,7 @@ impl GraphCanvasPanel {
         if self.breakpoints.is_empty() {
             return div().into_any_element();
         }
-        let paused_node = self
-            .debug_session
-            .as_ref()
-            .and_then(|s| s.current())
-            .map(|f| f.node_id.clone());
+        let paused_node = self.debug.as_ref().and_then(|debug| debug.node.clone());
         let canvas = self.canvas.read(cx);
         let (_, zoom) = canvas.view();
         let mut container = div();

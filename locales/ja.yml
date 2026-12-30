@@ -33,13 +33,15 @@ Blueprint.Canvas.Add: + 追加
 Blueprint.Canvas.InputsHeading: 入力
 Blueprint.Canvas.OutputsHeading: 出力
 Blueprint.Canvas.MacroInterface: 📦 マクロのインターフェイス
-Blueprint.Debug.Breakpoint: ⏹ ブレークポイント
-Blueprint.Debug.Frame: フレーム %{current}/%{total} · ステップ %{step}
-Blueprint.Debug.NoPins: このノードにはデータピンがありません
-Blueprint.Debug.History: ◀ 履歴
-Blueprint.Debug.Step: ステップ →
-Blueprint.Debug.ContinueButton: ▶ 続行
-Blueprint.Debug.StopButton: ■ 停止
+Blueprint.Debug.Paused: "%{object} で一時停止中"
+Blueprint.Debug.Inputs: "入力"
+Blueprint.Debug.Variables: "変数"
+Blueprint.Debug.Continue: "続行"
+Blueprint.Debug.StepOver: "ステップオーバー"
+Blueprint.Debug.StepInto: "ステップイン"
+Blueprint.Debug.StepOut: "ステップアウト"
+Blueprint.Debug.AllObjects: "すべてのオブジェクト"
+Blueprint.Debug.PickObject: "デバッグするオブジェクトを選択"
 Blueprint.Graph.CommentPlaceholder: コメントの本文...
 Blueprint.Graph.StraightLengthPlaceholder: 直線部の長さ (グラフ単位)
 Blueprint.Panel.NoComponentsFound: コンポーネントが見つかりません
@@ -78,18 +80,9 @@ Blueprint.Toolbar.CompileTooltip: Blueprint をコンパイル (F7)
 Blueprint.Toolbar.AddComment: グラフにコメントを追加
 Blueprint.Toolbar.Find: Blueprint 内を検索 (Ctrl+F)
 Blueprint.Toolbar.Breakpoints: ブレークポイント %{count} 件
-Blueprint.Toolbar.ContinueTooltip: 実行を続行 (F5)
-Blueprint.Toolbar.StepBackTooltip: 一歩戻る (Shift+F10)
-Blueprint.Toolbar.StepForwardTooltip: 一歩進む (F10)
-Blueprint.Toolbar.Stop: 停止
-Blueprint.Toolbar.StopTooltip: デバッグを停止 (Shift+F5)
 Blueprint.Toolbar.MoreTooltip: Blueprint の設定とグラフのオプション
 Blueprint.Toolbar.Reload: Blueprint を再読み込み
 Blueprint.Toolbar.CompileMode: "コンパイルモード: %{mode}"
-Blueprint.Toolbar.Continue: 続行
-Blueprint.Toolbar.StepBack: 一歩戻る
-Blueprint.Toolbar.StepForward: 一歩進む
-Blueprint.Toolbar.StopSession: デバッグを停止
 Blueprint.Panel.Variables: 変数
 Blueprint.Panel.Viewport: ビューポート
 Blueprint.Viewport.Renderer: Blueprint ビューポート
