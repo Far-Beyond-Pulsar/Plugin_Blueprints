@@ -89,6 +89,12 @@ Blueprint.Viewport.Renderer: Blueprint-Viewport
 Blueprint.Viewport.Opening: Viewport wird geöffnet…
 Blueprint.Viewport.Snap: Raster 0,25 m
 Blueprint.Undo.MoveComponent: Komponente verschieben
+Blueprint.Undo.EditComponent: Komponente bearbeiten
+Blueprint.Undo.AddComponent: Komponente hinzufügen
+Blueprint.Undo.RemoveComponent: Komponente entfernen
+Blueprint.Undo.EnableComponent: Komponente einschalten
+Blueprint.Undo.DisableComponent: Komponente ausschalten
+Blueprint.Undo.ArrangeComponents: Komponenten anordnen
 Blueprint.Viewport.Move: Verschieben (W)
 Blueprint.Viewport.Rotate: Drehen (E)
 Blueprint.Viewport.Scale: Skalieren (R)

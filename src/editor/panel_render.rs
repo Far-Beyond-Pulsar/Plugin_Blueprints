@@ -760,6 +760,17 @@ impl Render for BlueprintEditorPanel {
                 .relative()
                 .bg(cx.theme().background)
                 .key_context("BlueprintEditor")
+                .track_focus(&self.focus_handle)
+                .on_action(
+                    cx.listener(|this, _: &plugin_editor_api::Undo, window, cx| {
+                        this.step_or_leave_to_field(false, window, cx)
+                    }),
+                )
+                .on_action(
+                    cx.listener(|this, _: &plugin_editor_api::Redo, window, cx| {
+                        this.step_or_leave_to_field(true, window, cx)
+                    }),
+                )
                 .child(ToolbarRenderer::render(self, window, cx))
                 .child(div().flex_1().min_h_0().map(|el| {
                     if let Some(workspace) = &self.workspace {

@@ -89,6 +89,12 @@ Blueprint.Viewport.Renderer: Blueprint ビューポート
 Blueprint.Viewport.Opening: ビューポートを開いています…
 Blueprint.Viewport.Snap: スナップ 0.25 m
 Blueprint.Undo.MoveComponent: コンポーネントを移動
+Blueprint.Undo.EditComponent: コンポーネントを編集
+Blueprint.Undo.AddComponent: コンポーネントを追加
+Blueprint.Undo.RemoveComponent: コンポーネントを削除
+Blueprint.Undo.EnableComponent: コンポーネントを有効化
+Blueprint.Undo.DisableComponent: コンポーネントを無効化
+Blueprint.Undo.ArrangeComponents: コンポーネントを並べ替え
 Blueprint.Viewport.Move: 移動 (W)
 Blueprint.Viewport.Rotate: 回転 (E)
 Blueprint.Viewport.Scale: 拡大縮小 (R)

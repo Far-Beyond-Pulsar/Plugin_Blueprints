@@ -1,6 +1,7 @@
 //! Prefab feature - sidecar prefab authoring integrated into the blueprint editor.
 
 pub mod hierarchy_item;
+pub mod history;
 pub mod panel;
 
 // Re-export commonly used types
@@ -8,6 +9,7 @@ pub use hierarchy_item::ComponentDrag;
 
 use crate::editor::graph_canvas_panel::GraphCanvasPanel;
 use crate::editor::panel::BlueprintEditorPanel;
+use crate::features::prefabs::history::ComponentEdit;
 use gpui::Context;
 use pulsar_reflection::{REGISTRY, RUNTIME_TYPE_REGISTRY};
 use std::path::PathBuf;
@@ -180,11 +182,12 @@ impl BlueprintEditorPanel {
     pub(crate) fn apply_prefab_sidecar(&mut self, load: pulsar_class::prefab::PrefabLoad) {
         self.prefab_asset = load.prefab;
         self.prefab_slot_aliases = load.aliases;
+        plugin_editor_api::undo::lock(&self.component_history).clear();
         self.prefab_property_state.clear();
         self.selected_prefab_component = None;
     }
 
-    pub fn add_prefab_component(&mut self, component_type: String) {
+    pub fn add_prefab_component(&mut self, component_type: String, cx: &gpui::App) {
         let class_name = component_type.trim();
         if class_name.is_empty() {
             return;
@@ -212,30 +215,30 @@ impl BlueprintEditorPanel {
             values.insert(prop.name.to_string(), json_value);
         }
 
-        let slot_id = pulsar_class::prefab::new_slot_id();
-        self.prefab_asset
-            .components
-            .push(pulsar_class::prefab::PrefabComponent {
-                slot_id,
-                class_name: class_name.to_string(),
-                enabled: true,
-                data: serde_json::Value::Object(values),
-            });
+        let component = pulsar_class::prefab::PrefabComponent {
+            slot_id: pulsar_class::prefab::new_slot_id(),
+            class_name: class_name.to_string(),
+            enabled: true,
+            data: serde_json::Value::Object(values),
+        };
+        self.edit_components("Blueprint.Undo.AddComponent", None, cx, |prefab| {
+            prefab.components.push(component);
+        });
         self.selected_prefab_component = Some(self.prefab_asset.components.len().saturating_sub(1));
         self.prefab_property_state.clear();
-        self.is_dirty = true;
     }
 
-    pub fn remove_prefab_component(&mut self, index: usize) {
+    pub fn remove_prefab_component(&mut self, index: usize, cx: &gpui::App) {
         if index < self.prefab_asset.components.len() {
-            self.prefab_asset.remove_component(index);
+            self.edit_components("Blueprint.Undo.RemoveComponent", None, cx, |prefab| {
+                prefab.remove_component(index);
+            });
             self.prefab_property_state.clear();
             self.selected_prefab_component = match self.selected_prefab_component {
                 Some(selected) if selected == index => None,
                 Some(selected) if selected > index => Some(selected - 1),
                 other => other,
             };
-            self.is_dirty = true;
         }
     }
 
@@ -249,11 +252,17 @@ impl BlueprintEditorPanel {
         }
     }
 
-    pub fn set_prefab_component_enabled(&mut self, index: usize, enabled: bool) {
-        if let Some(component) = self.prefab_asset.components.get_mut(index) {
-            component.enabled = enabled;
-            self.is_dirty = true;
-        }
+    pub fn set_prefab_component_enabled(&mut self, index: usize, enabled: bool, cx: &gpui::App) {
+        let label = if enabled {
+            "Blueprint.Undo.EnableComponent"
+        } else {
+            "Blueprint.Undo.DisableComponent"
+        };
+        self.edit_components(label, None, cx, |prefab| {
+            if let Some(component) = prefab.components.get_mut(index) {
+                component.enabled = enabled;
+            }
+        });
     }
 
     pub fn update_prefab_component_property(
@@ -261,16 +270,97 @@ impl BlueprintEditorPanel {
         component_index: usize,
         prop_name: &str,
         new_value: serde_json::Value,
+        cx: &gpui::App,
     ) {
-        let Some(component) = self.prefab_asset.components.get_mut(component_index) else {
+        let Some(component) = self.prefab_asset.components.get(component_index) else {
             return;
         };
+        let value = Some((component.slot_id.clone(), prop_name.to_owned()));
+        self.edit_components("Blueprint.Undo.EditComponent", value, cx, |prefab| {
+            let component = &mut prefab.components[component_index];
+            pulsar_class::template::layout(&component.class_name).set_value_in(
+                &mut component.data,
+                prop_name,
+                new_value,
+            );
+        });
+    }
 
-        pulsar_class::template::layout(&component.class_name).set_value_in(
-            &mut component.data,
-            prop_name,
-            new_value,
-        );
+    /// Drop the component at `from` on the one at `to`: under it, or with Alt
+    /// in its place; with Shift, out from under its parent.
+    pub fn drop_prefab_component(
+        &mut self,
+        from: usize,
+        to: usize,
+        keys: &gpui::Modifiers,
+        cx: &gpui::App,
+    ) {
+        let count = self.prefab_asset.components.len();
+        if from >= count || to >= count {
+            return;
+        }
+        self.edit_components("Blueprint.Undo.ArrangeComponents", None, cx, |prefab| {
+            let components = &mut prefab.components;
+            if keys.alt && !keys.shift {
+                let component = components.remove(from);
+                components.insert(to, component);
+            } else if let Some(data) = components[from].data.as_object_mut() {
+                if keys.shift {
+                    data.remove(pulsar_class::PARENT_INDEX_KEY);
+                } else {
+                    data.insert(pulsar_class::PARENT_INDEX_KEY.to_owned(), to.into());
+                }
+            }
+        });
+    }
+
+    /// Change the class's components with `edit`, as one step that Undo takes
+    /// back. `label` is a key of the locale files; `value` the slot and the
+    /// property set, so that a drag of one value is one step. What was undone
+    /// before, in the graphs too, can no longer be made again.
+    pub(crate) fn edit_components(
+        &mut self,
+        label: &'static str,
+        value: Option<(String, String)>,
+        cx: &gpui::App,
+        edit: impl FnOnce(&mut pulsar_class::PrefabAsset),
+    ) {
+        let before = self.prefab_asset.components.clone();
+        edit(&mut self.prefab_asset);
+        let after = &self.prefab_asset.components;
+        if let Some(edit) = ComponentEdit::between(label, value, &before, after) {
+            plugin_editor_api::undo::lock(&self.component_history).push(edit);
+            for (_, canvas) in &self.graph_panels {
+                plugin_editor_api::undo::lock(&canvas.read(cx).history).forget_redo();
+            }
+            self.is_dirty = true;
+        }
+    }
+
+    /// Takes the last edit of the components back, or makes it again.
+    pub(crate) fn step_components(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let selected = self
+            .selected_prefab_component
+            .and_then(|index| self.prefab_asset.components.get(index))
+            .map(|component| component.slot_id.clone());
+        let history = self.component_history.clone();
+        let mut history = plugin_editor_api::undo::lock(&history);
+        let components = &mut self.prefab_asset.components;
+        let stepped = if forward {
+            history.redo(|edit| edit.step(components, true))
+        } else {
+            history.undo(|edit| edit.step(components, false))
+        };
+        if stepped.is_none() {
+            cx.notify();
+            return;
+        }
+        // Rows and property editors are addressed by position.
+        self.selected_prefab_component =
+            selected.and_then(|slot| components.iter().position(|c| c.slot_id == slot));
+        self.prefab_property_state.clear();
         self.is_dirty = true;
+        self.refresh_catalog(cx);
+        cx.notify();
     }
 }

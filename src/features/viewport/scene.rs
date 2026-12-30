@@ -140,20 +140,11 @@ pub fn build(
     Ok((PreviewScene::new(scene), root))
 }
 
-/// Rebuilds the instance at `root` from the components as they are now.
-pub fn rebuild(
-    scene: &SharedScene,
-    root: Entity,
-    def: &ClassDefinition,
-    module: Option<Module>,
-) -> bool {
-    // The renderer may be reading it: the caller tries again.
-    let Some(mut scene) = scene.try_write() else {
-        return false;
-    };
-    expand_class_instance(&mut scene.world, root, def);
-    construct(&mut scene.world, root, module);
-    true
+/// Rebuilds the instance at `root` from the components as they are now, which
+/// replaces their objects.
+pub fn rebuild(world: &mut World, root: Entity, def: &ClassDefinition, module: Option<Module>) {
+    expand_class_instance(world, root, def);
+    construct(world, root, module);
 }
 
 /// Runs the class's construction hook on the instance, as the game does before
