@@ -24,7 +24,7 @@ use std::any::Any;
 use std::sync::Arc;
 use ui_common::inspector::{Inspector, InspectorRow};
 use ui_common::inspector_model::{CardDesc, PropDesc};
-use ui_common::properties_inspector;
+use ui_common::{properties_inspector, tokens};
 
 /// Unified multi-mode Properties panel renderer.
 ///
@@ -163,7 +163,6 @@ impl PropertiesRenderer {
             rust_i18n::t!("Blueprint.Panel.Properties").to_string(),
             has_selection,
             badge,
-            "properties-more",
             cx,
         )
     }
@@ -335,7 +334,7 @@ impl PropertiesRenderer {
                     .p_3()
                     .gap_2()
                     .items_center()
-                    .child(ui::Icon::new(IconName::Component).size(px(16.0)))
+                    .child(ui::Icon::new(IconName::Component).size(tokens::ICON_BAR))
                     .child(
                         div()
                             .text_sm()
@@ -403,7 +402,7 @@ impl PropertiesRenderer {
 
                     div()
                         .w_full()
-                        .pb(px(8.0))
+                        .pb_2()
                         .child(
                             h_flex()
                                 .w_full()
@@ -509,13 +508,13 @@ impl PropertiesRenderer {
                         .items_center()
                         .child(
                             ui::Icon::new(IconName::Component)
-                                .size(px(18.0))
+                                .size(tokens::ICON_BAR)
                                 .text_color(cx.theme().info),
                         )
                         .child(
                             div()
-                                .text_lg()
-                                .font_bold()
+                                .text_base()
+                                .font_semibold()
                                 .text_color(cx.theme().foreground)
                                 .child(var.name.clone()),
                         )
@@ -528,7 +527,7 @@ impl PropertiesRenderer {
                             div()
                                 .px_2()
                                 .py_1()
-                                .rounded(px(4.0))
+                                .rounded(cx.theme().radius)
                                 .bg(cx.theme().info.opacity(0.15))
                                 .border_1()
                                 .border_color(cx.theme().info.opacity(0.3))
@@ -835,13 +834,13 @@ impl PropertiesRenderer {
                         .items_center()
                         .child(
                             ui::Icon::new(IconName::Info)
-                                .size(px(18.0))
+                                .size(tokens::ICON_BAR)
                                 .text_color(cx.theme().info),
                         )
                         .child(
                             div()
-                                .text_lg()
-                                .font_bold()
+                                .text_base()
+                                .font_semibold()
                                 .text_color(cx.theme().foreground)
                                 .child(comment.text.clone()),
                         )
@@ -854,7 +853,7 @@ impl PropertiesRenderer {
                             div()
                                 .px_2()
                                 .py_1()
-                                .rounded(px(4.0))
+                                .rounded(cx.theme().radius)
                                 .bg(comment_color.opacity(0.15))
                                 .border_1()
                                 .border_color(comment_color.opacity(0.3))
@@ -919,7 +918,7 @@ impl PropertiesRenderer {
                                             div()
                                                 .w(px(24.0))
                                                 .h(px(24.0))
-                                                .rounded(px(4.0))
+                                                .rounded(cx.theme().radius)
                                                 .border_1()
                                                 .border_color(cx.theme().border)
                                                 .bg(comment_color)

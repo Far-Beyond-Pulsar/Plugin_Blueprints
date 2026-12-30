@@ -46,7 +46,7 @@ impl HierarchyItem for ComponentHierarchyItem {
         V: Render,
     {
         // Blue color for components
-        cx.theme().accent
+        cx.theme().info
     }
 
     fn children_ids(&self) -> Vec<Self::Id> {

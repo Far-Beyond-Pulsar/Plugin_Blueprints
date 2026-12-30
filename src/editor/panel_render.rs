@@ -9,6 +9,7 @@ use ui::{
     scroll::Scrollbar,
     v_flex, v_virtual_list, ActiveTheme,
 };
+use ui_common::{chrome, tokens};
 
 use super::panel::BlueprintEditorPanel;
 use super::toolbar::ToolbarRenderer;
@@ -267,7 +268,7 @@ impl BlueprintEditorPanel {
                                                             div()
                                                                 .text_xs()
                                                                 .font_family(
-                                                                    "JetBrainsMono-Regular",
+                                                                    tokens::MONO,
                                                                 )
                                                                 .text_color(
                                                                     cx.theme()
@@ -585,16 +586,14 @@ impl BlueprintEditorPanel {
                                                                 .py_0p5()
                                                                 .rounded(px(3.0))
                                                                 .bg(if is_active_tab {
-                                                                    cx.theme().accent.opacity(0.15)
+                                                                    cx.theme().foreground
                                                                 } else {
                                                                     cx.theme().muted.opacity(0.3)
                                                                 })
                                                                 .text_xs()
-                                                                .font_family(
-                                                                    "JetBrainsMono-Regular",
-                                                                )
+                                                                .font_family(tokens::MONO)
                                                                 .text_color(if is_active_tab {
-                                                                    cx.theme().accent
+                                                                    cx.theme().foreground
                                                                 } else {
                                                                     cx.theme().muted_foreground
                                                                 })
@@ -631,13 +630,9 @@ impl BlueprintEditorPanel {
     pub fn render_tab_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         use ui::IconName;
 
-        h_flex()
-            .w_full()
-            .h(px(32.0))
-            .bg(cx.theme().secondary)
-            .border_b_1()
-            .border_color(cx.theme().border)
-            .items_center()
+        chrome::header(cx)
+            .h(chrome::HEADER_HEIGHT)
+            .p_0()
             .overflow_x_hidden()
             .child(
                 h_flex()
@@ -656,7 +651,7 @@ impl BlueprintEditorPanel {
                                 gpui::transparent_black()
                             })
                             .when(is_active, |this| {
-                                this.border_t_2().border_color(cx.theme().accent)
+                                this.border_t_2().border_color(cx.theme().primary)
                             })
                             .when(!is_active, |this| {
                                 this.hover(|s| s.bg(cx.theme().muted.opacity(0.1)))
@@ -668,9 +663,9 @@ impl BlueprintEditorPanel {
                                 } else {
                                     IconName::Component
                                 })
-                                .size(px(14.0))
+                                .size(tokens::ICON_BUTTON)
                                 .text_color(if is_active {
-                                    cx.theme().accent
+                                    cx.theme().foreground
                                 } else {
                                     cx.theme().muted_foreground
                                 }),
@@ -692,7 +687,7 @@ impl BlueprintEditorPanel {
                                         .w(px(6.0))
                                         .h(px(6.0))
                                         .rounded_full()
-                                        .bg(cx.theme().accent),
+                                        .bg(cx.theme().warning),
                                 )
                             })
                             .on_mouse_down(

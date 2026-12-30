@@ -6,6 +6,7 @@ use ui::{
     button::{Button, ButtonVariants as _},
     v_flex, ActiveTheme, Sizable,
 };
+use ui_common::tokens;
 
 use crate::editor::panel::BlueprintEditorPanel;
 
@@ -227,7 +228,7 @@ fn render_section(section: &SaveDataSection) -> impl IntoElement {
                 .p_1()
                 .bg(gpui::rgba(0x00000030))
                 .text_xs()
-                .font_family("JetBrainsMono-Regular")
+                .font_family(tokens::MONO)
                 .child(section.json.clone()),
         )
 }

@@ -75,7 +75,7 @@ impl ImplementedTraitsRenderer {
                     .justify_between()
                     .child(
                         div()
-                            .font_weight(FontWeight::BOLD)
+                            .font_weight(FontWeight::SEMIBOLD)
                             .child(rust_i18n::t!("Blueprint.Traits.Heading").to_string()),
                     )
                     .child(refresh),
