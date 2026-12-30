@@ -235,6 +235,15 @@ impl ScriptLanguage for BlueprintLanguage {
             .map_err(|error| format!("{}: {error}", graph.display()))
     }
 
+    fn apply_class_defaults(
+        &self,
+        class_dir: &std::path::Path,
+        change: &serde_json::Value,
+    ) -> Result<(), String> {
+        let change = serde_json::from_value(change.clone()).map_err(|error| error.to_string())?;
+        features::class_defaults::apply(class_dir, &change)
+    }
+
     fn validate_project(&self, project_root: &std::path::Path) -> Result<(), String> {
         validation::validate_project_classes(project_root)
     }

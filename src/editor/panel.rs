@@ -561,6 +561,7 @@ impl BlueprintEditorPanel {
 
         // Script errors from Play-in-Editor select the failing node.
         Self::watch_script_problems(cx);
+        Self::watch_class_defaults(cx);
         Self::watch_debugger(cx);
 
         Self {

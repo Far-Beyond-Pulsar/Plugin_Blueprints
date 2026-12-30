@@ -6,6 +6,7 @@
 //! - rendering.rs: GPUI rendering code
 //! - panel.rs: Dockable panel (if applicable)
 
+pub(crate) mod class_defaults;
 pub mod class_dirs;
 pub mod compilation;
 pub mod debug;

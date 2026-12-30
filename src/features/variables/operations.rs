@@ -236,7 +236,10 @@ pub(crate) fn save_variables_unless_saved_since(
     write_vars_file(class_path, variables)
 }
 
-fn write_vars_file(class_path: &Path, variables: &[ClassVariable]) -> Result<(), String> {
+pub(crate) fn write_vars_file(
+    class_path: &Path,
+    variables: &[ClassVariable],
+) -> Result<(), String> {
     let vars_file = class_path.join("vars_save.json");
     let json = serde_json::to_string_pretty(variables)
         .map_err(|e| rust_i18n::t!("Blueprint.Error.SerializeVariables", e = e).into_owned())?;
