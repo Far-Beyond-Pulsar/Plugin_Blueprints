@@ -80,8 +80,21 @@ impl Debugging {
 
 impl Drop for Debugging {
     fn drop(&mut self) {
-        if let Some(class) = &self.class {
-            script_debug::forget_class(class);
+        let Some(class) = &self.class else {
+            return;
+        };
+        script_debug::forget_class(class);
+        // Nothing asks the games for this class from here on: tell them now,
+        // or they would keep stopping at its breakpoints.
+        let request = Request {
+            classes: script_debug::classes(),
+            command: None,
+        };
+        let Ok(request) = serde_json::to_value(request) else {
+            return;
+        };
+        for game in game_line::all_games() {
+            game_line::ask(game.id, QUESTION, request.clone(), |_| {});
         }
     }
 }
@@ -227,6 +240,17 @@ impl BlueprintEditorPanel {
         let stop_changed = stop != self.debugger.stop;
         self.debugger.objects = objects;
         if !stop_changed {
+            // A tab opened while the game is stopped shows the stop too.
+            if let Some((_, stop)) = &self.debugger.stop {
+                for (_, canvas) in self.graph_panels.clone() {
+                    canvas.update(cx, |canvas, cx| {
+                        if canvas.debug.is_none() {
+                            canvas.debug = Some(canvas_debug(canvas, stop, cx));
+                            cx.notify();
+                        }
+                    });
+                }
+            }
             if objects_changed {
                 cx.notify();
             }
