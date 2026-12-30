@@ -24,19 +24,27 @@ impl BuiltinEditorProvider for BlueprintEditorBuiltinProvider {
     }
 
     fn file_types(&self) -> Vec<FileTypeDefinition> {
-        vec![crate::blueprint_file_type()]
+        let mut types = vec![crate::blueprint_file_type()];
+        types.extend(crate::features::types::file_types());
+        types
     }
 
     fn editors(&self) -> Vec<EditorMetadata> {
-        vec![EditorMetadata {
-            id: EditorId::new("blueprint-editor"),
-            display_name: rust_i18n::t!("Blueprint.Editor.Title").to_string(),
-            supported_file_types: vec![FileTypeId::new("class")],
-        }]
+        vec![
+            EditorMetadata {
+                id: EditorId::new("blueprint-editor"),
+                display_name: rust_i18n::t!("Blueprint.Editor.Title").to_string(),
+                supported_file_types: vec![FileTypeId::new("class")],
+            },
+            crate::features::types::editor_metadata(),
+        ]
     }
 
     fn can_handle(&self, editor_id: &EditorId) -> bool {
-        editor_id.as_str() == "blueprint-editor"
+        matches!(
+            editor_id.as_str(),
+            "blueprint-editor" | crate::features::types::EDITOR_ID
+        )
     }
 
     fn ai_tools(&self) -> Vec<AiToolDefinition> {
@@ -63,6 +71,17 @@ impl BuiltinEditorProvider for BlueprintEditorBuiltinProvider {
         window: &mut Window,
         cx: &mut App,
     ) -> Result<Arc<dyn PanelView>, PluginError> {
+        let path = file_path.to_string_lossy();
+        if path.ends_with(crate::features::types::STRUCT_SUFFIX)
+            || path.ends_with(crate::features::types::ENUM_SUFFIX)
+        {
+            return Ok(crate::features::types::open_editor(
+                file_path,
+                editor_context.project_root.clone(),
+                window,
+                cx,
+            ));
+        }
         let panel = cx.new(|cx| {
             match crate::BlueprintEditorPanel::new_with_path(file_path.clone(), window, cx) {
                 Ok(panel) => panel,
