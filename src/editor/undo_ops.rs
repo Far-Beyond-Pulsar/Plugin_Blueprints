@@ -197,7 +197,8 @@ mod tests {
         // Another class has none of this.
         panel.update_in(cx, |panel, window, cx| {
             let loaded = crate::io::save_load::LoadedBlueprint {
-                source_path: "other/graph_save.json".into(),
+                // Not a relative path: its project would be this crate's folder.
+                source_path: std::env::temp_dir().join("other/graph_save.json"),
                 asset: crate::io::formats::BlueprintAsset::new(),
                 prefab: Ok(None),
             };
