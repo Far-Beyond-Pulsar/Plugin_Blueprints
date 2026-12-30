@@ -230,6 +230,7 @@ mod tests {
             panel = Some(editor.clone());
             ui::Root::new(editor.into(), window, cx)
         });
+        cx.update(|window, _| window.activate_window());
         cx.run_until_parked();
         (panel.unwrap(), cx)
     }
@@ -545,5 +546,65 @@ mod tests {
         cx.run_until_parked();
         set(1.0, cx);
         assert_eq!(steps(cx), 3);
+    }
+
+    /// Right-clicks down the lists of variables, macros and events, and takes
+    /// the last entry of each menu, until `gone`.
+    fn remove_from_the_sidebar(
+        panel: &gpui::Entity<BlueprintEditorPanel>,
+        cx: &mut gpui::VisualTestContext,
+        gone: impl Fn(&BlueprintEditorPanel) -> bool,
+    ) {
+        for tab in 0..3 {
+            panel.update_in(cx, |panel, window, cx| {
+                let workspace = panel.workspace.clone().expect("a workspace");
+                let dock_area = workspace.read(cx).dock_area().clone();
+                for (_, tabs) in dock_area.read(cx).tab_panels(cx) {
+                    tabs.update(cx, |tabs, cx| tabs.set_active_tab(tab, window, cx));
+                }
+            });
+            cx.run_until_parked();
+            let height = f32::from(cx.update(|window, _| window.viewport_size().height));
+            // The lists are in the lower half, below the menu of their tabs.
+            for y in (height as i32 / 2 + 60..height as i32).step_by(12) {
+                let at = gpui::point(gpui::px(140.0), gpui::px(y as f32));
+                let editor = panel.read_with(cx, |panel, _| panel.focus_handle().clone());
+                cx.update(|window, cx| editor.focus(window, cx));
+                cx.simulate_mouse_down(at, gpui::MouseButton::Right, Default::default());
+                cx.simulate_mouse_up(at, gpui::MouseButton::Right, Default::default());
+                cx.run_until_parked();
+                if cx.update(|window, _| editor.is_focused(window)) {
+                    continue; // no menu here
+                }
+                cx.simulate_keystrokes("up enter");
+                cx.run_until_parked();
+                if panel.read_with(cx, |panel, _| gone(panel)) {
+                    return;
+                }
+            }
+        }
+        panic!("no menu in the sidebar removed it");
+    }
+
+    #[gpui::test]
+    fn the_keys_work_right_after_a_menu_of_the_sidebar(cx: &mut gpui::TestAppContext) {
+        let (panel, cx) = open(cx, |panel, cx| {
+            let variable = BlueprintEditorPanel::new_variable("health".into(), "f32".into());
+            panel.add_variable(variable, cx);
+        });
+        remove_from_the_sidebar(&panel, cx, |panel| panel.class_variables.is_empty());
+        cx.simulate_keystrokes("secondary-z");
+        cx.run_until_parked();
+        let variables = panel.read_with(cx, |panel, _| panel.class_variables.len());
+        assert_eq!(variables, 1, "the variable comes back");
+
+        panel.update(cx, |panel, cx| {
+            panel.create_event_def("Hit".into(), String::new(), cx);
+        });
+        remove_from_the_sidebar(&panel, cx, |panel| panel.local_event_defs.is_empty());
+        cx.simulate_keystrokes("secondary-z");
+        cx.run_until_parked();
+        let events = panel.read_with(cx, |panel, _| panel.local_event_defs.len());
+        assert_eq!(events, 1, "the event comes back");
     }
 }

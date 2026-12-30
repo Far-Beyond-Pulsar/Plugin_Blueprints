@@ -563,8 +563,11 @@ impl BlueprintEditorPanel {
         Self::watch_script_problems(cx);
         Self::watch_debugger(cx);
 
+        let focus_handle = cx.focus_handle();
+        let focus_kept = Self::keep_focus(&focus_handle, window, cx);
+
         Self {
-            focus_handle: cx.focus_handle(),
+            focus_handle,
             blueprint_metadata: graphy_blueprint::BlueprintMetadata::default(),
             project_root: None,
             implemented_trait_catalog: Vec::new(),
@@ -609,7 +612,7 @@ impl BlueprintEditorPanel {
             prefab_collapsed_categories: HashSet::new(),
             prefab_expanded_categories: HashSet::new(),
             selected_prefab_component: None,
-            subscriptions: Vec::new(),
+            subscriptions: vec![focus_kept],
             compilation_status: CompilationStatus::default(),
             compilation_history: Vec::new(),
             validation_problems: Vec::new(),
@@ -743,6 +746,26 @@ impl BlueprintEditorPanel {
     /// Clear all runtime execution highlights.
     pub fn clear_running_nodes(&mut self, cx: &mut Context<Self>) {
         self.set_running_nodes(std::iter::empty::<&str>(), cx);
+    }
+
+    /// Take the keyboard focus when what had it in this editor is gone, such as
+    /// a menu that closed or a field that is no longer shown. The focus would
+    /// be nowhere, and the editor's keys would do nothing until the next click.
+    fn keep_focus(
+        editor: &FocusHandle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Subscription {
+        cx.on_focus_out(editor, window, |this, event, window, cx| {
+            // Still said to be focused, so it was not moved elsewhere. An
+            // inactive window reports the same, and keeps its focus.
+            let gone = window
+                .focused(cx)
+                .is_none_or(|focused| event.blurred == focused);
+            if gone && window.is_window_active() {
+                this.focus_handle.focus(window, cx);
+            }
+        })
     }
 
     /// Get focus handle
