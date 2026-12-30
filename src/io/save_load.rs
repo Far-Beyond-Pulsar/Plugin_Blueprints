@@ -805,6 +805,10 @@ impl BlueprintEditorPanel {
             source_path,
         );
 
+        if Self::never_had_a_graph(&source_path) {
+            return Ok((source_path, formats::BlueprintAsset::new()));
+        }
+
         let bytes = engine_fs::virtual_fs::read_file(&source_path)
             .map_err(|e| rust_i18n::t!("Blueprint.Error.ReadFile", e = e).into_owned())?;
         let content = String::from_utf8(bytes)
@@ -831,6 +835,22 @@ impl BlueprintEditorPanel {
             }
         };
         Ok((source_path, asset))
+    }
+
+    /// Whether `graph_file` is missing from a class of components alone, as the
+    /// import of a model with lamps writes: it opens with an empty graph, which
+    /// is written when it is saved. A prefab this editor saved holds its graph
+    /// too (`script_graph`), so there a missing file is a lost one.
+    fn never_had_a_graph(graph_file: &Path) -> bool {
+        use engine_fs::virtual_fs::is_file;
+        let class_dir = Self::class_dir_of(graph_file);
+        graph_file
+            .file_name()
+            .is_some_and(|name| name == GRAPH_SAVE_FILE_NAME)
+            && !is_file(graph_file)
+            && is_file(&class_dir.join("prefab.json"))
+            && pulsar_class::PrefabAsset::load_from_dir(&class_dir)
+                .is_ok_and(|prefab| !prefab.extra.contains_key("script_graph"))
     }
 
     /// Apply an already-parsed blueprint to the live editor. Must run on the
@@ -1207,6 +1227,32 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         panic!("the class was never read");
+    }
+
+    #[test]
+    fn a_class_of_components_alone_opens_with_an_empty_graph() {
+        let class = std::env::temp_dir()
+            .join(format!("blueprint_components_{}", std::process::id()))
+            .join("Room.class");
+        std::fs::create_dir_all(&class).unwrap();
+        let read = || BlueprintEditorPanel::read_blueprint_files(&class.join("graph_save.json"));
+        assert!(read().is_err(), "an empty folder is no class");
+
+        let mut prefab = serde_json::json!({
+            "prefab_version": 1,
+            "name": "Room",
+            "components": [{ "slot_id": "a", "class_name": "Lamp", "enabled": true, "data": {} }],
+        });
+        std::fs::write(class.join("prefab.json"), prefab.to_string()).unwrap();
+        let loaded = read().expect("it opens");
+        assert!(loaded.asset.main_graph.nodes.is_empty());
+        assert_eq!(loaded.prefab.unwrap().unwrap().prefab.components.len(), 1);
+
+        // This one was saved with a graph, whose file is gone.
+        prefab["script_graph"] = serde_json::json!({});
+        std::fs::write(class.join("prefab.json"), prefab.to_string()).unwrap();
+        assert!(read().is_err());
+        std::fs::remove_dir_all(class.parent().unwrap()).unwrap();
     }
 
     #[gpui::test]
