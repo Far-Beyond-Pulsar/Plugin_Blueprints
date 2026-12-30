@@ -14,6 +14,7 @@ pub mod macros;
 pub mod prefabs;
 pub mod script_problems;
 pub mod traits;
+pub mod types;
 pub mod undo;
 pub mod validation;
 pub mod variables;

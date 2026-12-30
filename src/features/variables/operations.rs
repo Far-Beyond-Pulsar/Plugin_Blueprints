@@ -25,7 +25,8 @@ impl BlueprintEditorPanel {
                 .placeholder(rust_i18n::t!("Blueprint.Variables.NamePlaceholder").to_string())
         });
 
-        let available_types = self.get_available_types();
+        let mut available_types = self.get_available_types();
+        available_types.extend(self.user_type_names());
         let type_items: Vec<TypeItem> = available_types
             .into_iter()
             .map(|type_str| TypeItem::new(type_str))
@@ -140,6 +141,23 @@ impl BlueprintEditorPanel {
         }
 
         cx.notify();
+    }
+
+    /// The project's structs and enums, as the Add menu has them.
+    fn user_type_names(&self) -> Vec<String> {
+        let data = self.profile_data.read().unwrap_or_else(|e| e.into_inner());
+        let mut names: Vec<String> = data
+            .slow_definitions
+            .keys()
+            .filter_map(|id| {
+                let rest = id
+                    .strip_prefix(blueprint_compiler::user_types::BREAK_PREFIX)
+                    .or_else(|| id.strip_prefix(blueprint_compiler::user_types::SWITCH_PREFIX))?;
+                Some(rest.to_owned())
+            })
+            .collect();
+        names.sort();
+        names
     }
 
     /// Get available types from the blueprint metadata provider
