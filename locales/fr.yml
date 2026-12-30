@@ -33,13 +33,15 @@ Blueprint.Canvas.Add: + Ajouter
 Blueprint.Canvas.InputsHeading: ENTRÉES
 Blueprint.Canvas.OutputsHeading: SORTIES
 Blueprint.Canvas.MacroInterface: 📦 Interface de la macro
-Blueprint.Debug.Breakpoint: ⏹ POINT D'ARRÊT
-Blueprint.Debug.Frame: Image %{current}/%{total} · Étape %{step}
-Blueprint.Debug.NoPins: Aucune broche de données sur ce nœud
-Blueprint.Debug.History: ◀ Historique
-Blueprint.Debug.Step: Pas →
-Blueprint.Debug.ContinueButton: ▶ Continuer
-Blueprint.Debug.StopButton: ■ Arrêter
+Blueprint.Debug.Paused: "En pause dans %{object}"
+Blueprint.Debug.Inputs: "Entrées"
+Blueprint.Debug.Variables: "Variables"
+Blueprint.Debug.Continue: "Continuer"
+Blueprint.Debug.StepOver: "Pas à pas principal"
+Blueprint.Debug.StepInto: "Pas à pas détaillé"
+Blueprint.Debug.StepOut: "Pas à pas sortant"
+Blueprint.Debug.AllObjects: "Tous les objets"
+Blueprint.Debug.PickObject: "Choisir l’objet à déboguer"
 Blueprint.Graph.CommentPlaceholder: Texte du commentaire...
 Blueprint.Graph.StraightLengthPlaceholder: Longueur droite (unités de graphe)
 Blueprint.Panel.NoComponentsFound: Aucun composant trouvé
@@ -78,18 +80,9 @@ Blueprint.Toolbar.CompileTooltip: Compiler le Blueprint (F7)
 Blueprint.Toolbar.AddComment: Ajouter un commentaire au graphe
 Blueprint.Toolbar.Find: Rechercher dans le Blueprint (Ctrl+F)
 Blueprint.Toolbar.Breakpoints: "%{count} points d'arrêt"
-Blueprint.Toolbar.ContinueTooltip: Continuer l'exécution (F5)
-Blueprint.Toolbar.StepBackTooltip: Pas en arrière (Maj+F10)
-Blueprint.Toolbar.StepForwardTooltip: Pas en avant (F10)
-Blueprint.Toolbar.Stop: Arrêter
-Blueprint.Toolbar.StopTooltip: Arrêter la session de débogage (Maj+F5)
 Blueprint.Toolbar.MoreTooltip: Paramètres du Blueprint et options du graphe
 Blueprint.Toolbar.Reload: Recharger le Blueprint
 Blueprint.Toolbar.CompileMode: "Mode de compilation : %{mode}"
-Blueprint.Toolbar.Continue: Continuer
-Blueprint.Toolbar.StepBack: Pas en arrière
-Blueprint.Toolbar.StepForward: Pas en avant
-Blueprint.Toolbar.StopSession: Arrêter la session de débogage
 Blueprint.Panel.Variables: Variables
 Blueprint.Panel.Viewport: Vue 3D
 Blueprint.Viewport.Renderer: Vue 3D du Blueprint

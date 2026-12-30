@@ -41,23 +41,12 @@ impl ToolbarRenderer {
         let compile_mode = panel.compile_mode.clone();
         let compact = window.bounds().size.width < px(900.0);
 
-        let debug_is_paused = panel
-            .debug_session
-            .as_ref()
-            .map(|session| session.is_paused)
-            .unwrap_or(false);
-        let debug_session_active = panel.debug_session.is_some();
-        let debug_can_back = panel
-            .debug_session
-            .as_ref()
-            .map(|session| session.can_step_backward())
-            .unwrap_or(false);
-        let debug_can_fwd = panel
-            .debug_session
-            .as_ref()
-            .map(|session| session.can_step_forward())
-            .unwrap_or(false);
-        let bp_count = panel.breakpoints.len();
+        let debug_is_paused = panel.debugger.stop.is_some();
+        let debug_object = panel.debugger.object.clone();
+        let debug_objects = panel.debugger.objects.clone();
+        let debug_active = !debug_objects.is_empty() || debug_object.is_some();
+        let bp_count = panel.debugger.breakpoint_count();
+        let debug_entity = cx.entity().downgrade();
 
         let compile_icon = match compile_state {
             CompilationState::Success => IconName::BadgeCheck,
@@ -185,86 +174,66 @@ impl ToolbarRenderer {
                         panel.focus_find_panel(window, cx);
                     })),
             )
-            .when(debug_session_active && !compact, |toolbar| {
-                toolbar
-                    .child(toolbar_separator(cx))
-                    .when(bp_count > 0, |toolbar| {
-                        toolbar.child(
-                            div()
-                                .px_2()
-                                .h_7()
-                                .flex()
-                                .items_center()
-                                .rounded(cx.theme().radius)
-                                .bg(cx.theme().danger.opacity(0.12))
-                                .text_xs()
-                                .text_color(cx.theme().danger)
-                                .child(
-                                    rust_i18n::t!(
-                                        "Blueprint.Toolbar.Breakpoints",
-                                        count = bp_count
-                                    )
-                                    .to_string(),
-                                ),
-                        )
-                    })
-                    .when(debug_is_paused, |toolbar| {
-                        toolbar.child(
-                            Button::new("toolbar-debug-continue")
-                                .ghost()
-                                .small()
-                                .icon(IconName::Play)
-                                .tooltip(
-                                    rust_i18n::t!("Blueprint.Toolbar.ContinueTooltip").to_string(),
-                                )
-                                .on_click(cx.listener(|panel, _, _, cx| {
-                                    if let Some(canvas) = panel.active_canvas().cloned() {
-                                        canvas.update(cx, |canvas, cx| canvas.debug_continue(cx));
-                                    }
-                                })),
-                        )
-                    })
-                    .child(
-                        Button::new("toolbar-debug-back")
-                            .ghost()
-                            .small()
-                            .icon(IconName::ArrowLeft)
-                            .tooltip(rust_i18n::t!("Blueprint.Toolbar.StepBackTooltip").to_string())
-                            .disabled(!debug_can_back)
-                            .on_click(cx.listener(|panel, _, _, cx| {
-                                if let Some(canvas) = panel.active_canvas().cloned() {
-                                    canvas.update(cx, |canvas, cx| canvas.debug_step_backward(cx));
-                                }
-                            })),
-                    )
-                    .child(
-                        Button::new("toolbar-debug-forward")
-                            .ghost()
-                            .small()
-                            .icon(IconName::ArrowRight)
-                            .tooltip(
-                                rust_i18n::t!("Blueprint.Toolbar.StepForwardTooltip").to_string(),
-                            )
-                            .disabled(!debug_can_fwd)
-                            .on_click(cx.listener(|panel, _, _, cx| {
-                                if let Some(canvas) = panel.active_canvas().cloned() {
-                                    canvas.update(cx, |canvas, cx| canvas.debug_step_forward(cx));
-                                }
-                            })),
-                    )
-                    .child(
-                        Button::new("toolbar-debug-stop")
-                            .danger()
-                            .small()
-                            .icon(IconName::X)
-                            .label(rust_i18n::t!("Blueprint.Toolbar.Stop").to_string())
-                            .tooltip(rust_i18n::t!("Blueprint.Toolbar.StopTooltip").to_string())
-                            .on_click(cx.listener(|panel, _, _, cx| {
-                                if let Some(canvas) = panel.active_canvas().cloned() {
-                                    canvas.update(cx, |canvas, cx| canvas.debug_stop(cx));
-                                }
-                            })),
-                    )
+            .when(bp_count > 0 && !compact, |toolbar| {
+                toolbar.child(
+                    div()
+                        .px_2()
+                        .h_7()
+                        .flex()
+                        .items_center()
+                        .rounded(cx.theme().radius)
+                        .bg(cx.theme().danger.opacity(0.12))
+                        .text_xs()
+                        .text_color(cx.theme().danger)
+                        .child(
+                            rust_i18n::t!("Blueprint.Toolbar.Breakpoints", count = bp_count)
+                                .to_string(),
+                        ),
+                )
+            })
+            .when(debug_active, |toolbar| {
+                let all = rust_i18n::t!("Blueprint.Debug.AllObjects").to_string();
+                let chosen = debug_object.clone().unwrap_or_else(|| all.clone());
+                let panel = debug_entity.clone();
+                toolbar.child(toolbar_separator(cx)).child(
+                    Button::new("toolbar-debug-object")
+                        .ghost()
+                        .small()
+                        .icon(IconName::Bug)
+                        .label(chosen)
+                        .tooltip(rust_i18n::t!("Blueprint.Debug.PickObject").to_string())
+                        .popup_menu_with_anchor(Corner::BottomRight, move |menu, _, _| {
+                            let choices = std::iter::once((all.clone(), None)).chain(
+                                debug_objects
+                                    .iter()
+                                    .map(|object| (object.clone(), Some(object.clone()))),
+                            );
+                            choices.fold(menu, |menu, (label, object)| {
+                                let panel = panel.clone();
+                                menu.menu_handler_with_icon(label, IconName::Bug, move |_, cx| {
+                                    let _ = panel.update(cx, |panel, cx| {
+                                        panel.debugger.object = object.clone();
+                                        cx.notify();
+                                    });
+                                })
+                            })
+                        }),
+                )
+            })
+            .when(debug_is_paused, |toolbar| {
+                toolbar.child(
+                    Button::new("toolbar-debug-continue")
+                        .ghost()
+                        .small()
+                        .icon(IconName::Play)
+                        .tooltip(rust_i18n::t!("Blueprint.Debug.Continue").to_string())
+                        .on_click(cx.listener(|panel, _, _, cx| {
+                            panel
+                                .debugger
+                                .step(engine_backend::services::script_debug::Step::Continue);
+                            cx.notify();
+                        })),
+                )
             })
             .child(
                 Button::new("toolbar-more-actions")
@@ -350,80 +319,6 @@ impl ToolbarRenderer {
                                 },
                             );
 
-                        if debug_session_active && compact {
-                            menu = menu.separator();
-                            if debug_is_paused {
-                                menu = menu.menu_handler_with_icon(
-                                    rust_i18n::t!("Blueprint.Toolbar.Continue").to_string(),
-                                    IconName::Play,
-                                    {
-                                        let panel = panel_entity.clone();
-                                        move |_, cx| {
-                                            let _ = panel.update(cx, |panel, cx| {
-                                                if let Some(canvas) = panel.active_canvas().cloned()
-                                                {
-                                                    canvas.update(cx, |canvas, cx| {
-                                                        canvas.debug_continue(cx)
-                                                    });
-                                                }
-                                            });
-                                        }
-                                    },
-                                );
-                            }
-                            menu = menu
-                                .menu_handler_with_icon(
-                                    rust_i18n::t!("Blueprint.Toolbar.StepBack").to_string(),
-                                    IconName::ArrowLeft,
-                                    {
-                                        let panel = panel_entity.clone();
-                                        move |_, cx| {
-                                            let _ = panel.update(cx, |panel, cx| {
-                                                if let Some(canvas) = panel.active_canvas().cloned()
-                                                {
-                                                    canvas.update(cx, |canvas, cx| {
-                                                        canvas.debug_step_backward(cx)
-                                                    });
-                                                }
-                                            });
-                                        }
-                                    },
-                                )
-                                .menu_handler_with_icon(
-                                    rust_i18n::t!("Blueprint.Toolbar.StepForward").to_string(),
-                                    IconName::ArrowRight,
-                                    {
-                                        let panel = panel_entity.clone();
-                                        move |_, cx| {
-                                            let _ = panel.update(cx, |panel, cx| {
-                                                if let Some(canvas) = panel.active_canvas().cloned()
-                                                {
-                                                    canvas.update(cx, |canvas, cx| {
-                                                        canvas.debug_step_forward(cx)
-                                                    });
-                                                }
-                                            });
-                                        }
-                                    },
-                                )
-                                .menu_handler_with_icon(
-                                    rust_i18n::t!("Blueprint.Toolbar.StopSession").to_string(),
-                                    IconName::X,
-                                    {
-                                        let panel = panel_entity.clone();
-                                        move |_, cx| {
-                                            let _ = panel.update(cx, |panel, cx| {
-                                                if let Some(canvas) = panel.active_canvas().cloned()
-                                                {
-                                                    canvas.update(cx, |canvas, cx| {
-                                                        canvas.debug_stop(cx)
-                                                    });
-                                                }
-                                            });
-                                        }
-                                    },
-                                );
-                        }
                         menu
                     }),
             )

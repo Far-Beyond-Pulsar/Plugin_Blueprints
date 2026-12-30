@@ -402,39 +402,66 @@ impl GraphCanvasPanel {
             )
             .into_any_element()
     }
-    //
-    // Shown at the bottom-centre of the graph canvas when a debug session is
-    // paused.  Displays the current frame's pin values and navigation controls.
+
+    // Shown at the bottom-centre of the graph canvas while a game is stopped in
+    // this class: where, the values there, and the ways to go on.
 
     pub(crate) fn render_debug_hud(
         canvas: &GraphCanvasPanel,
         cx: &mut Context<GraphCanvasPanel>,
     ) -> AnyElement {
-        use ui::{h_flex, v_flex, ActiveTheme};
+        use engine_backend::services::script_debug::Step;
+        use ui::button::{Button, ButtonVariants as _};
+        use ui::{h_flex, v_flex, ActiveTheme, Sizable as _};
 
-        let Some(ref session) = canvas.debug_session else {
+        let Some(debug) = canvas.debug.clone() else {
             return div().into_any_element();
         };
-        let Some(ref frame) = session.current() else {
-            return div().into_any_element();
+        let muted = cx.theme().muted_foreground;
+        let foreground = cx.theme().popover_foreground;
+        let values = |title: String, values: &[(String, String)]| {
+            v_flex()
+                .gap(px(3.0))
+                .child(div().text_size(px(10.0)).text_color(muted).child(title))
+                .children(values.iter().take(8).map(|(name, value)| {
+                    h_flex()
+                        .gap(px(8.0))
+                        .text_size(px(11.0))
+                        .child(div().w(px(120.0)).text_color(muted).child(name.clone()))
+                        .child(div().text_color(foreground).child(value.clone()))
+                }))
         };
+        let steps = [
+            (
+                "debug-continue",
+                Step::Continue,
+                rust_i18n::t!("Blueprint.Debug.Continue"),
+            ),
+            (
+                "debug-over",
+                Step::Over,
+                rust_i18n::t!("Blueprint.Debug.StepOver"),
+            ),
+            (
+                "debug-into",
+                Step::Into,
+                rust_i18n::t!("Blueprint.Debug.StepInto"),
+            ),
+            (
+                "debug-out",
+                Step::Out,
+                rust_i18n::t!("Blueprint.Debug.StepOut"),
+            ),
+        ];
+        let buttons = steps.map(|(id, step, label)| {
+            Button::new(id)
+                .ghost()
+                .small()
+                .label(label.to_string())
+                .on_click(cx.listener(move |canvas, _, _, cx| canvas.debug_step(step, cx)))
+        });
 
-        let frame_title = frame.node_title.clone();
-        let frame_step = frame.step_index;
-        let pin_values = frame.pin_values.clone();
-        let current_idx = session.current_frame;
-        let total_frames = session.frames.len();
-        let can_back = session.can_step_backward();
-        let can_fwd = session.can_step_forward();
-        let is_paused = session.is_paused;
-
-        let pe = cx.entity().clone();
-        let pe_continue = pe.clone();
-        let pe_fwd = pe.clone();
-        let pe_back = pe.clone();
-        let pe_stop = pe.clone();
-
-        let hud = div()
+        div()
             .absolute()
             .bottom(px(16.0))
             .left_0()
@@ -445,217 +472,40 @@ impl GraphCanvasPanel {
                 v_flex()
                     .occlude()
                     .w(px(520.0))
+                    .px(px(12.0))
+                    .py(px(8.0))
+                    .gap(px(8.0))
                     .bg(cx.theme().popover.opacity(0.96))
                     .border_1()
-                    .border_color(gpui::rgba(0xFF440044))
+                    .border_color(cx.theme().danger)
                     .shadow_xl()
                     .rounded(px(8.0))
-                    .overflow_hidden()
-                    // ── Header bar ──────────────────────────────────────────────
                     .child(
                         h_flex()
-                            .px(px(12.0))
-                            .py(px(6.0))
-                            .bg(gpui::rgba(0x330000CC))
                             .justify_between()
-                            .items_center()
+                            .text_size(px(12.0))
+                            .child(div().text_color(foreground).child(debug.node_title.clone()))
                             .child(
-                                h_flex()
-                                    .gap(px(6.0))
-                                    .items_center()
-                                    .child(
-                                        div()
-                                            .text_size(px(12.0))
-                                            .text_color(gpui::rgba(0xFF6666FF))
-                                            .font_weight(gpui::FontWeight::BOLD)
-                                            .child(
-                                                rust_i18n::t!("Blueprint.Debug.Breakpoint")
-                                                    .to_string(),
-                                            ),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(12.0))
-                                            .text_color(cx.theme().popover_foreground)
-                                            .child(frame_title.clone()),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(11.0))
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child(
-                                        rust_i18n::t!(
-                                            "Blueprint.Debug.Frame",
-                                            current = current_idx + 1,
-                                            total = total_frames,
-                                            step = frame_step
-                                        )
+                                div().text_color(muted).child(
+                                    rust_i18n::t!("Blueprint.Debug.Paused", object = debug.object)
                                         .to_string(),
-                                    ),
+                                ),
                             ),
                     )
-                    // ── Pin values ───────────────────────────────────────────────
-                    .when(!pin_values.is_empty(), |el| {
-                        el.child(v_flex().px(px(12.0)).py(px(8.0)).gap(px(3.0)).children(
-                            pin_values.iter().take(8).map(|pv| {
-                                let pv = pv.clone();
-                                h_flex()
-                                    .gap(px(8.0))
-                                    .items_center()
-                                    .child(
-                                        div()
-                                            .text_size(px(10.0))
-                                            .text_color(cx.theme().muted_foreground)
-                                            .w(px(80.0))
-                                            .child(pv.pin_name.clone()),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(10.0))
-                                            .text_color(cx.theme().muted_foreground.opacity(0.7))
-                                            .w(px(60.0))
-                                            .child(format!("({})", pv.type_label)),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(11.0))
-                                            .text_color(gpui::rgba(0x88FF88FF))
-                                            .font_weight(gpui::FontWeight::MEDIUM)
-                                            .child(pv.value.clone()),
-                                    )
-                            }),
+                    .when(!debug.inputs.is_empty(), |el| {
+                        el.child(values(
+                            rust_i18n::t!("Blueprint.Debug.Inputs").to_string(),
+                            &debug.inputs,
                         ))
                     })
-                    .when(pin_values.is_empty(), |el| {
-                        el.child(
-                            div()
-                                .px(px(12.0))
-                                .py(px(8.0))
-                                .text_size(px(11.0))
-                                .text_color(cx.theme().muted_foreground)
-                                .child(rust_i18n::t!("Blueprint.Debug.NoPins").to_string()),
-                        )
+                    .when(!debug.variables.is_empty(), |el| {
+                        el.child(values(
+                            rust_i18n::t!("Blueprint.Debug.Variables").to_string(),
+                            &debug.variables,
+                        ))
                     })
-                    // ── Control bar ──────────────────────────────────────────────
-                    .child(
-                        h_flex()
-                            .px(px(12.0))
-                            .py(px(8.0))
-                            .gap(px(8.0))
-                            .items_center()
-                            .border_t_1()
-                            .border_color(cx.theme().border.opacity(0.4))
-                            // ◀ History (navigate recorded frames backward)
-                            .child(
-                                div()
-                                    .px(px(10.0))
-                                    .py(px(4.0))
-                                    .text_size(px(11.0))
-                                    .rounded(px(4.0))
-                                    .bg(if can_back {
-                                        cx.theme().secondary
-                                    } else {
-                                        cx.theme().muted.opacity(0.3)
-                                    })
-                                    .text_color(if can_back {
-                                        cx.theme().secondary_foreground
-                                    } else {
-                                        cx.theme().muted_foreground
-                                    })
-                                    .cursor_pointer()
-                                    .when(can_back, |el| {
-                                        el.on_mouse_down(gpui::MouseButton::Left, {
-                                            let pe = pe_back.clone();
-                                            move |_, _, cx| {
-                                                pe.update(cx, |canvas, cx| {
-                                                    canvas.debug_step_backward(cx);
-                                                });
-                                            }
-                                        })
-                                    })
-                                    .child(rust_i18n::t!("Blueprint.Debug.History").to_string()),
-                            )
-                            // ▶ Step — advances the executor by one graph node.
-                            // Only active when execution is suspended (is_paused).
-                            .child(
-                                div()
-                                    .px(px(10.0))
-                                    .py(px(4.0))
-                                    .text_size(px(11.0))
-                                    .rounded(px(4.0))
-                                    .bg(if can_fwd {
-                                        gpui::rgba(0x1A3A4AFF) // blue tint to distinguish from Continue
-                                    } else {
-                                        gpui::rgba(0x22222233)
-                                    })
-                                    .text_color(if can_fwd {
-                                        gpui::rgba(0x88CCFFFF)
-                                    } else {
-                                        gpui::rgba(0x66666688)
-                                    })
-                                    .cursor_pointer()
-                                    .when(can_fwd, |el| {
-                                        el.on_mouse_down(gpui::MouseButton::Left, {
-                                            let pe = pe_fwd.clone();
-                                            move |_, _, cx| {
-                                                pe.update(cx, |canvas, cx| {
-                                                    canvas.debug_step_forward(cx);
-                                                });
-                                            }
-                                        })
-                                    })
-                                    .child(rust_i18n::t!("Blueprint.Debug.Step").to_string()),
-                            )
-                            // ▶▶ Continue (only if paused)
-                            .when(is_paused, |el| {
-                                el.child(
-                                    div()
-                                        .px(px(10.0))
-                                        .py(px(4.0))
-                                        .text_size(px(11.0))
-                                        .rounded(px(4.0))
-                                        .bg(gpui::rgba(0x1A4A1AFF))
-                                        .text_color(gpui::rgba(0x88FF88FF))
-                                        .cursor_pointer()
-                                        .on_mouse_down(gpui::MouseButton::Left, {
-                                            let pe = pe_continue.clone();
-                                            move |_, _, cx| {
-                                                pe.update(cx, |canvas, cx| {
-                                                    canvas.debug_continue(cx);
-                                                });
-                                            }
-                                        })
-                                        .child(
-                                            rust_i18n::t!("Blueprint.Debug.ContinueButton")
-                                                .to_string(),
-                                        ),
-                                )
-                            })
-                            // flex spacer
-                            .child(div().flex_1())
-                            // ■ Stop
-                            .child(
-                                div()
-                                    .px(px(10.0))
-                                    .py(px(4.0))
-                                    .text_size(px(11.0))
-                                    .rounded(px(4.0))
-                                    .bg(gpui::rgba(0x4A1A1AFF))
-                                    .text_color(gpui::rgba(0xFF8888FF))
-                                    .cursor_pointer()
-                                    .on_mouse_down(gpui::MouseButton::Left, {
-                                        move |_, _, cx| {
-                                            pe_stop.update(cx, |canvas, cx| {
-                                                canvas.debug_stop(cx);
-                                            });
-                                        }
-                                    })
-                                    .child(rust_i18n::t!("Blueprint.Debug.StopButton").to_string()),
-                            ),
-                    ),
-            );
-
-        hud.into_any_element()
+                    .child(h_flex().gap(px(4.0)).children(buttons)),
+            )
+            .into_any_element()
     }
 }

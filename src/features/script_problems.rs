@@ -71,12 +71,6 @@ impl BlueprintEditorPanel {
             match event {
                 ScriptProblemsEvent::Cleared => {
                     self.validation_problems.retain(|p| !p.starts_with(PREFIX));
-                    if let Some(canvas) = self.active_canvas().cloned() {
-                        canvas.update(cx, |canvas, cx| {
-                            canvas.debug_pin_values.clear();
-                            cx.notify();
-                        });
-                    }
                     changed = true;
                 }
                 ScriptProblemsEvent::Reported(problem) if self.is_open_class(&problem) => {
@@ -88,16 +82,6 @@ impl BlueprintEditorPanel {
                         (problem.node.clone(), self.active_canvas().cloned())
                     {
                         canvas.update(cx, |canvas, cx| {
-                            canvas.debug_pin_values = problem
-                                .output_values
-                                .iter()
-                                .map(|output| {
-                                    (
-                                        (output.node.clone(), output.pin.clone()),
-                                        output.value.clone(),
-                                    )
-                                })
-                                .collect();
                             if canvas.graph(cx).nodes.contains_key(&node) {
                                 canvas.canvas.update(cx, |c, cx| c.select_nodes([node], cx));
                             }

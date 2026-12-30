@@ -33,13 +33,15 @@ Blueprint.Canvas.Add: + Add
 Blueprint.Canvas.InputsHeading: INPUTS
 Blueprint.Canvas.OutputsHeading: OUTPUTS
 Blueprint.Canvas.MacroInterface: 📦 Macro Interface
-Blueprint.Debug.Breakpoint: ⏹ BREAKPOINT
-Blueprint.Debug.Frame: Frame %{current}/%{total} · Step %{step}
-Blueprint.Debug.NoPins: No data pins on this node
-Blueprint.Debug.History: ◀ History
-Blueprint.Debug.Step: Step →
-Blueprint.Debug.ContinueButton: ▶ Continue
-Blueprint.Debug.StopButton: ■ Stop
+Blueprint.Debug.Paused: "Paused in %{object}"
+Blueprint.Debug.Inputs: "Inputs"
+Blueprint.Debug.Variables: "Variables"
+Blueprint.Debug.Continue: "Continue"
+Blueprint.Debug.StepOver: "Step Over"
+Blueprint.Debug.StepInto: "Step Into"
+Blueprint.Debug.StepOut: "Step Out"
+Blueprint.Debug.AllObjects: "All objects"
+Blueprint.Debug.PickObject: "Choose the object to debug"
 Blueprint.Graph.CommentPlaceholder: Comment text...
 Blueprint.Graph.StraightLengthPlaceholder: Straight length (graph units)
 Blueprint.Panel.NoComponentsFound: No components found
@@ -78,18 +80,9 @@ Blueprint.Toolbar.CompileTooltip: Compile Blueprint (F7)
 Blueprint.Toolbar.AddComment: Add Comment to Graph
 Blueprint.Toolbar.Find: Find in Blueprint (Ctrl+F)
 Blueprint.Toolbar.Breakpoints: "%{count} breakpoints"
-Blueprint.Toolbar.ContinueTooltip: Continue Execution (F5)
-Blueprint.Toolbar.StepBackTooltip: Step Back (Shift+F10)
-Blueprint.Toolbar.StepForwardTooltip: Step Forward (F10)
-Blueprint.Toolbar.Stop: Stop
-Blueprint.Toolbar.StopTooltip: Stop Debug Session (Shift+F5)
 Blueprint.Toolbar.MoreTooltip: Blueprint settings and graph options
 Blueprint.Toolbar.Reload: Reload Blueprint
 Blueprint.Toolbar.CompileMode: "Compile Mode: %{mode}"
-Blueprint.Toolbar.Continue: Continue
-Blueprint.Toolbar.StepBack: Step Back
-Blueprint.Toolbar.StepForward: Step Forward
-Blueprint.Toolbar.StopSession: Stop Debug Session
 Blueprint.Panel.Variables: Variables
 Blueprint.Panel.Viewport: Viewport
 Blueprint.Viewport.Renderer: Blueprint viewport
