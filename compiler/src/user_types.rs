@@ -265,6 +265,9 @@ fn is_zero(constant: &Constant) -> bool {
         Constant::Str(s) => s.is_empty(),
         Constant::Value { .. } => false,
         Constant::Tuple(items) => items.iter().all(is_zero),
+        // A list or map starts empty.
+        Constant::List { items, .. } => items.is_empty(),
+        Constant::Map { entries, .. } => entries.is_empty(),
     }
 }
 
