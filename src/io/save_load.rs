@@ -223,7 +223,7 @@ fn persist_prefab_sidecar(write: &PrefabWrite) -> Result<(), String> {
             pulsar_class::ClassMeta::record_slot_aliases(class_dir, write.slot_aliases.clone())?;
         }
     }
-    engine_fs::virtual_fs::write_file(path, write.json.as_bytes())
+    engine_fs::virtual_fs::save_file(path, write.json.as_bytes())
         .map_err(|error| rust_i18n::t!("Blueprint.Error.WriteSidecar", error = error).into_owned())
 }
 
@@ -1129,7 +1129,7 @@ impl BlueprintEditorPanel {
         let asset = self.to_blueprint_asset(cx)?;
         let content = formats::serialize_blueprint_with_header(&asset)?;
 
-        engine_fs::virtual_fs::write_file(export_path, content.as_bytes())
+        engine_fs::virtual_fs::save_file(export_path, content.as_bytes())
             .map_err(|e| rust_i18n::t!("Blueprint.Error.Export", e = e).into_owned())?;
 
         tracing::info!(
