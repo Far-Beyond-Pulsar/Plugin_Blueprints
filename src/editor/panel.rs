@@ -166,6 +166,9 @@ pub struct BlueprintEditorPanel {
 
     /// The host's undo histories (Pulsar-Native#931), once given them.
     pub undo_service: Option<plugin_editor_api::UndoService>,
+    /// The edits of the class's components, whichever part made them.
+    pub(crate) component_history:
+        plugin_editor_api::SharedHistory<crate::features::prefabs::history::ComponentEdit>,
     /// The blueprint's identity in the host's undo histories, found by the
     /// read of its files.
     pub(crate) document_id: Option<plugin_editor_api::DocumentId>,
@@ -650,6 +653,7 @@ impl BlueprintEditorPanel {
             confirm: ConfirmHost::new(cx),
             is_saving: false,
             undo_service: None,
+            component_history: Default::default(),
             document_id: None,
             ai_loading: None,
             debugger: Default::default(),

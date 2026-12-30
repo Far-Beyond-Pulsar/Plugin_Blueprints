@@ -4,7 +4,6 @@
 use editor_task_queue::{TaskDescription, TaskDuration};
 use engine_backend::GizmoMode;
 use gpui::*;
-use plugin_editor_api::{undo, SharedHistory, UndoEntry};
 use pulsar_class::TRANSFORM_KEY;
 use pulsar_scenedb::Entity as SceneEntity;
 use ui::{
@@ -40,18 +39,6 @@ pub struct ViewportPanel {
     _picking: Subscription,
     /// The component slot the view shows as selected.
     selected: Option<String>,
-    /// The moves made here, offered to the host's undo.
-    history: SharedHistory<MoveEdit>,
-    adopted: bool,
-}
-
-/// A move in the view: each moved component's data before and after.
-struct MoveEdit(Vec<(String, serde_json::Value, serde_json::Value)>);
-
-impl UndoEntry for MoveEdit {
-    fn label(&self) -> String {
-        rust_i18n::t!("Blueprint.Undo.MoveComponent").to_string()
-    }
 }
 
 /// The snap of the view's toolbar.
@@ -90,8 +77,6 @@ impl ViewportPanel {
             observing: None,
             _picking: picking,
             selected: None,
-            history: Default::default(),
-            adopted: false,
         }
     }
 
@@ -188,92 +173,26 @@ impl ViewportPanel {
                 if moves.is_empty() {
                     return;
                 }
-                self.adopt_history(cx);
-                let mut edit = MoveEdit(Vec::new());
                 let built = editor.update(cx, |editor, cx| {
-                    for (slot, transform) in moves {
-                        let components = &mut editor.prefab_asset.components;
-                        let Some(component) = components.iter_mut().find(|c| c.slot_id == slot)
-                        else {
-                            continue;
-                        };
-                        let before = component.data.clone();
-                        if let Some(data) = component.data.as_object_mut() {
-                            data.insert(TRANSFORM_KEY.to_string(), transform.to_value());
-                            edit.0.push((slot, before, component.data.clone()));
-                            editor.is_dirty = true;
+                    editor.edit_components("Blueprint.Undo.MoveComponent", None, |prefab| {
+                        for (slot, transform) in moves {
+                            let mut components = prefab.components.iter_mut();
+                            if let Some(data) = components
+                                .find(|c| c.slot_id == slot)
+                                .and_then(|c| c.data.as_object_mut())
+                            {
+                                data.insert(TRANSFORM_KEY.to_string(), transform.to_value());
+                            }
                         }
-                    }
+                    });
                     editor.prefab_property_state.clear();
                     cx.notify();
                     scene::fingerprint(&editor.prefab_asset)
                 });
                 // The view already stands where the components now say.
                 self.built = Some(built);
-                if !edit.0.is_empty() {
-                    let mut history = undo::lock(&self.history);
-                    history.push(edit);
-                    history.seal();
-                }
             }
         }
-    }
-
-    fn adopt_history(&mut self, cx: &App) {
-        if self.adopted {
-            return;
-        }
-        let Some(editor) = self.editor.upgrade() else {
-            return;
-        };
-        let editor = editor.read(cx);
-        if let (Some(service), Some(path)) = (&editor.undo_service, &editor.current_class_path) {
-            let blueprint = plugin_editor_api::DocumentId::for_path(path);
-            let view = plugin_editor_api::DocumentId::new(format!("{blueprint}#viewport"));
-            service.adopt(&view, &self.history);
-            self.adopted = true;
-        }
-    }
-
-    /// Takes a move back, or makes it again.
-    fn step(&mut self, forward: bool, cx: &mut Context<Self>) {
-        let Some(editor) = self.editor.upgrade() else {
-            return;
-        };
-        let history = self.history.clone();
-        let mut apply = |edit: &mut MoveEdit| {
-            editor.update(cx, |editor, cx| {
-                for (slot, before, after) in &edit.0 {
-                    let components = &mut editor.prefab_asset.components;
-                    if let Some(c) = components.iter_mut().find(|c| c.slot_id == *slot) {
-                        c.data = if forward { after } else { before }.clone();
-                    }
-                }
-                editor.is_dirty = true;
-                editor.prefab_property_state.clear();
-                cx.notify();
-            });
-            true
-        };
-        let mut history = undo::lock(&history);
-        if forward {
-            history.redo(&mut apply);
-        } else {
-            history.undo(&mut apply);
-        }
-    }
-
-    fn key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
-        let keys = &event.keystroke;
-        if !(keys.modifiers.control || keys.modifiers.platform) {
-            return;
-        }
-        match keys.key.as_str() {
-            "z" => self.step(keys.modifiers.shift, cx),
-            "y" => self.step(true, cx),
-            _ => return,
-        }
-        cx.stop_propagation();
     }
 
     fn tool(
@@ -516,7 +435,6 @@ impl Render for ViewportPanel {
             .flex()
             .flex_col()
             .track_focus(&self.focus_handle)
-            .on_key_down(cx.listener(|this, event, _, cx| this.key(event, cx)))
             .bg(cx.theme().background)
             .child(tools)
             .child(picture)
