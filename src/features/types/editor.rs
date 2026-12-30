@@ -467,7 +467,12 @@ impl Render for TypeEditor {
         let theme = cx.theme();
         let danger = theme.danger;
         let toolbar = chrome::toolbar(cx)
-            .child(div().text_base().font_semibold().child(title.to_string()))
+            .child(
+                div()
+                    .text_base()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(title.to_string()),
+            )
             .child(TextInput::new(&self.name).small().flex_1())
             .child(chrome::divider(cx))
             .child(
