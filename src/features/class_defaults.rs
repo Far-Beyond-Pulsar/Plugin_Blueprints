@@ -61,7 +61,7 @@ fn write_variables(class_dir: &Path, change: &DefaultsChange) -> Result<(), Stri
         variable.default_value = as_default(changed.to.as_ref());
     }
     let content = formats::serialize_blueprint_with_header(&asset)?;
-    engine_fs::virtual_fs::write_file(&graph, content.as_bytes())
+    engine_fs::virtual_fs::save_file(&graph, content.as_bytes())
         .map_err(|e| format!("{}: {e}", graph.display()))?;
 
     // The copy the variables are saved in as they are edited.
