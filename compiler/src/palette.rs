@@ -27,7 +27,7 @@ pub struct NativeNode {
     /// Data inputs: `(pin id, pin type)`, named after the parameters; a
     /// method's receiver is `self`.
     pub inputs: Vec<(String, String)>,
-    /// Data outputs: `result` for the return value, and each `inout`
+    /// Data outputs: the return value ([`return_pins`]), and each `inout`
     /// parameter under its own name.
     pub outputs: Vec<(String, String)>,
     /// The type this is a method of, for "methods on a reference" queries.
@@ -82,6 +82,33 @@ pub fn methods_for<'n>(
         .filter(move |n| n.receiver.as_deref() == Some(type_name))
 }
 
+/// The elements of a tuple return value, when the native's `outputs`
+/// attribute (`"hit,object,point"`) names every one: `(pin id, type)`.
+pub(crate) fn split_outputs(native: &NativeFn) -> Option<Vec<(&str, &Type)>> {
+    let Type::Tuple(types) = &native.sig.ret else {
+        return None;
+    };
+    let labels: Vec<&str> = native.attr("outputs")?.split(',').map(str::trim).collect();
+    (labels.len() == types.len()).then(|| labels.into_iter().zip(types).collect())
+}
+
+/// The output pins of a `native::` node's return value, as `(pin id, type)`:
+/// one for each named element of a tuple, or one for the whole value, called
+/// what a single name in `outputs` says and otherwise `result`.
+pub fn return_pins(native: &NativeFn) -> Vec<(&str, &Type)> {
+    if native.sig.ret == Type::Unit {
+        return Vec::new();
+    }
+    split_outputs(native).unwrap_or_else(|| {
+        let label = native
+            .attr("outputs")
+            .map(str::trim)
+            .filter(|label| !label.is_empty() && !label.contains(','))
+            .unwrap_or("result");
+        vec![(label, &native.sig.ret)]
+    })
+}
+
 fn native_node(native: &NativeFn) -> NativeNode {
     let (owner, member) = native.name.rsplit_once("::").unwrap_or(("", &native.name));
     let inputs = native
@@ -90,10 +117,10 @@ fn native_node(native: &NativeFn) -> NativeNode {
         .zip(&native.sig.params)
         .map(|(name, p)| (name.clone(), pin_type_name(&p.ty)))
         .collect();
-    let mut outputs = Vec::new();
-    if native.sig.ret != Type::Unit {
-        outputs.push(("result".to_owned(), pin_type_name(&native.sig.ret)));
-    }
+    let mut outputs: Vec<_> = return_pins(native)
+        .into_iter()
+        .map(|(label, ty)| (label.to_owned(), pin_type_name(ty)))
+        .collect();
     for (name, param) in native.param_names.iter().zip(&native.sig.params) {
         if param.inout {
             outputs.push((name.clone(), pin_type_name(&param.ty)));
