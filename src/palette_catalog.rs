@@ -340,6 +340,14 @@ fn read_file_nodes(
             crate::features::traits::events::call_node_definitions(&index),
         );
     }
+    if let Some(root) = class_path.and_then(crate::features::class_dirs::project_root_of) {
+        let (types, _) = crate::features::types::load_project_types(&root).user_types();
+        push_event_categories(
+            &mut entries,
+            &mut definitions,
+            crate::features::types::node_definitions(&types),
+        );
+    }
     FileNodes {
         entries,
         definitions,

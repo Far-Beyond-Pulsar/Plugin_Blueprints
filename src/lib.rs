@@ -125,15 +125,20 @@ impl EditorPlugin for BlueprintEditorPlugin {
     }
 
     fn file_types(&self) -> Vec<FileTypeDefinition> {
-        vec![blueprint_file_type()]
+        let mut types = vec![blueprint_file_type()];
+        types.extend(features::types::file_types());
+        types
     }
 
     fn editors(&self) -> Vec<EditorMetadata> {
-        vec![EditorMetadata {
-            id: EditorId::new("blueprint-editor"),
-            display_name: rust_i18n::t!("Blueprint.Editor.Title").to_string(),
-            supported_file_types: vec![FileTypeId::new("class")],
-        }]
+        vec![
+            EditorMetadata {
+                id: EditorId::new("blueprint-editor"),
+                display_name: rust_i18n::t!("Blueprint.Editor.Title").to_string(),
+                supported_file_types: vec![FileTypeId::new("class")],
+            },
+            features::types::editor_metadata(),
+        ]
     }
 
     fn on_load(&mut self) {
@@ -185,6 +190,10 @@ impl EditorPluginEditor for BlueprintEditorPlugin {
             EditorId::new("blueprint-editor"),
             |file_path, window, cx| self.create_blueprint_editor(file_path, window, cx),
         );
+        registry.register_fn(
+            EditorId::new(features::types::EDITOR_ID),
+            |file_path, window, cx| Ok(features::types::open_editor(file_path, None, window, cx)),
+        );
     }
 }
 
@@ -233,6 +242,15 @@ impl ScriptLanguage for BlueprintLanguage {
         serde_json::from_str::<Graph>(&io::formats::strip_header_comments(&text))
             .map(|graph| graph.compile_target)
             .map_err(|error| format!("{}: {error}", graph.display()))
+    }
+
+    fn apply_class_defaults(
+        &self,
+        class_dir: &std::path::Path,
+        change: &serde_json::Value,
+    ) -> Result<(), String> {
+        let change = serde_json::from_value(change.clone()).map_err(|error| error.to_string())?;
+        features::class_defaults::apply(class_dir, &change)
     }
 
     fn validate_project(&self, project_root: &std::path::Path) -> Result<(), String> {
