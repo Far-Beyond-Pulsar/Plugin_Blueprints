@@ -317,3 +317,152 @@ fn canvas_debug(canvas: &GraphCanvasPanel, stop: &Stop, cx: &gpui::App) -> Canva
         variables: stop.variables.clone(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    // Named one by one: a glob would bring in gpui's own `test` attribute.
+    use super::CanvasDebug;
+    use crate::editor::panel::BlueprintEditorPanel;
+    use crate::features::macros::operations::pin_instance;
+    use engine_backend::services::script_debug::{
+        self, Command, Frame, Object, Pin, Reply, Step, Stop,
+    };
+    use gpui::AppContext as _;
+
+    /// An editor in a window, with `source.value` wired into the node `p`.
+    fn open(
+        cx: &mut gpui::TestAppContext,
+    ) -> (
+        gpui::Entity<BlueprintEditorPanel>,
+        &mut gpui::VisualTestContext,
+    ) {
+        cx.executor().allow_parking();
+        cx.update(|cx| {
+            ui::init(cx);
+            ui::themes::init(cx);
+        });
+        let mut panel = None;
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let editor = cx.new(|cx| BlueprintEditorPanel::new(window, cx));
+            editor.update(cx, |panel, cx| panel.initialize_workspace(window, cx));
+            panel = Some(editor.clone());
+            ui::Root::new(editor.into(), window, cx)
+        });
+        cx.run_until_parked();
+        let panel = panel.unwrap();
+        panel.update(cx, |panel, cx| {
+            let canvas = panel.active_canvas().expect("a graph").clone();
+            canvas.update(cx, |canvas, cx| {
+                let at = graphy::Position::new(0.0, 0.0);
+                let number = || graphy::DataType::typed("i64");
+                let mut source = graphy::NodeInstance::new("source", "get_count", at);
+                source
+                    .outputs
+                    .push(pin_instance("value", "", number(), graphy::PinType::Output));
+                let mut target = graphy::NodeInstance::new("p", "print", at);
+                target
+                    .inputs
+                    .push(pin_instance("value", "", number(), graphy::PinType::Input));
+                let wire = graphy::Connection::data("source", "value", "p", "value");
+                let commands = vec![
+                    graphy::GraphCommand::AddNode(source),
+                    graphy::GraphCommand::AddNode(target),
+                    graphy::GraphCommand::Connect(wire),
+                ];
+                canvas.apply("Paste", commands, cx).unwrap();
+            });
+        });
+        cx.run_until_parked();
+        (panel, cx)
+    }
+
+    fn stopped_at_p() -> Reply {
+        let object = Object {
+            id: "door-1".into(),
+            class: "DebugDoor".into(),
+        };
+        Reply {
+            objects: vec![object.clone()],
+            stop: Some(Stop {
+                serial: 4,
+                object,
+                frames: vec![Frame {
+                    function: "begin_play".into(),
+                    node: Some("p".into()),
+                }],
+                pins: vec![Pin {
+                    node: "source".into(),
+                    pin: "value".into(),
+                    value: "7".into(),
+                }],
+                variables: vec![("count".into(), "3".into())],
+            }),
+        }
+    }
+
+    #[gpui::test]
+    fn a_stop_shows_the_nodes_inputs_and_the_variables_until_the_game_goes_on(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (panel, cx) = open(cx);
+        let shown = |cx: &gpui::VisualTestContext| -> Option<CanvasDebug> {
+            panel.read_with(cx, |panel, cx| {
+                panel
+                    .active_canvas()
+                    .expect("a graph")
+                    .read(cx)
+                    .debug
+                    .clone()
+            })
+        };
+        panel.update(cx, |panel, cx| {
+            panel.debugger.replies.insert(1, stopped_at_p());
+            panel.show_debugger("DebugDoor", cx);
+            assert_eq!(panel.debugger.objects, ["door-1"]);
+        });
+        let debug = shown(cx).expect("the stop");
+        assert_eq!(debug.object, "door-1");
+        assert_eq!(debug.node.as_deref(), Some("p"));
+        assert_eq!(debug.inputs, [("value".to_owned(), "7".to_owned())]);
+        assert_eq!(debug.variables, [("count".to_owned(), "3".to_owned())]);
+
+        panel.update(cx, |panel, cx| {
+            panel.debugger.replies.clear();
+            panel.show_debugger("DebugDoor", cx);
+        });
+        assert_eq!(shown(cx), None);
+    }
+
+    #[gpui::test]
+    fn breakpoints_and_steps_from_the_canvas_reach_the_debugger(cx: &mut gpui::TestAppContext) {
+        let (panel, cx) = open(cx);
+        let wanted = || {
+            script_debug::classes()
+                .into_iter()
+                .find(|class| class.class == "DebugDoor")
+                .map(|class| class.nodes)
+        };
+        panel.update(cx, |panel, cx| {
+            panel.current_class_path = Some("DebugDoor.class".into());
+            let canvas = panel.active_canvas().expect("a graph").clone();
+            canvas.update(cx, |canvas, cx| canvas.toggle_breakpoint("p".into(), cx));
+            panel.poll_debugger(cx);
+            assert_eq!(wanted(), Some(vec!["p".to_owned()]));
+            assert_eq!(panel.debugger.breakpoint_count(), 1);
+
+            // Step over, from the canvas, while a game is stopped here.
+            panel.debugger.stop = stopped_at_p().stop.map(|stop| (1, stop));
+            canvas.update(cx, |canvas, cx| canvas.debug_step(Step::Over, cx));
+            panel.poll_debugger(cx);
+            let step = Command {
+                serial: 4,
+                step: Step::Over,
+            };
+            assert_eq!(panel.debugger.command, Some((1, step)));
+
+            canvas.update(cx, |canvas, cx| canvas.toggle_breakpoint("p".into(), cx));
+            panel.poll_debugger(cx);
+            assert_eq!(panel.debugger.breakpoint_count(), 0);
+        });
+    }
+}
