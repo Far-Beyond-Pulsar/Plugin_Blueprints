@@ -658,6 +658,7 @@ impl BlueprintEditorPanel {
                 default: v.default_value.as_deref().map(property_value_from_raw),
                 replicate: replicate_to(v.replicated),
                 on_change: v.on_change.clone(),
+                dont_save: v.dont_save,
             })
             .collect();
         Ok(CompileInput {

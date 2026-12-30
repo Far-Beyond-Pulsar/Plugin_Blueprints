@@ -140,6 +140,9 @@ Blueprint.Properties.Replicated: 复制
 Blueprint.Properties.ReplicatedOff: 关闭
 Blueprint.Properties.ReplicatedEveryone: 所有人
 Blueprint.Properties.ReplicatedOwner: 所有者
+Blueprint.Properties.Saved: 随游戏保存
+Blueprint.Properties.SavedYes: 是
+Blueprint.Properties.SavedNo: 否
 Blueprint.Properties.OnChange: 改变时
 Blueprint.Properties.OnChangeNothing: 无
 Blueprint.Properties.Multiplayer: 多人游戏

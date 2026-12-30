@@ -133,6 +133,8 @@ pub struct VariableSource {
     pub replicate: Option<ReplicateTo>,
     /// The custom event ([`EventSource::uid`]) that runs when it changed.
     pub on_change: Option<String>,
+    /// A saved game leaves it out.
+    pub dont_save: bool,
 }
 
 /// A custom event the class declares (the editor's event definitions).
@@ -564,6 +566,9 @@ impl<'a> Compiler<'a> {
             let Some((index, ty)) = self.vars.get(&var.name).cloned() else {
                 continue;
             };
+            if var.dont_save {
+                self.module.unsaved.push(index);
+            }
             if let Some(to) = var.replicate {
                 if ty.can_travel() {
                     let variable = index;

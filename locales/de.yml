@@ -140,6 +140,9 @@ Blueprint.Properties.Replicated: Repliziert
 Blueprint.Properties.ReplicatedOff: Aus
 Blueprint.Properties.ReplicatedEveryone: An alle
 Blueprint.Properties.ReplicatedOwner: An den Besitzer
+Blueprint.Properties.Saved: Mit dem Spiel gespeichert
+Blueprint.Properties.SavedYes: Ja
+Blueprint.Properties.SavedNo: Nein
 Blueprint.Properties.OnChange: Bei Änderung
 Blueprint.Properties.OnChangeNothing: Nichts
 Blueprint.Properties.Multiplayer: Mehrspieler

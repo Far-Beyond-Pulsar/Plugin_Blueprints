@@ -132,6 +132,7 @@ impl BlueprintSaveSnapshot {
                 description: variable.description.clone(),
                 replicated: variable.replicated,
                 on_change: variable.on_change.clone(),
+                dont_save: variable.dont_save,
             })
             .collect();
 
@@ -949,6 +950,7 @@ impl BlueprintEditorPanel {
                 default_value: v.default_value.clone(),
                 replicated: v.replicated,
                 on_change: v.on_change.clone(),
+                dont_save: v.dont_save,
             })
             .collect();
 

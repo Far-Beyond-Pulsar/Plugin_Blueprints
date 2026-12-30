@@ -41,6 +41,25 @@ impl PropertiesRenderer {
         )
     }
 
+    pub(super) fn render_variable_saved(
+        var: &ClassVariable,
+        cx: &mut Context<BlueprintEditorPanel>,
+    ) -> AnyElement {
+        let text = |key: &str| rust_i18n::t!(key).to_string();
+        let options = vec![
+            (false, text("Blueprint.Properties.SavedYes")),
+            (true, text("Blueprint.Properties.SavedNo")),
+        ];
+        Self::variable_choice(
+            "variable-saved",
+            &text("Blueprint.Properties.Saved"),
+            (options, var.dont_save),
+            &var.id,
+            |var, choice| var.dont_save = choice,
+            cx,
+        )
+    }
+
     /// A field for the value a new object's variable starts with. Types with
     /// no written form show what they have.
     pub(super) fn render_variable_default(

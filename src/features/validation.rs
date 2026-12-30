@@ -345,6 +345,7 @@ pub(crate) fn compile_asset(
                 .map(crate::features::compilation::compiler::property_value_from_raw),
             replicate: crate::features::compilation::compiler::replicate_to(v.replicated),
             on_change: v.on_change.clone(),
+            dont_save: v.dont_save,
         })
         .collect();
     let class_name = class_dir

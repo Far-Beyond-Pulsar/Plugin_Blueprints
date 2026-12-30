@@ -140,6 +140,9 @@ Blueprint.Properties.Replicated: レプリケート
 Blueprint.Properties.ReplicatedOff: オフ
 Blueprint.Properties.ReplicatedEveryone: 全員へ
 Blueprint.Properties.ReplicatedOwner: 所有者へ
+Blueprint.Properties.Saved: ゲームと一緒に保存
+Blueprint.Properties.SavedYes: はい
+Blueprint.Properties.SavedNo: いいえ
 Blueprint.Properties.OnChange: 変化したとき
 Blueprint.Properties.OnChangeNothing: なし
 Blueprint.Properties.Multiplayer: マルチプレイ

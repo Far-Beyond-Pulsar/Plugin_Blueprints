@@ -78,6 +78,7 @@ impl BlueprintEditorPanel {
             var_type,
             default_value: None,
             replicated: Default::default(),
+            dont_save: false,
             on_change: None,
         }
     }
