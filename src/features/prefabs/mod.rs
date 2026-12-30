@@ -266,13 +266,11 @@ impl BlueprintEditorPanel {
             return;
         };
 
-        let mut map = component
-            .data
-            .as_object()
-            .cloned()
-            .unwrap_or_else(serde_json::Map::new);
-        map.insert(prop_name.to_string(), new_value);
-        component.data = serde_json::Value::Object(map);
+        pulsar_class::template::layout(&component.class_name).set_value_in(
+            &mut component.data,
+            prop_name,
+            new_value,
+        );
         self.is_dirty = true;
     }
 }
