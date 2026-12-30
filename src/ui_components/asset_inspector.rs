@@ -164,28 +164,8 @@ impl AssetInspectorRenderer {
                                             == graphy_blueprint::SubGraphKind::Collapsed
                                         && !subgraph_is_referenced(editor, &id, cx)
                                 }) {
-                                    let active_tab_id = editor
-                                        .open_tabs
-                                        .get(editor.active_tab_index)
-                                        .map(|tab| tab.id.clone());
-                                    editor.subgraphs.retain(|subgraph| subgraph.id != id);
-                                    editor.open_tabs.retain(|tab| tab.id != id);
-                                    editor.active_tab_index = active_tab_id
-                                        .and_then(|active_id| {
-                                            editor
-                                                .open_tabs
-                                                .iter()
-                                                .position(|tab| tab.id == active_id)
-                                        })
-                                        .unwrap_or_else(|| {
-                                            editor
-                                                .active_tab_index
-                                                .min(editor.open_tabs.len().saturating_sub(1))
-                                        });
-                                    editor.graph_workspace_tabs_dirty = true;
-                                    editor.is_dirty = true;
-                                    editor.invalidate_palette(cx);
-                                    editor.refresh_graph_workspace_tabs(window, cx);
+                                    let label = "Blueprint.Undo.RemoveCollapsed";
+                                    editor.remove_subgraph(&id, label, window, cx);
                                     cx.notify();
                                 }
                             }))

@@ -1,16 +1,19 @@
 //! Undo/redo entries for a graph, and how they line up with the edits of the
-//! class's components.
+//! class beside its graphs ([`class`]).
 //!
 //! Every edit is a batch of Graphy commands applied by the canvas, which hands
 //! back the exact `ChangeSet` it made. An entry keeps both: the change set to
 //! revert and the commands to replay.
+
+pub(crate) mod class;
+mod edits;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use graphy::{ChangeSet, GraphCommand};
 use plugin_editor_api::{undo::lock, HistoryView, SharedHistory};
 
-use crate::features::prefabs::history::ComponentEdit;
+use class::ClassEdit;
 
 /// One undoable edit of a graph.
 #[derive(Debug, Clone)]
@@ -71,15 +74,15 @@ pub(crate) fn next_order() -> u64 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Which {
     Graph,
-    Components,
+    Class,
 }
 
-/// The history of the graph in front and that of the class's components as
-/// the one the user sees: Undo takes back the later edit of the two, and Redo
+/// The history of the graph in front and that of the class beside its graphs
+/// as the one the user sees: Undo takes back the later edit of the two, and Redo
 /// makes the earlier one again.
 pub(crate) struct Timeline {
     pub(crate) graph: Option<SharedHistory<Command>>,
-    pub(crate) components: SharedHistory<ComponentEdit>,
+    pub(crate) class: SharedHistory<ClassEdit>,
 }
 
 impl Timeline {
@@ -89,13 +92,13 @@ impl Timeline {
             .graph
             .as_ref()
             .and_then(|graph| lock(graph).undo_entries().next_back().map(|e| e.order));
-        let components = lock(&self.components)
+        let class = lock(&self.class)
             .undo_entries()
             .next_back()
             .map(|e| e.order);
-        match (graph, components) {
-            (Some(graph), Some(components)) if graph > components => Some(Which::Graph),
-            (_, Some(_)) => Some(Which::Components),
+        match (graph, class) {
+            (Some(graph), Some(class)) if graph > class => Some(Which::Graph),
+            (_, Some(_)) => Some(Which::Class),
             (Some(_), None) => Some(Which::Graph),
             (None, None) => None,
         }
@@ -107,13 +110,10 @@ impl Timeline {
             .graph
             .as_ref()
             .and_then(|graph| lock(graph).redo_entries().next().map(|e| e.order));
-        let components = lock(&self.components)
-            .redo_entries()
-            .next()
-            .map(|e| e.order);
-        match (graph, components) {
-            (Some(graph), Some(components)) if graph < components => Some(Which::Graph),
-            (_, Some(_)) => Some(Which::Components),
+        let class = lock(&self.class).redo_entries().next().map(|e| e.order);
+        match (graph, class) {
+            (Some(graph), Some(class)) if graph < class => Some(Which::Graph),
+            (_, Some(_)) => Some(Which::Class),
             (Some(_), None) => Some(Which::Graph),
             (None, None) => None,
         }
@@ -122,7 +122,7 @@ impl Timeline {
     fn view(&self, which: Which) -> Option<&dyn HistoryView> {
         match which {
             Which::Graph => self.graph.as_deref().map(|graph| graph as _),
-            Which::Components => Some(&*self.components),
+            Which::Class => Some(&*self.class),
         }
     }
 }
@@ -145,14 +145,14 @@ impl HistoryView for Timeline {
     }
 
     fn is_dirty(&self) -> bool {
-        [Which::Graph, Which::Components]
+        [Which::Graph, Which::Class]
             .into_iter()
             .filter_map(|which| self.view(which))
             .any(HistoryView::is_dirty)
     }
 
     fn revision(&self) -> u64 {
-        [Which::Graph, Which::Components]
+        [Which::Graph, Which::Class]
             .into_iter()
             .filter_map(|which| self.view(which))
             .map(HistoryView::revision)

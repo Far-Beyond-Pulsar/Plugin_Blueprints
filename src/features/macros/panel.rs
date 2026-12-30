@@ -119,14 +119,7 @@ impl MacrosRenderer {
                     if from_index != to_index {
                         cx.defer(move |cx| {
                             panel.update(cx, |panel, cx| {
-                                // Reorder macros
-                                if from_index < panel.subgraphs.len()
-                                    && to_index < panel.subgraphs.len()
-                                {
-                                    let macro_def = panel.subgraphs.remove(from_index);
-                                    panel.subgraphs.insert(to_index, macro_def);
-                                    cx.notify();
-                                }
+                                panel.move_macro(from_index, to_index, cx);
                             });
                         });
                     }
