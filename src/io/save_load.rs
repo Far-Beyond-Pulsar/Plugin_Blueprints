@@ -1265,9 +1265,10 @@ mod tests {
     #[test]
     #[allow(clippy::disallowed_methods)]
     fn files_from_a_newer_engine_are_not_written_over() {
-        let dir = tempfile::tempdir().unwrap();
-        let prefab = dir.path().join("prefab.json");
-        let graph = dir.path().join("graph_save.json");
+        let dir = std::env::temp_dir().join(format!("{}-newer-class", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let prefab = dir.join("prefab.json");
+        let graph = dir.join("graph_save.json");
         assert!(check_prefab_not_newer(&prefab).is_ok());
         assert!(check_graph_not_newer(&graph).is_ok());
         std::fs::write(&prefab, r#"{"prefab_version":2}"#).unwrap();
@@ -1276,6 +1277,7 @@ mod tests {
         assert!(check_graph_not_newer(&graph).is_err());
         std::fs::write(&prefab, r#"{"prefab_version":1}"#).unwrap();
         assert!(check_prefab_not_newer(&prefab).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn until_read(panel: &gpui::Entity<BlueprintEditorPanel>, cx: &mut gpui::TestAppContext) {
