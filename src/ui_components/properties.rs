@@ -564,6 +564,7 @@ impl PropertiesRenderer {
                         ))
                         .child(Self::render_variable_default(panel, var, cx))
                         .child(Self::render_variable_replication(var, cx))
+                        .child(Self::render_variable_saved(var, cx))
                         .child(Self::render_variable_on_change(panel, var, cx))
                         .into_any_element(),
                 ],

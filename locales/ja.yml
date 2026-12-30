@@ -140,6 +140,9 @@ Blueprint.Properties.Replicated: レプリケート
 Blueprint.Properties.ReplicatedOff: オフ
 Blueprint.Properties.ReplicatedEveryone: 全員へ
 Blueprint.Properties.ReplicatedOwner: 所有者へ
+Blueprint.Properties.Saved: ゲームと一緒に保存
+Blueprint.Properties.SavedYes: はい
+Blueprint.Properties.SavedNo: いいえ
 Blueprint.Properties.OnChange: 変化したとき
 Blueprint.Properties.OnChangeNothing: なし
 Blueprint.Properties.Multiplayer: マルチプレイ
@@ -418,3 +421,23 @@ Blueprint.Palette.CustomEvents: "カスタムイベント"
 "Blueprint Editor": "ブループリントエディター"
 "Visual scripting editor for creating blueprint classes": "Blueprint クラスを作成するビジュアルスクリプトエディタ"
 "Compiling": "コンパイル"
+
+# Struct and enum editor
+Blueprint.Types.StructFile: "構造体"
+Blueprint.Types.EnumFile: "列挙型"
+Blueprint.Types.EditorTitle: "型エディター"
+Blueprint.Types.Name: "名前"
+Blueprint.Types.Default: "既定値"
+Blueprint.Types.Struct: "構造体"
+Blueprint.Types.Enum: "列挙型"
+Blueprint.Types.AddField: "フィールドを追加"
+Blueprint.Types.AddVariant: "バリアントを追加"
+Blueprint.Types.NoFields: "フィールドはまだありません"
+Blueprint.Types.NoFieldsNext: "「フィールドを追加」を押して作成します。"
+Blueprint.Types.NoVariants: "バリアントはまだありません"
+Blueprint.Types.NoVariantsNext: "「バリアントを追加」を押して作成します。"
+Blueprint.Types.Save: "保存"
+Blueprint.Types.Payloads: "この列挙型にはデータを持つバリアントがあり、エディターではまだ編集できません。ファイルをテキストとして編集してください。"
+Blueprint.Types.BadName: "「%{name}」は名前に使えません。英字で始まる英数字と _ を使ってください。"
+Blueprint.Types.Taken: "%{name} という型はエンジンに既にあります。別の名前を選んでください。"
+Blueprint.Types.Twice: "「%{name}」が重複しています。行ごとに別の名前を付けてください。"

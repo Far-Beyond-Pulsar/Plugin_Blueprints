@@ -132,6 +132,7 @@ impl BlueprintSaveSnapshot {
                 description: variable.description.clone(),
                 replicated: variable.replicated,
                 on_change: variable.on_change.clone(),
+                dont_save: variable.dont_save,
             })
             .collect();
 
@@ -190,7 +191,29 @@ fn serialize_blueprint_asset(asset: &formats::BlueprintAsset) -> Result<String, 
     formats::serialize_blueprint_with_header(asset)
 }
 
+/// Refuses to write over a graph a newer engine wrote (its `format_version`,
+/// after the header comments). A missing or unreadable file passes.
+fn check_graph_not_newer(path: &Path) -> Result<(), String> {
+    let found = engine_fs::virtual_fs::read_to_string(path)
+        .ok()
+        .and_then(|text| {
+            let body: Vec<&str> = text
+                .lines()
+                .skip_while(|line| line.trim().is_empty() || line.trim().starts_with("//"))
+                .collect();
+            serde_json::from_str::<serde_json::Value>(&body.join("\n")).ok()
+        })
+        .and_then(|file| file.get("format_version")?.as_u64());
+    match found {
+        Some(found) if found > u64::from(formats::current_format_version()) => Err(format!(
+            "the graph was not saved: a newer Pulsar wrote it (format {found})"
+        )),
+        _ => Ok(()),
+    }
+}
+
 fn persist_blueprint_content(path: &Path, content: &str) -> Result<(), String> {
+    check_graph_not_newer(path)?;
     if let Some(parent) = path.parent() {
         engine_fs::virtual_fs::create_dir_all(parent).map_err(|error| {
             rust_i18n::t!("Blueprint.Error.CreateDir", error = error).into_owned()
@@ -212,8 +235,28 @@ fn persist_blueprint_asset(path: &Path, asset: &formats::BlueprintAsset) -> Resu
     Ok(content.len())
 }
 
+/// The newest `prefab.json` this editor writes (`PrefabAsset::prefab_version`).
+const PREFAB_FORMAT: u64 = 1;
+
+/// Refuses to write over a `prefab.json` a newer engine wrote, for example one
+/// another program put there while the class was open: a save would lose what
+/// only that engine knows. A missing or unreadable file passes.
+fn check_prefab_not_newer(path: &Path) -> Result<(), String> {
+    let found = engine_fs::virtual_fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|file| file.get("prefab_version")?.as_u64());
+    match found {
+        Some(found) if found > PREFAB_FORMAT => Err(format!(
+            "prefab.json was not saved: a newer Pulsar wrote it (format {found})"
+        )),
+        _ => Ok(()),
+    }
+}
+
 fn persist_prefab_sidecar(write: &PrefabWrite) -> Result<(), String> {
     let path = write.path.as_path();
+    check_prefab_not_newer(path)?;
     if let Some(class_dir) = path.parent() {
         engine_fs::virtual_fs::create_dir_all(class_dir).map_err(|error| {
             rust_i18n::t!("Blueprint.Error.CreateClassDir", error = error).into_owned()
@@ -949,6 +992,7 @@ impl BlueprintEditorPanel {
                 default_value: v.default_value.clone(),
                 replicated: v.replicated,
                 on_change: v.on_change.clone(),
+                dont_save: v.dont_save,
             })
             .collect();
 
@@ -1216,8 +1260,27 @@ impl BlueprintEditorPanel {
 #[cfg(test)]
 mod tests {
     // Named one by one: a glob would bring in gpui's own `test` attribute.
+    use super::{check_graph_not_newer, check_prefab_not_newer};
     use super::{formats, serialize_blueprint_asset, BlueprintEditorPanel, CompilationState};
     use gpui::AppContext as _;
+
+    #[test]
+    #[allow(clippy::disallowed_methods)]
+    fn files_from_a_newer_engine_are_not_written_over() {
+        let dir = std::env::temp_dir().join(format!("{}-newer-class", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let prefab = dir.join("prefab.json");
+        let graph = dir.join("graph_save.json");
+        assert!(check_prefab_not_newer(&prefab).is_ok());
+        assert!(check_graph_not_newer(&graph).is_ok());
+        std::fs::write(&prefab, r#"{"prefab_version":2}"#).unwrap();
+        std::fs::write(&graph, "// header\n{\"format_version\":99}").unwrap();
+        assert!(check_prefab_not_newer(&prefab).is_err());
+        assert!(check_graph_not_newer(&graph).is_err());
+        std::fs::write(&prefab, r#"{"prefab_version":1}"#).unwrap();
+        assert!(check_prefab_not_newer(&prefab).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn until_read(panel: &gpui::Entity<BlueprintEditorPanel>, cx: &mut gpui::TestAppContext) {
         for _ in 0..1000 {
