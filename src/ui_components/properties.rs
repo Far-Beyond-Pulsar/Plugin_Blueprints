@@ -259,11 +259,10 @@ impl PropertiesRenderer {
         )> = Vec::new();
 
         if let Some(instance) = REGISTRY.create_instance(&class_name) {
+            let layout = pulsar_class::template::layout(&class_name);
             for prop in instance.get_properties() {
-                let current_value = component
-                    .data
-                    .as_object()
-                    .and_then(|obj| obj.get(prop.name))
+                let current_value = layout
+                    .value_in(&component.data, prop.name)
                     .cloned()
                     .unwrap_or_else(|| {
                         let default_value = (prop.getter)(instance.as_ref());
