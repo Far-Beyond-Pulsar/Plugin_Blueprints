@@ -173,10 +173,7 @@ pub struct BlueprintEditorPanel {
     pub(crate) ai_loading: Option<crate::ai_tools::PendingLoad>,
 
     // ── Debugger ──────────────────────────────────────────────────────────────
-    /// Set of node IDs that have an active breakpoint.
-    pub breakpoints: HashSet<String>,
-    /// Present while a debug session is live (executor paused or navigating frames).
-    pub debug_session: Option<crate::features::debug::DebugSession>,
+    pub debugger: crate::features::debug::Debugging,
 
     // ── Macro drag ────────────────────────────────────────────────────────────
     /// Payload from a macro drag that is in flight toward the canvas.
@@ -559,6 +556,7 @@ impl BlueprintEditorPanel {
 
         // Script errors from Play-in-Editor select the failing node.
         Self::watch_script_problems(cx);
+        Self::watch_debugger(cx);
 
         Self {
             focus_handle: cx.focus_handle(),
@@ -654,8 +652,7 @@ impl BlueprintEditorPanel {
             undo_service: None,
             document_id: None,
             ai_loading: None,
-            breakpoints: HashSet::new(),
-            debug_session: None,
+            debugger: Default::default(),
             dragging_macro: None,
             macro_pin_add_mode: None,
             macro_pin_name_inputs: HashMap::new(),
