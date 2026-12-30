@@ -204,6 +204,31 @@ fn natives() -> NativeRegistry {
         .build(|a: i64, b: i64| a < b));
     // An impure node with a result (has an exec input in the graph).
     add(NativeFn::builder("std::roll").build(|| 4i64));
+    // Several named results, pure and impure, and one named result.
+    add(NativeFn::builder("std::halve")
+        .attr("outputs", "half,odd")
+        .pure()
+        .params(["x"])
+        .build(|x: i64| (x / 2, x % 2 == 1)));
+    add(NativeFn::builder("std::draw")
+        .attr("outputs", "name,card")
+        .build(|| ("ace".to_owned(), 7i64)));
+    add(NativeFn::builder("probe::ray")
+        .attr("outputs", "hit,distance,surface")
+        .side_effect_free()
+        .params(["length"])
+        .build(|length: i64| (length > 5, length * 2, "ice".to_owned())));
+    add(NativeFn::builder("probe::fire")
+        .attr("outputs", "hit,distance")
+        .params(["length"])
+        .build(|length: i64| (length > 5, length * 2)));
+    add(NativeFn::builder("probe::near")
+        .attr("outputs", "found")
+        .side_effect_free()
+        .build(|| 3i64));
+    add(NativeFn::builder("probe::spend")
+        .attr("outputs", "left")
+        .build(|| 8i64));
     r
 }
 
@@ -1002,6 +1027,155 @@ fn native_nodes_call_any_registered_native() {
         program.var(&inst, program.variable("count").unwrap()),
         Some(&Value::Int(5))
     );
+}
+
+/// `begin_play`: `node` (on the exec wire if `exec`), then `count` and `log`
+/// set from its output pins `pins`.
+fn read_outputs(node_type: &str, exec: bool, pins: [&'static str; 2]) -> Graph {
+    let mut g = Graph::default();
+    g.event("bp", "begin_play");
+    let mut node = vec![
+        P::In("length", "i64"),
+        P::Out(pins[0], "i64"),
+        P::Out(pins[1], "String"),
+    ];
+    if exec {
+        node.extend([P::ExecIn, P::ExecOut("exec_out")]);
+    }
+    g.node("n", node_type, &node)
+        .prop("n", "length", json!(9))
+        .set_var("count", "count", "i64")
+        .set_var("log", "log", "String")
+        .data("n", pins[0], "count", "value")
+        .data("n", pins[1], "log", "value");
+    if exec {
+        g.exec("bp", "Body", "n").exec("n", "exec_out", "count");
+    } else {
+        g.exec("bp", "Body", "count");
+    }
+    g.exec("count", "exec_out", "log");
+    g
+}
+
+fn count_and_log(graph: &Graph) -> (Value, Value) {
+    let mut run = Run::new(graph, &log_vars());
+    let mut i = run.program.instantiate();
+    run.call(&mut i, "begin_play", &[]);
+    (run.var(&i, "count"), run.var(&i, "log"))
+}
+
+#[test]
+fn a_native_with_named_outputs_has_a_pin_for_each() {
+    let text = |s: &str| Value::Str(s.into());
+    for (node, exec, pins, expected) in [
+        ("native::probe::ray", false, ["distance", "surface"], "ice"),
+        // `hit` is a bool, written into the String variable as text.
+        ("native::probe::ray", false, ["distance", "hit"], "true"),
+        ("native::probe::fire", true, ["distance", "hit"], "true"),
+    ] {
+        assert_eq!(
+            count_and_log(&read_outputs(node, exec, pins)),
+            (Value::Int(18), text(expected)),
+            "{node} {pins:?}"
+        );
+    }
+    // One named output, under its name and under the older `result`.
+    for (node, exec, value) in [
+        ("native::probe::near", false, 3),
+        ("native::probe::spend", true, 8),
+    ] {
+        let name = if exec { "left" } else { "found" };
+        for pins in [[name, "result"], ["result", name]] {
+            assert_eq!(
+                count_and_log(&read_outputs(node, exec, pins)),
+                (Value::Int(value), text(&value.to_string())),
+                "{node} {pins:?}"
+            );
+        }
+    }
+    let wrong = errors(
+        &read_outputs("native::probe::ray", false, ["distance", "nothing"]),
+        &log_vars(),
+    );
+    assert!(
+        wrong
+            .iter()
+            .any(|d| d.message == "`probe::ray` has no output `nothing`"),
+        "{wrong:?}"
+    );
+}
+
+#[test]
+fn an_output_read_before_its_node_runs_has_its_own_type() {
+    // count = n.distance (still 0), n, log = n.distance
+    for (node, pin) in [("native::probe::fire", "distance"), ("draw", "card")] {
+        let mut g = read_outputs(node, true, [pin, "unused"]);
+        g.connections.clear();
+        g.data("n", pin, "count", "value")
+            .data("n", pin, "log", "value")
+            .exec("bp", "Body", "count")
+            .exec("count", "exec_out", "n")
+            .exec("n", "exec_out", "log");
+        let after = if pin == "card" { "7" } else { "18" };
+        assert_eq!(
+            count_and_log(&g),
+            (Value::Int(0), Value::Str(after.into())),
+            "{node}"
+        );
+    }
+}
+
+#[test]
+fn a_pure_node_with_several_outputs_is_computed_for_each_reader() {
+    // count = halve(count).half, then log = halve(count).odd: the second
+    // reader sees the count the first one wrote (6 is even, 3 is odd).
+    let mut g = Graph::default();
+    g.event("bp", "begin_play")
+        .get_var("get", "count", "i64")
+        .node(
+            "n",
+            "halve",
+            &[
+                P::In("x", "i64"),
+                P::Out("half", "i64"),
+                P::Out("odd", "bool"),
+            ],
+        )
+        .set_var("count", "count", "i64")
+        .set_var("log", "log", "String")
+        .data("get", "value", "n", "x")
+        .data("n", "half", "count", "value")
+        .data("n", "odd", "log", "value")
+        .exec("bp", "Body", "count")
+        .exec("count", "exec_out", "log");
+    let vars = [
+        var("log", "String", None),
+        var("count", "i64", Some(json!(6))),
+    ];
+    let mut run = Run::new(&g, &vars);
+    let mut i = run.program.instantiate();
+    run.call(&mut i, "begin_play", &[]);
+    assert_eq!(run.var(&i, "count"), Value::Int(3));
+    assert_eq!(run.var(&i, "log"), Value::Str("true".into()));
+}
+
+#[test]
+fn palette_names_the_outputs_the_compiler_reads() {
+    let nodes = blueprint_compiler::palette::native_nodes(&natives());
+    let outputs = |node_type: &str| -> Vec<(String, String)> {
+        let node = nodes.iter().find(|n| n.node_type == node_type);
+        node.unwrap().outputs.clone()
+    };
+    let pins = |pins: &[(&str, &str)]| -> Vec<(String, String)> {
+        pins.iter()
+            .map(|(id, ty)| (id.to_string(), ty.to_string()))
+            .collect()
+    };
+    assert_eq!(
+        outputs("native::probe::ray"),
+        pins(&[("hit", "bool"), ("distance", "i64"), ("surface", "String")])
+    );
+    assert_eq!(outputs("native::probe::near"), pins(&[("found", "i64")]));
 }
 
 #[test]
