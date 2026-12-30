@@ -206,21 +206,12 @@ impl PropertiesRenderer {
                     if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
                         let new_name = state.read(cx).text().to_string().trim().to_string();
                         if !new_name.is_empty() {
-                            if let Some(m) = this.subgraphs.iter_mut().find(|m| {
-                                m.id == sub_mid && m.kind == graphy_blueprint::SubGraphKind::Macro
-                            }) {
-                                let pins = if sub_input {
-                                    &mut m.interface.inputs
-                                } else {
-                                    &mut m.interface.outputs
-                                };
+                            let edit = |pins: &mut Vec<graphy_blueprint::SubGraphPin>| {
                                 if let Some(p) = pins.iter_mut().find(|p| p.id == sub_pid) {
                                     p.name = new_name;
                                 }
-                            }
-                            this.sync_entry_exit_in_active_graph(&sub_mid, cx);
-                            this.sync_all_macro_instances(&sub_mid, cx);
-                            this.invalidate_palette(cx);
+                            };
+                            this.edit_macro_pins(&sub_mid, sub_input, edit, cx);
                             cx.notify();
                         }
                     }
@@ -248,22 +239,13 @@ impl PropertiesRenderer {
                     if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
                         let new_type = state.read(cx).text().to_string().trim().to_string();
                         if !new_type.is_empty() {
-                            if let Some(m) = this.subgraphs.iter_mut().find(|m| {
-                                m.id == sub_mid && m.kind == graphy_blueprint::SubGraphKind::Macro
-                            }) {
-                                let pins = if sub_input {
-                                    &mut m.interface.inputs
-                                } else {
-                                    &mut m.interface.outputs
-                                };
+                            let edit = |pins: &mut Vec<graphy_blueprint::SubGraphPin>| {
                                 if let Some(p) = pins.iter_mut().find(|p| p.id == sub_pid) {
                                     p.data_type =
                                         graphy_blueprint::DataType::from_type_str(&new_type);
                                 }
-                            }
-                            this.sync_entry_exit_in_active_graph(&sub_mid, cx);
-                            this.sync_all_macro_instances(&sub_mid, cx);
-                            this.invalidate_palette(cx);
+                            };
+                            this.edit_macro_pins(&sub_mid, sub_input, edit, cx);
                             cx.notify();
                         }
                     }

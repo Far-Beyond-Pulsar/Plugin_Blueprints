@@ -89,6 +89,22 @@ Blueprint.Viewport.Renderer: Vue 3D du Blueprint
 Blueprint.Viewport.Opening: Ouverture de la vue 3D…
 Blueprint.Viewport.Snap: Magnétisme 0,25 m
 Blueprint.Undo.MoveComponent: Déplacer le composant
+Blueprint.Undo.EditComponent: Modifier le composant
+Blueprint.Undo.AddComponent: Ajouter un composant
+Blueprint.Undo.RemoveComponent: Supprimer le composant
+Blueprint.Undo.EnableComponent: Activer le composant
+Blueprint.Undo.DisableComponent: Désactiver le composant
+Blueprint.Undo.ArrangeComponents: Organiser les composants
+Blueprint.Undo.AddVariable: "Ajouter une variable"
+Blueprint.Undo.EditVariable: "Modifier la variable"
+Blueprint.Undo.RemoveVariable: "Supprimer la variable"
+Blueprint.Undo.AddEvent: "Ajouter un événement"
+Blueprint.Undo.RemoveEvent: "Supprimer l'événement"
+Blueprint.Undo.AddMacro: "Ajouter une macro"
+Blueprint.Undo.EditMacro: "Modifier la macro"
+Blueprint.Undo.RemoveMacro: "Supprimer la macro"
+Blueprint.Undo.ArrangeMacros: "Organiser les macros"
+Blueprint.Undo.RemoveCollapsed: "Supprimer le graphe réduit"
 Blueprint.Viewport.Move: Déplacer (W)
 Blueprint.Viewport.Rotate: Pivoter (E)
 Blueprint.Viewport.Scale: Échelle (R)

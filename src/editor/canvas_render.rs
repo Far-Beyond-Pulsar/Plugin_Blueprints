@@ -26,11 +26,8 @@ impl Render for GraphCanvasPanel {
             self.canvas
                 .update(cx, |canvas, cx| canvas.set_theme(theme, cx));
         }
-        let mut root = div()
-            .relative()
-            .size_full()
-            .on_action(cx.listener(|canvas, _: &plugin_editor_api::Undo, _, cx| canvas.undo(cx)))
-            .on_action(cx.listener(|canvas, _: &plugin_editor_api::Redo, _, cx| canvas.redo(cx)));
+        // The editor handles Undo and Redo: they cover more than this graph.
+        let mut root = div().relative().size_full();
 
         // The shared canvas, wrapped in drop areas so sidebars can drag items onto it.
         let canvas = div().size_full().child(self.canvas.clone());

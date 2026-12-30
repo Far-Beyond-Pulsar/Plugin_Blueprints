@@ -163,10 +163,10 @@ impl HierarchyItem for MacroHierarchyItem {
         )
         .menu_handler(
             rust_i18n::t!("Blueprint.Macros.Delete").to_string(),
-            move |_window, cx| {
+            move |window, cx| {
                 if let Some(p) = panel2.upgrade() {
                     p.update(cx, |panel, cx| {
-                        panel.delete_local_macro(&mid2, cx);
+                        panel.delete_local_macro(&mid2, window, cx);
                     });
                 }
             },

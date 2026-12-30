@@ -7,6 +7,7 @@ use crate::editor::graph_canvas_panel::GraphCanvasPanel;
 use crate::editor::panel::BlueprintEditorPanel;
 use crate::editor::tabs::TabDoc;
 use crate::editor::GraphTab;
+use crate::features::undo::class::Part;
 use gpui::*;
 use graphy::{
     DataType, GraphCommand, GraphDescription, NodeInstance, Pin, PinInstance, PinType, Position,
@@ -395,48 +396,139 @@ impl BlueprintEditorPanel {
             macro_config: graphy_blueprint::MacroConfiguration::default(),
         };
 
-        self.subgraphs.push(macro_def);
+        self.edit_class(
+            "Blueprint.Undo.AddMacro",
+            None,
+            &[Part::Macros],
+            cx,
+            |panel| panel.subgraphs.push(macro_def),
+        );
         self.open_local_macro(macro_id, macro_name, window, cx);
         self.invalidate_palette(cx);
     }
 
     /// Rename a local macro in-place.
     pub fn rename_local_macro(&mut self, macro_id: &str, new_name: String, cx: &mut Context<Self>) {
-        if let Some(m) = self
-            .subgraphs
-            .iter_mut()
-            .find(|m| m.id == macro_id && m.kind == graphy_blueprint::SubGraphKind::Macro)
-        {
-            m.name = new_name.clone();
-        } else {
-            return;
-        }
-        // Update the tab name too.
-        if let Some(tab) = self.open_tabs.iter_mut().find(|t| t.id == macro_id) {
-            tab.name = new_name;
-        }
+        self.edit_macro(macro_id, |m| m.name = new_name, cx);
+        self.name_macro_tabs(cx);
         self.invalidate_palette(cx);
-        cx.notify();
     }
 
-    /// Delete a local macro and all its open tabs.
-    pub fn delete_local_macro(&mut self, macro_id: &str, cx: &mut Context<Self>) {
-        if !self
-            .subgraphs
+    /// Delete a local macro and its open tab.
+    pub fn delete_local_macro(
+        &mut self,
+        macro_id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_macro(macro_id) {
+            self.remove_subgraph(macro_id, "Blueprint.Undo.RemoveMacro", window, cx);
+        }
+    }
+
+    /// Remove the definition of a macro or a collapsed graph, with its tab.
+    pub(crate) fn remove_subgraph(
+        &mut self,
+        id: &str,
+        label: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<u64> {
+        self.keep_open_graph(id, cx);
+        let selected = self.selected_items();
+        let edit = self.edit_class(label, None, &[Part::Macros], cx, |panel| {
+            panel.subgraphs.retain(|s| s.id != id)
+        });
+        self.select_items(selected);
+        self.close_tabs_without_macro();
+        self.sync_profile_data();
+        self.invalidate_palette(cx);
+        self.refresh_graph_workspace_tabs(window, cx);
+        edit
+    }
+
+    /// Close the tabs of macros the class no longer has.
+    pub(crate) fn close_tabs_without_macro(&mut self) {
+        let active = self.open_tabs.get(self.active_tab_index);
+        let active = active.map(|tab| tab.id.clone());
+        let before = self.open_tabs.len();
+        let subgraphs = &self.subgraphs;
+        self.open_tabs.retain(|tab| {
+            tab.is_main || tab.is_library_macro || subgraphs.iter().any(|s| s.id == tab.id)
+        });
+        if self.open_tabs.len() < before {
+            self.active_tab_index = active
+                .and_then(|id| self.open_tabs.iter().position(|tab| tab.id == id))
+                .unwrap_or(0);
+            self.graph_workspace_tabs_dirty = true;
+        }
+    }
+
+    /// Give the open tabs the names of their macros.
+    pub(crate) fn name_macro_tabs(&mut self, cx: &mut Context<Self>) {
+        for tab in self.open_tabs.iter_mut().filter(|t| !t.is_library_macro) {
+            let Some(subgraph) = self.subgraphs.iter().find(|s| s.id == tab.id) else {
+                continue;
+            };
+            tab.name = subgraph.name.clone();
+            if let Some((_, canvas)) = self.graph_panels.iter().find(|(id, _)| *id == tab.id) {
+                canvas.update(cx, |canvas, cx| {
+                    if canvas.name != subgraph.name {
+                        canvas.name = subgraph.name.clone();
+                        cx.notify();
+                    }
+                });
+            }
+        }
+    }
+
+    fn is_macro(&self, id: &str) -> bool {
+        self.subgraphs
             .iter()
-            .any(|m| m.id == macro_id && m.kind == graphy_blueprint::SubGraphKind::Macro)
-        {
+            .any(|m| m.id == id && m.kind == graphy_blueprint::SubGraphKind::Macro)
+    }
+
+    /// Change the definition of a local macro. Returns the undo step.
+    fn edit_macro(
+        &mut self,
+        id: &str,
+        edit: impl FnOnce(&mut graphy_blueprint::SubGraph),
+        cx: &mut Context<Self>,
+    ) -> Option<u64> {
+        if !self.is_macro(id) {
+            return None;
+        }
+        self.edit_class(
+            "Blueprint.Undo.EditMacro",
+            None,
+            &[Part::Macros],
+            cx,
+            |panel| {
+                if let Some(m) = panel.subgraphs.iter_mut().find(|m| m.id == id) {
+                    edit(m);
+                }
+            },
+        )
+    }
+
+    /// Move the macro at `from` to the place `to` in the list.
+    pub(crate) fn move_macro(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
+        let count = self.subgraphs.len();
+        if from >= count || to >= count {
             return;
         }
-        self.subgraphs.retain(|m| m.id != macro_id);
-        let before = self.open_tabs.len();
-        self.open_tabs.retain(|t| t.id != macro_id);
-        if self.open_tabs.len() < before {
-            self.active_tab_index = self
-                .active_tab_index
-                .min(self.open_tabs.len().saturating_sub(1));
-        }
-        self.invalidate_palette(cx);
+        let selected = self.selected_items();
+        self.edit_class(
+            "Blueprint.Undo.ArrangeMacros",
+            None,
+            &[Part::Macros],
+            cx,
+            |panel| {
+                let moved = panel.subgraphs.remove(from);
+                panel.subgraphs.insert(to, moved);
+            },
+        );
+        self.select_items(selected);
         cx.notify();
     }
 
@@ -454,13 +546,6 @@ impl BlueprintEditorPanel {
         is_input: bool,
         cx: &mut Context<Self>,
     ) {
-        if !self
-            .subgraphs
-            .iter()
-            .any(|m| m.id == macro_id && m.kind == graphy_blueprint::SubGraphKind::Macro)
-        {
-            return;
-        }
         let pin = graphy_blueprint::SubGraphPin {
             id: uuid::Uuid::new_v4().to_string(),
             name: pin_name,
@@ -471,17 +556,30 @@ impl BlueprintEditorPanel {
             category: None,
         };
 
-        if let Some(m) = self.subgraphs.iter_mut().find(|m| m.id == macro_id) {
-            if is_input {
-                m.interface.inputs.push(pin);
-            } else {
-                m.interface.outputs.push(pin);
-            }
-        }
+        self.edit_macro_pins(macro_id, is_input, |pins| pins.push(pin), cx);
+    }
 
-        let macro_id = macro_id.to_string();
-        self.sync_entry_exit_in_active_graph(&macro_id, cx);
-        self.sync_all_macro_instances(&macro_id, cx);
+    /// Change the inputs or the outputs of a macro, and its nodes with them.
+    pub(crate) fn edit_macro_pins(
+        &mut self,
+        macro_id: &str,
+        is_input: bool,
+        edit: impl FnOnce(&mut Vec<graphy_blueprint::SubGraphPin>),
+        cx: &mut Context<Self>,
+    ) {
+        let step = self.edit_macro(
+            macro_id,
+            |m| {
+                edit(if is_input {
+                    &mut m.interface.inputs
+                } else {
+                    &mut m.interface.outputs
+                })
+            },
+            cx,
+        );
+        self.sync_entry_exit_in_active_graph(macro_id, step, cx);
+        self.sync_all_macro_instances(macro_id, step, cx);
         self.invalidate_palette(cx);
     }
 
@@ -493,25 +591,12 @@ impl BlueprintEditorPanel {
         is_input: bool,
         cx: &mut Context<Self>,
     ) {
-        if !self
-            .subgraphs
-            .iter()
-            .any(|m| m.id == macro_id && m.kind == graphy_blueprint::SubGraphKind::Macro)
-        {
-            return;
-        }
-        if let Some(m) = self.subgraphs.iter_mut().find(|m| m.id == macro_id) {
-            if is_input {
-                m.interface.inputs.retain(|p| p.id != pin_id);
-            } else {
-                m.interface.outputs.retain(|p| p.id != pin_id);
-            }
-        }
-
-        let macro_id = macro_id.to_string();
-        self.sync_entry_exit_in_active_graph(&macro_id, cx);
-        self.sync_all_macro_instances(&macro_id, cx);
-        self.invalidate_palette(cx);
+        self.edit_macro_pins(
+            macro_id,
+            is_input,
+            |pins| pins.retain(|p| p.id != pin_id),
+            cx,
+        );
     }
 
     // ─── Entry / Exit synchronisation ────────────────────────────────────────
@@ -519,7 +604,12 @@ impl BlueprintEditorPanel {
     /// Ensure the Macro Entry and Macro Exit nodes in the macro's graph reflect
     /// the current interface of `macro_id`. Only runs when the active tab
     /// belongs to this macro; user nodes are preserved.
-    pub fn sync_entry_exit_in_active_graph(&mut self, macro_id: &str, cx: &mut Context<Self>) {
+    pub fn sync_entry_exit_in_active_graph(
+        &mut self,
+        macro_id: &str,
+        edit: Option<u64>,
+        cx: &mut Context<Self>,
+    ) {
         let Some(tab) = self.open_tabs.get(self.active_tab_index) else {
             return;
         };
@@ -541,7 +631,7 @@ impl BlueprintEditorPanel {
             cx.defer(move |cx| {
                 canvas.update(cx, |canvas, cx| {
                     let commands = boundary_sync_commands(canvas.graph(cx), &macro_def);
-                    canvas.apply_system("Sync macro interface", commands, cx);
+                    canvas.apply_system(edit, "Sync macro interface", commands, cx);
                 });
             });
         } else if let Some(doc) = self
@@ -576,7 +666,12 @@ impl BlueprintEditorPanel {
 
     /// Update the pins of every macro call node that references `macro_id`
     /// across all tabs (live canvases and tabs whose canvas does not exist yet).
-    pub fn sync_all_macro_instances(&mut self, macro_id: &str, cx: &mut Context<Self>) {
+    pub fn sync_all_macro_instances(
+        &mut self,
+        macro_id: &str,
+        edit: Option<u64>,
+        cx: &mut Context<Self>,
+    ) {
         let Some(macro_def) = self
             .subgraphs
             .iter()
@@ -602,7 +697,7 @@ impl BlueprintEditorPanel {
             cx.defer(move |cx| {
                 canvas.update(cx, |canvas, cx| {
                     let commands = instance_sync_commands(canvas.graph(cx), &macro_def, &subgraphs);
-                    canvas.apply_system("Sync macro instances", commands, cx);
+                    canvas.apply_system(edit, "Sync macro instances", commands, cx);
                 });
             });
         }

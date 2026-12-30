@@ -245,10 +245,10 @@ fn refresh_blueprint_trait_index_at(project_root: Option<&Path>, saved: &Path) {
 /// What a load reads from disk, applied on the UI thread by
 /// `apply_loaded_asset`.
 pub(crate) struct LoadedBlueprint {
-    source_path: PathBuf,
-    asset: formats::BlueprintAsset,
+    pub(crate) source_path: PathBuf,
+    pub(crate) asset: formats::BlueprintAsset,
     /// `None`: the class has no prefab sidecar.
-    prefab: Result<Option<pulsar_class::prefab::PrefabLoad>, String>,
+    pub(crate) prefab: Result<Option<pulsar_class::prefab::PrefabLoad>, String>,
 }
 
 impl BlueprintEditorPanel {
@@ -916,6 +916,7 @@ impl BlueprintEditorPanel {
         self.blueprint_metadata = blueprint_metadata;
 
         self.subgraphs = subgraphs;
+        plugin_editor_api::undo::lock(&self.class_history).clear();
 
         // Convert event defs from serializable format
         self.local_event_defs = local_events

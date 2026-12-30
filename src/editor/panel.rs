@@ -166,6 +166,9 @@ pub struct BlueprintEditorPanel {
 
     /// The host's undo histories (Pulsar-Native#931), once given them.
     pub undo_service: Option<plugin_editor_api::UndoService>,
+    /// The edits of the class beside its graphs, whichever part made them.
+    pub(crate) class_history:
+        plugin_editor_api::SharedHistory<crate::features::undo::class::ClassEdit>,
     /// The blueprint's identity in the host's undo histories, found by the
     /// read of its files.
     pub(crate) document_id: Option<plugin_editor_api::DocumentId>,
@@ -444,7 +447,7 @@ impl BlueprintEditorPanel {
             &prefab_component_list,
             |this, _, event: &SearchableListEvent<&'static str>, cx| {
                 if let SearchableListEvent::Select(class_name) = event {
-                    this.add_prefab_component(class_name.to_string());
+                    this.add_prefab_component(class_name.to_string(), cx);
                     this.refresh_catalog(cx);
                     this.show_add_component_dialog = false;
                     cx.notify();
@@ -499,7 +502,8 @@ impl BlueprintEditorPanel {
             &variable_default_input,
             window,
             |this, input, event: &InputEvent, _window, cx| {
-                if matches!(event, InputEvent::Change) {
+                if matches!(event, InputEvent::Change | InputEvent::Blur) {
+                    // On leaving too: undoing in the field changes it silently.
                     let text = input.read(cx).text().to_string();
                     this.set_variable_default(&text, cx);
                 }
@@ -515,15 +519,15 @@ impl BlueprintEditorPanel {
         cx.subscribe_in(
             &rename_input,
             window,
-            move |this, input, event: &InputEvent, window, cx| {
+            move |this, input, event: &InputEvent, _window, cx| {
                 if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
                     if let Some(target) = this.renaming_target.take() {
                         let new_name = input.read(cx).text().to_string().trim().to_string();
                         if !new_name.is_empty() {
                             match target {
                                 RenameTarget::Event(uid) => {
-                                    this.rename_event_def(&uid, new_name);
-                                    this.sync_all_events(window, cx);
+                                    let edit = this.rename_event_def(&uid, new_name, cx);
+                                    this.sync_all_events(edit, cx);
                                 }
                                 RenameTarget::Macro(id) => {
                                     this.rename_local_macro(&id, new_name, cx);
@@ -552,6 +556,7 @@ impl BlueprintEditorPanel {
         )
         .detach();
 
+        super::keys::bind_default_keys(cx);
         let share = ui::collab::share_model(super::sharing::SHARED_FIELDS, window, cx);
 
         // Script errors from Play-in-Editor select the failing node.
@@ -650,6 +655,7 @@ impl BlueprintEditorPanel {
             confirm: ConfirmHost::new(cx),
             is_saving: false,
             undo_service: None,
+            class_history: Default::default(),
             document_id: None,
             ai_loading: None,
             debugger: Default::default(),
@@ -973,32 +979,14 @@ impl BlueprintEditorPanel {
         };
         let panel_id = find_panel.entity_id();
 
-        workspace.update(cx, |workspace, cx| {
-            workspace.dock_area().update(cx, |dock_area, cx| {
-                fn activate(
-                    item: &mut DockItem,
-                    panel_id: EntityId,
-                    window: &mut Window,
-                    cx: &mut App,
-                ) -> bool {
-                    match item {
-                        DockItem::Tabs { view, .. } => view.update(cx, |tabs, cx| {
-                            let Some(index) = tabs.index_of_panel_by_entity_id(panel_id) else {
-                                return false;
-                            };
-                            tabs.set_active_tab(index, window, cx);
-                            true
-                        }),
-                        DockItem::Split { items, .. } => items
-                            .iter_mut()
-                            .any(|child| activate(child, panel_id, window, cx)),
-                        _ => false,
-                    }
+        let dock_area = workspace.read(cx).dock_area().clone();
+        for (_, tabs) in dock_area.read(cx).tab_panels(cx) {
+            tabs.update(cx, |tabs, cx| {
+                if let Some(index) = tabs.index_of_panel_by_entity_id(panel_id) {
+                    tabs.set_active_tab(index, window, cx);
                 }
-
-                let _ = activate(dock_area.items_mut(), panel_id, window, cx);
             });
-        });
+        }
 
         self.find_search_input
             .read(cx)

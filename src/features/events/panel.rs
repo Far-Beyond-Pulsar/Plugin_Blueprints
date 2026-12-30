@@ -25,11 +25,10 @@ impl EventsRenderer {
             .ghost()
             .compact()
             .tooltip(rust_i18n::t!("Blueprint.Events.Create").to_string())
-            .on_click(cx.listener(|panel, _, window, cx| {
-                let uid = panel.create_event_def("NewEvent".to_string(), String::new());
+            .on_click(cx.listener(|panel, _, _window, cx| {
+                let (uid, edit) = panel.create_event_def("NewEvent".to_string(), String::new(), cx);
                 // Sync only the active graph tab — not all tabs
-                panel.sync_event_to_active_graph(&uid, cx);
-                let _ = window;
+                panel.sync_event_to_active_graph(&uid, edit, cx);
                 cx.notify();
             }))
             .into_any_element();

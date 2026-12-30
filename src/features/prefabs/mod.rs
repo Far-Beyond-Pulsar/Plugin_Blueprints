@@ -8,6 +8,7 @@ pub use hierarchy_item::ComponentDrag;
 
 use crate::editor::graph_canvas_panel::GraphCanvasPanel;
 use crate::editor::panel::BlueprintEditorPanel;
+use crate::features::undo::class::{EditedValue, Part};
 use gpui::Context;
 use pulsar_reflection::{REGISTRY, RUNTIME_TYPE_REGISTRY};
 use std::path::PathBuf;
@@ -184,7 +185,7 @@ impl BlueprintEditorPanel {
         self.selected_prefab_component = None;
     }
 
-    pub fn add_prefab_component(&mut self, component_type: String) {
+    pub fn add_prefab_component(&mut self, component_type: String, cx: &mut Context<Self>) {
         let class_name = component_type.trim();
         if class_name.is_empty() {
             return;
@@ -212,30 +213,30 @@ impl BlueprintEditorPanel {
             values.insert(prop.name.to_string(), json_value);
         }
 
-        let slot_id = pulsar_class::prefab::new_slot_id();
-        self.prefab_asset
-            .components
-            .push(pulsar_class::prefab::PrefabComponent {
-                slot_id,
-                class_name: class_name.to_string(),
-                enabled: true,
-                data: serde_json::Value::Object(values),
-            });
+        let component = pulsar_class::prefab::PrefabComponent {
+            slot_id: pulsar_class::prefab::new_slot_id(),
+            class_name: class_name.to_string(),
+            enabled: true,
+            data: serde_json::Value::Object(values),
+        };
+        self.edit_components("Blueprint.Undo.AddComponent", None, cx, |prefab| {
+            prefab.components.push(component);
+        });
         self.selected_prefab_component = Some(self.prefab_asset.components.len().saturating_sub(1));
         self.prefab_property_state.clear();
-        self.is_dirty = true;
     }
 
-    pub fn remove_prefab_component(&mut self, index: usize) {
+    pub fn remove_prefab_component(&mut self, index: usize, cx: &mut Context<Self>) {
         if index < self.prefab_asset.components.len() {
-            self.prefab_asset.remove_component(index);
+            self.edit_components("Blueprint.Undo.RemoveComponent", None, cx, |prefab| {
+                prefab.remove_component(index);
+            });
             self.prefab_property_state.clear();
             self.selected_prefab_component = match self.selected_prefab_component {
                 Some(selected) if selected == index => None,
                 Some(selected) if selected > index => Some(selected - 1),
                 other => other,
             };
-            self.is_dirty = true;
         }
     }
 
@@ -249,11 +250,22 @@ impl BlueprintEditorPanel {
         }
     }
 
-    pub fn set_prefab_component_enabled(&mut self, index: usize, enabled: bool) {
-        if let Some(component) = self.prefab_asset.components.get_mut(index) {
-            component.enabled = enabled;
-            self.is_dirty = true;
-        }
+    pub fn set_prefab_component_enabled(
+        &mut self,
+        index: usize,
+        enabled: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let label = if enabled {
+            "Blueprint.Undo.EnableComponent"
+        } else {
+            "Blueprint.Undo.DisableComponent"
+        };
+        self.edit_components(label, None, cx, |prefab| {
+            if let Some(component) = prefab.components.get_mut(index) {
+                component.enabled = enabled;
+            }
+        });
     }
 
     pub fn update_prefab_component_property(
@@ -261,16 +273,64 @@ impl BlueprintEditorPanel {
         component_index: usize,
         prop_name: &str,
         new_value: serde_json::Value,
+        cx: &mut Context<Self>,
     ) {
-        let Some(component) = self.prefab_asset.components.get_mut(component_index) else {
+        let Some(component) = self.prefab_asset.components.get(component_index) else {
             return;
         };
+        let value = Some(EditedValue {
+            of: (component.slot_id.clone(), prop_name.to_owned()),
+            // A switch or a choice that is set back is two edits.
+            typed: !new_value.is_boolean() && !new_value.is_string(),
+        });
+        self.edit_components("Blueprint.Undo.EditComponent", value, cx, |prefab| {
+            let component = &mut prefab.components[component_index];
+            pulsar_class::template::layout(&component.class_name).set_value_in(
+                &mut component.data,
+                prop_name,
+                new_value,
+            );
+        });
+    }
 
-        pulsar_class::template::layout(&component.class_name).set_value_in(
-            &mut component.data,
-            prop_name,
-            new_value,
-        );
-        self.is_dirty = true;
+    /// Drop the component at `from` on the one at `to`: under it, or with Alt
+    /// in its place; with Shift, out from under its parent.
+    pub fn drop_prefab_component(
+        &mut self,
+        from: usize,
+        to: usize,
+        keys: &gpui::Modifiers,
+        cx: &mut Context<Self>,
+    ) {
+        let count = self.prefab_asset.components.len();
+        if from >= count || to >= count {
+            return;
+        }
+        self.edit_components("Blueprint.Undo.ArrangeComponents", None, cx, |prefab| {
+            let components = &mut prefab.components;
+            if keys.alt && !keys.shift {
+                let component = components.remove(from);
+                components.insert(to, component);
+            } else if let Some(data) = components[from].data.as_object_mut() {
+                if keys.shift {
+                    data.remove(pulsar_class::PARENT_INDEX_KEY);
+                } else {
+                    data.insert(pulsar_class::PARENT_INDEX_KEY.to_owned(), to.into());
+                }
+            }
+        });
+    }
+
+    /// [`Self::edit_class`] for the components.
+    pub(crate) fn edit_components(
+        &mut self,
+        label: &'static str,
+        value: Option<EditedValue>,
+        cx: &mut Context<Self>,
+        edit: impl FnOnce(&mut pulsar_class::PrefabAsset),
+    ) {
+        self.edit_class(label, value, &[Part::Components], cx, |panel| {
+            edit(&mut panel.prefab_asset)
+        });
     }
 }

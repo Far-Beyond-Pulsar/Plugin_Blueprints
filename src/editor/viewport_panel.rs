@@ -4,7 +4,6 @@
 use editor_task_queue::{TaskDescription, TaskDuration};
 use engine_backend::GizmoMode;
 use gpui::*;
-use plugin_editor_api::{undo, SharedHistory, UndoEntry};
 use pulsar_class::TRANSFORM_KEY;
 use pulsar_scenedb::Entity as SceneEntity;
 use ui::{
@@ -40,18 +39,6 @@ pub struct ViewportPanel {
     _picking: Subscription,
     /// The component slot the view shows as selected.
     selected: Option<String>,
-    /// The moves made here, offered to the host's undo.
-    history: SharedHistory<MoveEdit>,
-    adopted: bool,
-}
-
-/// A move in the view: each moved component's data before and after.
-struct MoveEdit(Vec<(String, serde_json::Value, serde_json::Value)>);
-
-impl UndoEntry for MoveEdit {
-    fn label(&self) -> String {
-        rust_i18n::t!("Blueprint.Undo.MoveComponent").to_string()
-    }
 }
 
 /// The snap of the view's toolbar.
@@ -90,8 +77,6 @@ impl ViewportPanel {
             observing: None,
             _picking: picking,
             selected: None,
-            history: Default::default(),
-            adopted: false,
         }
     }
 
@@ -122,11 +107,10 @@ impl ViewportPanel {
         Some(component.slot_id.clone())
     }
 
-    /// Shows the editor's selection in the view. `again` after a rebuild,
-    /// which replaced the selected object.
-    fn show_selection(&mut self, again: bool, cx: &mut Context<Self>) {
+    /// Shows the editor's selection in the view.
+    fn show_selection(&mut self, cx: &mut Context<Self>) {
         let selected = self.editor_selection(cx);
-        if !again && selected == self.selected {
+        if selected == self.selected {
             return;
         }
         let Some(root) = self.root else {
@@ -188,92 +172,26 @@ impl ViewportPanel {
                 if moves.is_empty() {
                     return;
                 }
-                self.adopt_history(cx);
-                let mut edit = MoveEdit(Vec::new());
                 let built = editor.update(cx, |editor, cx| {
-                    for (slot, transform) in moves {
-                        let components = &mut editor.prefab_asset.components;
-                        let Some(component) = components.iter_mut().find(|c| c.slot_id == slot)
-                        else {
-                            continue;
-                        };
-                        let before = component.data.clone();
-                        if let Some(data) = component.data.as_object_mut() {
-                            data.insert(TRANSFORM_KEY.to_string(), transform.to_value());
-                            edit.0.push((slot, before, component.data.clone()));
-                            editor.is_dirty = true;
+                    editor.edit_components("Blueprint.Undo.MoveComponent", None, cx, |prefab| {
+                        for (slot, transform) in moves {
+                            let mut components = prefab.components.iter_mut();
+                            if let Some(data) = components
+                                .find(|c| c.slot_id == slot)
+                                .and_then(|c| c.data.as_object_mut())
+                            {
+                                data.insert(TRANSFORM_KEY.to_string(), transform.to_value());
+                            }
                         }
-                    }
+                    });
                     editor.prefab_property_state.clear();
                     cx.notify();
                     scene::fingerprint(&editor.prefab_asset)
                 });
                 // The view already stands where the components now say.
                 self.built = Some(built);
-                if !edit.0.is_empty() {
-                    let mut history = undo::lock(&self.history);
-                    history.push(edit);
-                    history.seal();
-                }
             }
         }
-    }
-
-    fn adopt_history(&mut self, cx: &App) {
-        if self.adopted {
-            return;
-        }
-        let Some(editor) = self.editor.upgrade() else {
-            return;
-        };
-        let editor = editor.read(cx);
-        if let (Some(service), Some(path)) = (&editor.undo_service, &editor.current_class_path) {
-            let blueprint = plugin_editor_api::DocumentId::for_path(path);
-            let view = plugin_editor_api::DocumentId::new(format!("{blueprint}#viewport"));
-            service.adopt(&view, &self.history);
-            self.adopted = true;
-        }
-    }
-
-    /// Takes a move back, or makes it again.
-    fn step(&mut self, forward: bool, cx: &mut Context<Self>) {
-        let Some(editor) = self.editor.upgrade() else {
-            return;
-        };
-        let history = self.history.clone();
-        let mut apply = |edit: &mut MoveEdit| {
-            editor.update(cx, |editor, cx| {
-                for (slot, before, after) in &edit.0 {
-                    let components = &mut editor.prefab_asset.components;
-                    if let Some(c) = components.iter_mut().find(|c| c.slot_id == *slot) {
-                        c.data = if forward { after } else { before }.clone();
-                    }
-                }
-                editor.is_dirty = true;
-                editor.prefab_property_state.clear();
-                cx.notify();
-            });
-            true
-        };
-        let mut history = undo::lock(&history);
-        if forward {
-            history.redo(&mut apply);
-        } else {
-            history.undo(&mut apply);
-        }
-    }
-
-    fn key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
-        let keys = &event.keystroke;
-        if !(keys.modifiers.control || keys.modifiers.platform) {
-            return;
-        }
-        match keys.key.as_str() {
-            "z" => self.step(keys.modifiers.shift, cx),
-            "y" => self.step(true, cx),
-            _ => return,
-        }
-        cx.stop_propagation();
     }
 
     fn tool(
@@ -388,13 +306,20 @@ impl ViewportPanel {
             self.built = Some(made.built);
             return;
         }
-        let (Some(root), Some(shared)) = (self.root, self.view.read(cx).scene().cloned()) else {
+        let Some(root) = self.root else {
             return;
         };
-        if scene::rebuild(&shared, root, &made.def, made.module) {
+        let selected = self.editor_selection(cx);
+        let written = self.view.update(cx, |view, _| {
+            view.edit(|world| {
+                scene::rebuild(world, root, &made.def, made.module);
+                scene::object_of(world, root, selected.as_deref()?)
+            })
+        });
+        // Not while the renderer reads the scene: the next render tries again.
+        if written {
             self.built = Some(made.built);
-            self.view.read(cx).redraw();
-            self.show_selection(true, cx);
+            self.selected = selected;
         }
     }
 }
@@ -436,7 +361,7 @@ impl Panel for ViewportPanel {
 impl Render for ViewportPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync(cx);
-        self.show_selection(false, cx);
+        self.show_selection(cx);
         let tools = div()
             .flex()
             .gap_1()
@@ -516,7 +441,6 @@ impl Render for ViewportPanel {
             .flex()
             .flex_col()
             .track_focus(&self.focus_handle)
-            .on_key_down(cx.listener(|this, event, _, cx| this.key(event, cx)))
             .bg(cx.theme().background)
             .child(tools)
             .child(picture)
@@ -528,6 +452,7 @@ mod tests {
     // Named one by one: a glob would bring in gpui's own `test` attribute.
     use super::BlueprintEditorPanel;
     use gpui::AppContext as _;
+    use pulsar_scene_model::SceneWorldExt as _;
     use ui::dock::Panel as _;
 
     #[gpui::test]
@@ -557,6 +482,69 @@ mod tests {
                 editor.update(cx, |editor, cx| editor.set_active(false, window, cx));
                 editor.update(cx, |editor, cx| editor.set_active(true, window, cx));
                 assert!(!viewport.read(cx).shown());
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn a_component_stays_selected_while_the_view_is_rebuilt(cx: &mut gpui::TestAppContext) {
+        use super::{scene, Made};
+        cx.executor().allow_parking();
+        cx.update(ui::init);
+        let window = cx.add_window(|_, _| gpui::Empty);
+        window
+            .update(cx, |_, window, cx| {
+                let editor = cx.new(|cx| BlueprintEditorPanel::new(window, cx));
+                editor.update(cx, |editor, cx| {
+                    editor.initialize_workspace(window, cx);
+                    editor.edit_components("Blueprint.Undo.AddComponent", None, cx, |prefab| {
+                        prefab.components.push(pulsar_class::PrefabComponent {
+                            slot_id: "lamp".into(),
+                            class_name: "Lamp".into(),
+                            enabled: true,
+                            data: serde_json::json!({}),
+                        });
+                    });
+                    editor.select_prefab_component(0);
+                });
+                let (view, prefab) = editor.read_with(cx, |editor, _| {
+                    let view = editor.viewport_panel.clone().expect("a viewport tab");
+                    (view, editor.prefab_asset.clone())
+                });
+                let def = scene::definition(std::path::Path::new("lamp.class"), prefab);
+                let made = |scene, built| Made {
+                    scene,
+                    def: def.clone(),
+                    module: None,
+                    built,
+                };
+                view.update(cx, |view, cx| {
+                    let scene = scene::build(&def, None).expect("a scene");
+                    view.apply(made(Some(scene), 1), cx);
+                    view.show_selection(cx);
+                    let (root, shared) = (
+                        view.root.unwrap(),
+                        view.view.read(cx).scene().unwrap().clone(),
+                    );
+                    let lamp = || {
+                        let scene = shared.read();
+                        let lamp = scene::object_of(&scene.world, root, "lamp");
+                        assert!(lamp.is_some());
+                        assert_eq!(scene.world.selected_entity(), lamp);
+                        lamp
+                    };
+                    let first = lamp();
+                    view.apply(made(None, 2), cx);
+                    assert_ne!(lamp(), first, "the rebuild replaces the object");
+                    assert_eq!(view.built, Some(2));
+
+                    // The renderer reads the scene: nothing changes until later.
+                    let reading = shared.read();
+                    view.apply(made(None, 3), cx);
+                    assert_eq!(view.built, Some(2));
+                    drop(reading);
+                    lamp();
+                });
             })
             .unwrap();
     }

@@ -89,6 +89,22 @@ Blueprint.Viewport.Renderer: Blueprint 视口
 Blueprint.Viewport.Opening: 正在打开视口…
 Blueprint.Viewport.Snap: 吸附 0.25 m
 Blueprint.Undo.MoveComponent: 移动组件
+Blueprint.Undo.EditComponent: 编辑组件
+Blueprint.Undo.AddComponent: 添加组件
+Blueprint.Undo.RemoveComponent: 移除组件
+Blueprint.Undo.EnableComponent: 启用组件
+Blueprint.Undo.DisableComponent: 禁用组件
+Blueprint.Undo.ArrangeComponents: 排列组件
+Blueprint.Undo.AddVariable: "添加变量"
+Blueprint.Undo.EditVariable: "编辑变量"
+Blueprint.Undo.RemoveVariable: "移除变量"
+Blueprint.Undo.AddEvent: "添加事件"
+Blueprint.Undo.RemoveEvent: "移除事件"
+Blueprint.Undo.AddMacro: "添加宏"
+Blueprint.Undo.EditMacro: "编辑宏"
+Blueprint.Undo.RemoveMacro: "移除宏"
+Blueprint.Undo.ArrangeMacros: "排列宏"
+Blueprint.Undo.RemoveCollapsed: "移除折叠图"
 Blueprint.Viewport.Move: 移动 (W)
 Blueprint.Viewport.Rotate: 旋转 (E)
 Blueprint.Viewport.Scale: 缩放 (R)

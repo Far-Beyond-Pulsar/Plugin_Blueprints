@@ -1,10 +1,19 @@
-//! Undo/redo entries for a graph.
+//! Undo/redo entries for a graph, and how they line up with the edits of the
+//! class beside its graphs ([`class`]).
 //!
 //! Every edit is a batch of Graphy commands applied by the canvas, which hands
 //! back the exact `ChangeSet` it made. An entry keeps both: the change set to
 //! revert and the commands to replay.
 
+pub(crate) mod class;
+mod edits;
+
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use graphy::{ChangeSet, GraphCommand};
+use plugin_editor_api::{undo::lock, HistoryView, SharedHistory};
+
+use class::ClassEdit;
 
 /// One undoable edit of a graph.
 #[derive(Debug, Clone)]
@@ -12,6 +21,8 @@ pub struct Command {
     pub label: String,
     pub commands: Vec<GraphCommand>,
     pub changes: ChangeSet,
+    /// Its place among the editor's edits ([`next_order`]).
+    order: u64,
 }
 
 impl Command {
@@ -20,6 +31,7 @@ impl Command {
             label: label.into(),
             commands,
             changes,
+            order: next_order(),
         }
     }
 }
@@ -50,6 +62,102 @@ pub fn new_history() -> plugin_editor_api::SharedHistory<Command> {
     std::sync::Arc::new(std::sync::Mutex::new(
         plugin_editor_api::History::with_capacity(100),
     ))
+}
+
+/// Where an edit made now stands among all others: later is higher.
+pub(crate) fn next_order() -> u64 {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    LAST.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+/// Which history an edit is in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Which {
+    Graph,
+    Class,
+}
+
+/// The history of the graph in front and that of the class beside its graphs
+/// as the one the user sees: Undo takes back the later edit of the two, and Redo
+/// makes the earlier one again.
+pub(crate) struct Timeline {
+    pub(crate) graph: Option<SharedHistory<Command>>,
+    pub(crate) class: SharedHistory<ClassEdit>,
+}
+
+impl Timeline {
+    /// The history the next Undo acts on.
+    pub(crate) fn to_undo(&self) -> Option<Which> {
+        let graph = self
+            .graph
+            .as_ref()
+            .and_then(|graph| lock(graph).undo_entries().next_back().map(|e| e.order));
+        let class = lock(&self.class)
+            .undo_entries()
+            .next_back()
+            .map(|e| e.order);
+        match (graph, class) {
+            (Some(graph), Some(class)) if graph > class => Some(Which::Graph),
+            (_, Some(_)) => Some(Which::Class),
+            (Some(_), None) => Some(Which::Graph),
+            (None, None) => None,
+        }
+    }
+
+    /// The history the next Redo acts on.
+    pub(crate) fn to_redo(&self) -> Option<Which> {
+        let graph = self
+            .graph
+            .as_ref()
+            .and_then(|graph| lock(graph).redo_entries().next().map(|e| e.order));
+        let class = lock(&self.class).redo_entries().next().map(|e| e.order);
+        match (graph, class) {
+            (Some(graph), Some(class)) if graph < class => Some(Which::Graph),
+            (_, Some(_)) => Some(Which::Class),
+            (Some(_), None) => Some(Which::Graph),
+            (None, None) => None,
+        }
+    }
+
+    fn view(&self, which: Which) -> Option<&dyn HistoryView> {
+        match which {
+            Which::Graph => self.graph.as_deref().map(|graph| graph as _),
+            Which::Class => Some(&*self.class),
+        }
+    }
+}
+
+impl HistoryView for Timeline {
+    fn can_undo(&self) -> bool {
+        self.to_undo().is_some()
+    }
+
+    fn can_redo(&self) -> bool {
+        self.to_redo().is_some()
+    }
+
+    fn undo_label(&self) -> Option<String> {
+        self.view(self.to_undo()?)?.undo_label()
+    }
+
+    fn redo_label(&self) -> Option<String> {
+        self.view(self.to_redo()?)?.redo_label()
+    }
+
+    fn is_dirty(&self) -> bool {
+        [Which::Graph, Which::Class]
+            .into_iter()
+            .filter_map(|which| self.view(which))
+            .any(HistoryView::is_dirty)
+    }
+
+    fn revision(&self) -> u64 {
+        [Which::Graph, Which::Class]
+            .into_iter()
+            .filter_map(|which| self.view(which))
+            .map(HistoryView::revision)
+            .sum()
+    }
 }
 
 #[cfg(test)]

@@ -64,18 +64,23 @@ impl ToolbarRenderer {
         let show_status = compile_state != CompilationState::Idle;
 
         let active = panel.active_canvas().map(|canvas| canvas.read(cx));
-        let history = active.map(|canvas| canvas.history.clone());
-        let mut menus = plugin_editor_api::EditorMenuStrip::new("blueprint-editor-menus").menu(
+        let history = std::sync::Arc::new(panel.timeline(cx));
+        let menus = plugin_editor_api::EditorMenuStrip::new("blueprint-editor-menus").menu(
             plugin_editor_api::EditorMenu::new(rust_i18n::t!("Blueprint.Common.Edit").to_string())
                 .undo_redo(
                     rust_i18n::t!("Blueprint.Common.Undo").to_string(),
                     rust_i18n::t!("Blueprint.Common.Redo").to_string(),
-                    history.map(|history| history as _),
+                    Some(history as _),
                 ),
         );
-        if let Some(canvas) = active {
-            menus = menus.action_context(canvas.focus_handle.clone());
-        }
+        // Back to the graph, whose own keys need the focus on its canvas. It may
+        // also be behind another tab, where no action reaches the editor.
+        let menus = menus.action_context(
+            active
+                .map(|canvas| canvas.canvas.focus_handle(cx))
+                .filter(|canvas| canvas.is_rendered(window))
+                .unwrap_or_else(|| panel.focus_handle().clone()),
+        );
 
         let panel_entity = cx.entity().clone();
         let mode_label = compile_mode.label();

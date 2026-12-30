@@ -131,7 +131,9 @@ impl PropertiesRenderer {
             "event-runs-on",
             &text("Blueprint.Properties.RunsOn"),
             (places, event.runs_on),
-            move |panel, runs_on, cx| panel.edit_event_def(&uid, |def| def.runs_on = runs_on, cx),
+            move |panel, runs_on, cx| {
+                panel.edit_event_def(&uid, |def| def.runs_on = runs_on, cx);
+            },
             cx,
         );
         let delivery = (!event.runs_on.is_here()).then(|| {
@@ -144,7 +146,9 @@ impl PropertiesRenderer {
                 "event-delivery",
                 &text("Blueprint.Properties.Delivery"),
                 (choices, event.unreliable),
-                move |panel, lost, cx| panel.edit_event_def(&uid, |def| def.unreliable = lost, cx),
+                move |panel, lost, cx| {
+                    panel.edit_event_def(&uid, |def| def.unreliable = lost, cx);
+                },
                 cx,
             )
         });
@@ -181,9 +185,9 @@ impl PropertiesRenderer {
         let uid = event_uid.to_string();
 
         let on_add = cx.listener(
-            move |this: &mut BlueprintEditorPanel, _: &gpui::ClickEvent, window, cx| {
-                this.add_event_field(&uid, "new_field".to_string(), "?".to_string());
-                this.sync_all_events(window, cx);
+            move |this: &mut BlueprintEditorPanel, _: &gpui::ClickEvent, _window, cx| {
+                let edit = this.add_event_field(&uid, "new_field".to_string(), "?".to_string(), cx);
+                this.sync_all_events(edit, cx);
                 cx.notify();
             },
         );
@@ -255,18 +259,17 @@ impl PropertiesRenderer {
             cx.subscribe_in(
                 &input,
                 window,
-                move |this: &mut BlueprintEditorPanel, state, event: &InputEvent, window, cx| {
+                move |this: &mut BlueprintEditorPanel, state, event: &InputEvent, _window, cx| {
                     if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
                         let new_name = state.read(cx).text().to_string().trim().to_string();
                         if !new_name.is_empty() {
-                            if let Some(def) =
-                                this.local_event_defs.iter_mut().find(|d| d.uid == sub_uid)
-                            {
+                            let edit = |def: &mut EventDefinition| {
                                 if let Some(f) = def.fields.get_mut(sub_fi) {
                                     f.name = new_name;
                                 }
-                            }
-                            this.sync_all_events(window, cx);
+                            };
+                            let step = this.edit_event_def(&sub_uid, edit, cx);
+                            this.sync_all_events(step, cx);
                             cx.notify();
                         }
                     }
@@ -291,18 +294,17 @@ impl PropertiesRenderer {
             cx.subscribe_in(
                 &input,
                 window,
-                move |this: &mut BlueprintEditorPanel, state, event: &InputEvent, window, cx| {
+                move |this: &mut BlueprintEditorPanel, state, event: &InputEvent, _window, cx| {
                     if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
                         let new_type = state.read(cx).text().to_string().trim().to_string();
                         if !new_type.is_empty() {
-                            if let Some(def) =
-                                this.local_event_defs.iter_mut().find(|d| d.uid == sub_uid)
-                            {
+                            let edit = |def: &mut EventDefinition| {
                                 if let Some(f) = def.fields.get_mut(sub_fi) {
                                     f.type_name = new_type;
                                 }
-                            }
-                            this.sync_all_events(window, cx);
+                            };
+                            let step = this.edit_event_def(&sub_uid, edit, cx);
+                            this.sync_all_events(step, cx);
                             cx.notify();
                         }
                     }
@@ -330,7 +332,7 @@ impl PropertiesRenderer {
         let uid = event_uid.to_string();
 
         let on_remove = cx.listener(
-            move |this: &mut BlueprintEditorPanel, _: &gpui::ClickEvent, window, cx| {
+            move |this: &mut BlueprintEditorPanel, _: &gpui::ClickEvent, _window, cx| {
                 let field_name = this
                     .local_event_defs
                     .iter()
@@ -338,8 +340,8 @@ impl PropertiesRenderer {
                     .and_then(|d| d.fields.get(field_index))
                     .map(|f| f.name.clone())
                     .unwrap_or_default();
-                this.remove_event_field(&uid, &field_name);
-                this.sync_all_events(window, cx);
+                let edit = this.remove_event_field(&uid, &field_name, cx);
+                this.sync_all_events(edit, cx);
                 this.event_field_name_inputs
                     .remove(&(uid.clone(), field_index));
                 this.event_field_type_inputs

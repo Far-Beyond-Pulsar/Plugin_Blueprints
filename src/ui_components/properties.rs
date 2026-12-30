@@ -290,6 +290,7 @@ impl PropertiesRenderer {
                                     index,
                                     &prop_name_for_wb,
                                     json,
+                                    cx,
                                 );
                                 // The class's events follow what its components name
                                 // (a mapping, a graph): the palette is rebuilt from the

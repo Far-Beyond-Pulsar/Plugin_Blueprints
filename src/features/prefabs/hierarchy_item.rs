@@ -110,7 +110,7 @@ impl HierarchyItem for ComponentHierarchyItem {
         };
         menu.menu_handler(toggle.to_string(), move |_window, cx| {
             let _ = toggle_panel.update(cx, |panel, cx| {
-                panel.set_prefab_component_enabled(index, !enabled);
+                panel.set_prefab_component_enabled(index, !enabled, cx);
                 cx.notify();
             });
         })
@@ -118,7 +118,7 @@ impl HierarchyItem for ComponentHierarchyItem {
             rust_i18n::t!("Blueprint.Components.Delete").to_string(),
             move |_window, cx| {
                 let _ = delete_panel.update(cx, |panel, cx| {
-                    panel.remove_prefab_component(index);
+                    panel.remove_prefab_component(index, cx);
                     panel.refresh_catalog(cx);
                     cx.notify();
                 });
