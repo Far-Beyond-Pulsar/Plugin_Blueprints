@@ -72,14 +72,13 @@ impl ToolbarRenderer {
                     Some(history as _),
                 ),
         );
-        // Back to the graph if it had the focus; it may also be behind another
-        // tab, where no action reaches the editor.
+        // Back to the graph, whose own keys need the focus on its canvas. It may
+        // also be behind another tab, where no action reaches the editor.
         let menus = menus.action_context(
             active
-                .map(|canvas| &canvas.focus_handle)
-                .filter(|focus| focus.contains_focused(window, cx))
-                .unwrap_or_else(|| panel.focus_handle())
-                .clone(),
+                .map(|canvas| canvas.canvas.focus_handle(cx))
+                .filter(|canvas| canvas.is_rendered(window))
+                .unwrap_or_else(|| panel.focus_handle().clone()),
         );
 
         let panel_entity = cx.entity().clone();

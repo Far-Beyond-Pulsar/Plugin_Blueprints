@@ -187,7 +187,7 @@ impl BlueprintEditorPanel {
         self.selected_prefab_component = None;
     }
 
-    pub fn add_prefab_component(&mut self, component_type: String) {
+    pub fn add_prefab_component(&mut self, component_type: String, cx: &gpui::App) {
         let class_name = component_type.trim();
         if class_name.is_empty() {
             return;
@@ -221,16 +221,16 @@ impl BlueprintEditorPanel {
             enabled: true,
             data: serde_json::Value::Object(values),
         };
-        self.edit_components("Blueprint.Undo.AddComponent", None, |prefab| {
+        self.edit_components("Blueprint.Undo.AddComponent", None, cx, |prefab| {
             prefab.components.push(component);
         });
         self.selected_prefab_component = Some(self.prefab_asset.components.len().saturating_sub(1));
         self.prefab_property_state.clear();
     }
 
-    pub fn remove_prefab_component(&mut self, index: usize) {
+    pub fn remove_prefab_component(&mut self, index: usize, cx: &gpui::App) {
         if index < self.prefab_asset.components.len() {
-            self.edit_components("Blueprint.Undo.RemoveComponent", None, |prefab| {
+            self.edit_components("Blueprint.Undo.RemoveComponent", None, cx, |prefab| {
                 prefab.remove_component(index);
             });
             self.prefab_property_state.clear();
@@ -252,13 +252,13 @@ impl BlueprintEditorPanel {
         }
     }
 
-    pub fn set_prefab_component_enabled(&mut self, index: usize, enabled: bool) {
+    pub fn set_prefab_component_enabled(&mut self, index: usize, enabled: bool, cx: &gpui::App) {
         let label = if enabled {
             "Blueprint.Undo.EnableComponent"
         } else {
             "Blueprint.Undo.DisableComponent"
         };
-        self.edit_components(label, None, |prefab| {
+        self.edit_components(label, None, cx, |prefab| {
             if let Some(component) = prefab.components.get_mut(index) {
                 component.enabled = enabled;
             }
@@ -270,12 +270,13 @@ impl BlueprintEditorPanel {
         component_index: usize,
         prop_name: &str,
         new_value: serde_json::Value,
+        cx: &gpui::App,
     ) {
         let Some(component) = self.prefab_asset.components.get(component_index) else {
             return;
         };
         let value = Some((component.slot_id.clone(), prop_name.to_owned()));
-        self.edit_components("Blueprint.Undo.EditComponent", value, |prefab| {
+        self.edit_components("Blueprint.Undo.EditComponent", value, cx, |prefab| {
             let component = &mut prefab.components[component_index];
             pulsar_class::template::layout(&component.class_name).set_value_in(
                 &mut component.data,
@@ -287,12 +288,18 @@ impl BlueprintEditorPanel {
 
     /// Drop the component at `from` on the one at `to`: under it, or with Alt
     /// in its place; with Shift, out from under its parent.
-    pub fn drop_prefab_component(&mut self, from: usize, to: usize, keys: &gpui::Modifiers) {
+    pub fn drop_prefab_component(
+        &mut self,
+        from: usize,
+        to: usize,
+        keys: &gpui::Modifiers,
+        cx: &gpui::App,
+    ) {
         let count = self.prefab_asset.components.len();
         if from >= count || to >= count {
             return;
         }
-        self.edit_components("Blueprint.Undo.ArrangeComponents", None, |prefab| {
+        self.edit_components("Blueprint.Undo.ArrangeComponents", None, cx, |prefab| {
             let components = &mut prefab.components;
             if keys.alt && !keys.shift {
                 let component = components.remove(from);
@@ -309,11 +316,13 @@ impl BlueprintEditorPanel {
 
     /// Change the class's components with `edit`, as one step that Undo takes
     /// back. `label` is a key of the locale files; `value` the slot and the
-    /// property set, so that a drag of one value is one step.
+    /// property set, so that a drag of one value is one step. What was undone
+    /// before, in the graphs too, can no longer be made again.
     pub(crate) fn edit_components(
         &mut self,
         label: &'static str,
         value: Option<(String, String)>,
+        cx: &gpui::App,
         edit: impl FnOnce(&mut pulsar_class::PrefabAsset),
     ) {
         let before = self.prefab_asset.components.clone();
@@ -321,6 +330,9 @@ impl BlueprintEditorPanel {
         let after = &self.prefab_asset.components;
         if let Some(edit) = ComponentEdit::between(label, value, &before, after) {
             plugin_editor_api::undo::lock(&self.component_history).push(edit);
+            for (_, canvas) in &self.graph_panels {
+                plugin_editor_api::undo::lock(&canvas.read(cx).history).forget_redo();
+            }
             self.is_dirty = true;
         }
     }

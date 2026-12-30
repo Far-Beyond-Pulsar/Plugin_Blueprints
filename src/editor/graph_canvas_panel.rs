@@ -444,6 +444,15 @@ impl GraphCanvasPanel {
                     self.silent_edits -= 1;
                 } else {
                     self.push_undo_command(Command::new(*label, commands.clone(), changes.clone()));
+                    if let Some(panel) = self.panel.upgrade() {
+                        // The class's components are undone in one order with
+                        // the graph: what was undone there is past, too, and
+                        // the next edit there is a step of its own.
+                        let components = &panel.read(cx).component_history;
+                        let mut components = plugin_editor_api::undo::lock(components);
+                        components.forget_redo();
+                        components.seal();
+                    }
                 }
                 self.notify_editor_changed(cx);
                 cx.notify();

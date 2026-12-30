@@ -142,7 +142,7 @@ impl PrefabHierarchyRenderer {
                     if from_index != to_index {
                         cx.defer(move |cx| {
                             panel.update(cx, |panel, cx| {
-                                panel.drop_prefab_component(from_index, to_index, &mods);
+                                panel.drop_prefab_component(from_index, to_index, &mods, cx);
                                 cx.notify();
                             });
                         });

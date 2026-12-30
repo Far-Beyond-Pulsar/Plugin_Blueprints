@@ -174,7 +174,7 @@ impl ViewportPanel {
                     return;
                 }
                 let built = editor.update(cx, |editor, cx| {
-                    editor.edit_components("Blueprint.Undo.MoveComponent", None, |prefab| {
+                    editor.edit_components("Blueprint.Undo.MoveComponent", None, cx, |prefab| {
                         for (slot, transform) in moves {
                             let mut components = prefab.components.iter_mut();
                             if let Some(data) = components

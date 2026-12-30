@@ -15,6 +15,24 @@ impl crate::editor::panel::BlueprintEditorPanel {
         }
     }
 
+    /// Undo or Redo of the keys and the menu. The keys reach the editor before
+    /// a text field in it, where they act on the text: the field's own binding
+    /// has its turn when the editor lets the action pass.
+    pub(crate) fn step_or_leave_to_field(
+        &mut self,
+        forward: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        if window.context_stack().iter().any(|c| c.contains("Input")) {
+            cx.propagate();
+        } else if forward {
+            self.redo(cx);
+        } else {
+            self.undo(cx);
+        }
+    }
+
     /// Take the last edit back.
     pub fn undo(&mut self, cx: &mut Context<Self>) {
         match self.timeline(cx).to_undo() {
@@ -131,7 +149,7 @@ mod tests {
             })
         };
         panel.update(cx, |panel, cx| {
-            panel.edit_components("Blueprint.Undo.AddComponent", None, |prefab| {
+            panel.edit_components("Blueprint.Undo.AddComponent", None, cx, |prefab| {
                 prefab.components.push(pulsar_class::PrefabComponent {
                     slot_id: "lamp".into(),
                     class_name: "Lamp".into(),
@@ -140,7 +158,7 @@ mod tests {
                 });
             });
             panel.select_prefab_component(0);
-            panel.update_prefab_component_property(0, "intensity", json!(2.0));
+            panel.update_prefab_component_property(0, "intensity", json!(2.0), cx);
             let canvas = panel.active_canvas().expect("a graph").clone();
             canvas.update(cx, |canvas, cx| {
                 canvas.add_comment(graphy_render::Vec2::new(0.0, 0.0), cx)
@@ -194,5 +212,130 @@ mod tests {
             assert!(!lock(&panel.component_history).can_undo());
             assert!(panel.timeline(cx).can_undo(), "the graph's own remain");
         });
+    }
+
+    /// An editor in a window with the keys the host binds.
+    fn open(
+        cx: &mut gpui::TestAppContext,
+    ) -> (
+        gpui::Entity<BlueprintEditorPanel>,
+        &mut gpui::VisualTestContext,
+    ) {
+        cx.executor().allow_parking();
+        cx.update(|cx| {
+            ui::init(cx);
+            ui::themes::init(cx);
+            plugin_editor_api::bind_undo_keys(cx);
+        });
+        let mut panel = None;
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let editor = cx.new(|cx| BlueprintEditorPanel::new(window, cx));
+            editor.update(cx, |panel, cx| {
+                panel.initialize_workspace(window, cx);
+                add_lamp(panel, cx);
+            });
+            panel = Some(editor.clone());
+            ui::Root::new(editor.into(), window, cx)
+        });
+        cx.run_until_parked();
+        (panel.unwrap(), cx)
+    }
+
+    fn add_lamp(panel: &mut BlueprintEditorPanel, cx: &gpui::App) {
+        panel.edit_components("Blueprint.Undo.AddComponent", None, cx, |prefab| {
+            prefab.components.push(pulsar_class::PrefabComponent {
+                slot_id: "lamp".into(),
+                class_name: "Lamp".into(),
+                enabled: true,
+                data: json!({ "intensity": 1.0 }),
+            });
+        });
+    }
+
+    fn add_comment(panel: &mut BlueprintEditorPanel, cx: &mut gpui::App) {
+        let canvas = panel.active_canvas().expect("a graph").clone();
+        canvas.update(cx, |canvas, cx| {
+            canvas.add_comment(graphy_render::Vec2::new(0.0, 0.0), cx)
+        });
+    }
+
+    fn lamps(panel: &gpui::Entity<BlueprintEditorPanel>, cx: &gpui::VisualTestContext) -> usize {
+        panel.read_with(cx, |panel, _| panel.prefab_asset.components.len())
+    }
+
+    #[gpui::test]
+    fn the_keys_act_on_the_text_of_a_field_and_else_on_the_class(cx: &mut gpui::TestAppContext) {
+        let (panel, cx) = open(cx);
+        panel.update_in(cx, |panel, window, cx| panel.focus_find_panel(window, cx));
+        cx.run_until_parked();
+        let text = |cx: &gpui::VisualTestContext| {
+            panel.read_with(cx, |panel, cx| {
+                panel.find_search_input.read(cx).text().to_string()
+            })
+        };
+        cx.simulate_input("lamp");
+        assert_eq!(text(cx), "lamp");
+        cx.simulate_keystrokes("secondary-z");
+        assert_ne!(text(cx), "lamp", "the text goes back");
+        assert_eq!(lamps(&panel, cx), 1, "the class stays");
+        cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+            "cmd-shift-z"
+        } else {
+            "ctrl-y"
+        });
+        assert_eq!((text(cx).as_str(), lamps(&panel, cx)), ("lamp", 1));
+
+        panel.update_in(cx, |panel, window, cx| {
+            panel.focus_handle().focus(window, cx)
+        });
+        cx.run_until_parked();
+        cx.simulate_keystrokes("secondary-z");
+        assert_eq!((lamps(&panel, cx), text(cx).as_str()), (0, "lamp"));
+        cx.simulate_keystrokes("secondary-shift-z");
+        assert_eq!(lamps(&panel, cx), 1);
+    }
+
+    #[gpui::test]
+    fn the_edit_menu_gives_the_graph_its_keys_back(cx: &mut gpui::TestAppContext) {
+        use gpui::Focusable as _;
+        let (panel, cx) = open(cx);
+        let graph = panel.read_with(cx, |panel, cx| {
+            let canvas = panel.active_canvas().expect("a graph").read(cx);
+            canvas.canvas.focus_handle(cx)
+        });
+        let menu = format!("editor-menu-{}", rust_i18n::t!("Blueprint.Common.Edit"));
+        for (keys, left) in [("escape", 1), ("down enter", 0)] {
+            cx.update(|window, cx| graph.focus(window, cx));
+            cx.run_until_parked();
+            let button = cx.debug_bounds(menu.clone().leak()).expect("the Edit menu");
+            cx.simulate_click(button.center(), gpui::Modifiers::none());
+            cx.run_until_parked();
+            assert!(!cx.update(|window, _| graph.is_focused(window)));
+            cx.simulate_keystrokes(keys);
+            cx.run_until_parked();
+            assert!(cx.update(|window, _| graph.is_focused(window)), "{keys}");
+            assert_eq!(lamps(&panel, cx), left, "{keys}");
+        }
+    }
+
+    #[gpui::test]
+    fn a_new_edit_ends_what_was_undone_before_it(cx: &mut gpui::TestAppContext) {
+        let (panel, cx) = open(cx);
+        let can_redo = |cx: &mut gpui::VisualTestContext| {
+            cx.run_until_parked();
+            panel.read_with(cx, |panel, cx| panel.timeline(cx).can_redo())
+        };
+        panel.update(cx, |panel, cx| panel.undo(cx));
+        assert!(can_redo(cx));
+        panel.update(cx, |panel, cx| add_comment(panel, cx));
+        assert!(!can_redo(cx), "a component, after an edit of the graph");
+        panel.update(cx, |panel, cx| panel.undo(cx));
+        assert!(can_redo(cx));
+        panel.update(cx, |panel, cx| add_lamp(panel, cx));
+        assert!(!can_redo(cx), "the graph, after an edit of a component");
+        panel.update(cx, |panel, cx| panel.undo(cx));
+        panel.update(cx, |panel, cx| panel.redo(cx));
+        assert_eq!(lamps(&panel, cx), 1);
+        assert!(!can_redo(cx));
     }
 }
