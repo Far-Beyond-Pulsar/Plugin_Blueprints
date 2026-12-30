@@ -123,22 +123,7 @@ impl SharedModel for BlueprintEditorPanel {
 
     fn shared_apply(&mut self, model: Value, window: &mut Window, cx: &mut Context<Self>) {
         // Selections are by index here; keep them on the same items.
-        let variable = self
-            .selected_variable
-            .and_then(|i| self.class_variables.get(i))
-            .map(|v| v.id.clone());
-        let event = self
-            .selected_event
-            .and_then(|i| self.local_event_defs.get(i))
-            .map(|d| d.uid.clone());
-        let subgraph = self
-            .selected_macro
-            .and_then(|i| self.subgraphs.get(i))
-            .map(|s| s.id.clone());
-        let component = self
-            .selected_prefab_component
-            .and_then(|i| self.prefab_asset.components.get(i))
-            .map(|c| c.slot_id.clone());
+        let selected = self.selected_items();
         let old_events = self.local_event_defs.clone();
         let old_subgraphs = self.subgraphs.clone();
 
@@ -168,18 +153,7 @@ impl SharedModel for BlueprintEditorPanel {
             self.take_prefab(prefab);
         }
 
-        self.selected_variable =
-            variable.and_then(|id| self.class_variables.iter().position(|v| v.id == id));
-        self.selected_event =
-            event.and_then(|uid| self.local_event_defs.iter().position(|d| d.uid == uid));
-        self.selected_macro =
-            subgraph.and_then(|id| self.subgraphs.iter().position(|s| s.id == id));
-        self.selected_prefab_component = component.and_then(|id| {
-            self.prefab_asset
-                .components
-                .iter()
-                .position(|c| c.slot_id == id)
-        });
+        self.select_items(selected);
 
         self.refresh_definition_inputs(&old_events, &old_subgraphs, window, cx);
         self.is_dirty = true;
@@ -291,41 +265,11 @@ impl BlueprintEditorPanel {
                 taken.push(subgraph);
             }
         }
-        let removed: Vec<String> = self
-            .subgraphs
-            .iter()
-            .filter(|old| !taken.iter().any(|new| new.id == old.id))
-            .map(|old| old.id.clone())
-            .collect();
         self.subgraphs = taken;
 
-        if !removed.is_empty() {
-            let active = self
-                .open_tabs
-                .get(self.active_tab_index)
-                .map(|tab| tab.id.clone());
-            self.open_tabs.retain(|tab| !removed.contains(&tab.id));
-            self.active_tab_index = active
-                .and_then(|id| self.open_tabs.iter().position(|tab| tab.id == id))
-                .unwrap_or(0);
-            self.graph_workspace_tabs_dirty = true;
-        }
+        self.close_tabs_without_macro();
+        self.name_macro_tabs(cx);
         for subgraph in self.subgraphs.clone() {
-            if let Some(tab) = self
-                .open_tabs
-                .iter_mut()
-                .find(|tab| tab.id == subgraph.id && !tab.is_library_macro)
-            {
-                tab.name = subgraph.name.clone();
-            }
-            if let Some(canvas) = self.canvas_of(&subgraph.id).cloned() {
-                canvas.update(cx, |canvas, cx| {
-                    if canvas.name != subgraph.name {
-                        canvas.name = subgraph.name.clone();
-                        cx.notify();
-                    }
-                });
-            }
             if let Some(model) = graphs.and_then(|g| g.get(&subgraph.id)) {
                 self.take_graph(&subgraph.id, model, window, cx);
             }
@@ -362,7 +306,7 @@ impl BlueprintEditorPanel {
 
     /// Shows others' names and types in the inputs that edit definitions, a
     /// focused one too, so that leaving it does not write the old text back.
-    fn refresh_definition_inputs(
+    pub(crate) fn refresh_definition_inputs(
         &mut self,
         old_events: &[EventDefinition],
         old_subgraphs: &[SubGraph],

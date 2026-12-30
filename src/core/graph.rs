@@ -4,7 +4,7 @@
 //! owned by each tab's canvas); nothing here models nodes or wires.
 
 /// A single field in an event definition.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CustomEventField {
     pub name: String,
     pub type_name: String,
@@ -13,7 +13,7 @@ pub struct CustomEventField {
 /// Shared definition for a custom event, stored at the panel level (mirrors
 /// how macros are stored).  The On node and all Dispatch nodes derive their
 /// pins from this definition.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct EventDefinition {
     pub uid: String,
     pub name: String,

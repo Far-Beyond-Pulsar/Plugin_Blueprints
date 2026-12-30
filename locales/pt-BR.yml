@@ -95,6 +95,16 @@ Blueprint.Undo.RemoveComponent: Remover componente
 Blueprint.Undo.EnableComponent: Ativar componente
 Blueprint.Undo.DisableComponent: Desativar componente
 Blueprint.Undo.ArrangeComponents: Organizar componentes
+Blueprint.Undo.AddVariable: "Adicionar variável"
+Blueprint.Undo.EditVariable: "Editar variável"
+Blueprint.Undo.RemoveVariable: "Remover variável"
+Blueprint.Undo.AddEvent: "Adicionar evento"
+Blueprint.Undo.RemoveEvent: "Remover evento"
+Blueprint.Undo.AddMacro: "Adicionar macro"
+Blueprint.Undo.EditMacro: "Editar macro"
+Blueprint.Undo.RemoveMacro: "Remover macro"
+Blueprint.Undo.ArrangeMacros: "Organizar macros"
+Blueprint.Undo.RemoveCollapsed: "Remover grafo recolhido"
 Blueprint.Viewport.Move: Mover (W)
 Blueprint.Viewport.Rotate: Girar (E)
 Blueprint.Viewport.Scale: Escalar (R)

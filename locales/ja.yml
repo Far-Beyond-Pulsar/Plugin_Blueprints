@@ -95,6 +95,16 @@ Blueprint.Undo.RemoveComponent: コンポーネントを削除
 Blueprint.Undo.EnableComponent: コンポーネントを有効化
 Blueprint.Undo.DisableComponent: コンポーネントを無効化
 Blueprint.Undo.ArrangeComponents: コンポーネントを並べ替え
+Blueprint.Undo.AddVariable: "変数を追加"
+Blueprint.Undo.EditVariable: "変数を編集"
+Blueprint.Undo.RemoveVariable: "変数を削除"
+Blueprint.Undo.AddEvent: "イベントを追加"
+Blueprint.Undo.RemoveEvent: "イベントを削除"
+Blueprint.Undo.AddMacro: "マクロを追加"
+Blueprint.Undo.EditMacro: "マクロを編集"
+Blueprint.Undo.RemoveMacro: "マクロを削除"
+Blueprint.Undo.ArrangeMacros: "マクロを並べ替え"
+Blueprint.Undo.RemoveCollapsed: "折りたたまれたグラフを削除"
 Blueprint.Viewport.Move: 移動 (W)
 Blueprint.Viewport.Rotate: 回転 (E)
 Blueprint.Viewport.Scale: 拡大縮小 (R)

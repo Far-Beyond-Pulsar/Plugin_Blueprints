@@ -10,6 +10,7 @@
 use super::types::{ClassVariable, TypeItem, VariableDrag};
 use crate::editor::graph_canvas_panel::GraphCanvasPanel;
 use crate::editor::panel::BlueprintEditorPanel;
+use crate::features::undo::class::{EditedValue, Part};
 use gpui::*;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -63,23 +64,29 @@ impl BlueprintEditorPanel {
             .unwrap_or_else(|| "i32".to_string());
 
         if !name.is_empty() {
-            let variable = ClassVariable {
-                id: uuid::Uuid::new_v4().to_string(),
-                description: String::new(),
-                name,
-                var_type: selected_type,
-                default_value: None,
-                replicated: Default::default(),
-                on_change: None,
-            };
-            self.class_variables.push(variable);
-
-            if let Err(e) = self.save_variables_to_class() {
-                eprintln!("Failed to save variables: {}", e);
-            }
+            let variable = Self::new_variable(name, selected_type);
+            self.add_variable(variable, cx);
         }
         self.is_creating_variable = false;
         cx.notify();
+    }
+
+    pub(crate) fn new_variable(name: String, var_type: String) -> ClassVariable {
+        ClassVariable {
+            id: uuid::Uuid::new_v4().to_string(),
+            description: String::new(),
+            name,
+            var_type,
+            default_value: None,
+            replicated: Default::default(),
+            on_change: None,
+        }
+    }
+
+    pub(crate) fn add_variable(&mut self, variable: ClassVariable, cx: &mut Context<Self>) {
+        self.change_variables("Blueprint.Undo.AddVariable", None, cx, |variables| {
+            variables.push(variable)
+        });
     }
 
     /// Change the variable with this id.
@@ -89,11 +96,23 @@ impl BlueprintEditorPanel {
         edit: impl FnOnce(&mut ClassVariable),
         cx: &mut Context<Self>,
     ) {
-        let Some(variable) = self.class_variables.iter_mut().find(|v| v.id == id) else {
-            return;
-        };
-        edit(variable);
-        self.is_dirty = true;
+        self.change_variables("Blueprint.Undo.EditVariable", None, cx, |variables| {
+            if let Some(variable) = variables.iter_mut().find(|v| v.id == id) {
+                edit(variable);
+            }
+        });
+    }
+
+    fn change_variables(
+        &mut self,
+        label: &'static str,
+        value: Option<EditedValue>,
+        cx: &mut Context<Self>,
+        change: impl FnOnce(&mut Vec<ClassVariable>),
+    ) {
+        self.edit_class(label, value, &[Part::Variables], cx, |panel| {
+            change(&mut panel.class_variables)
+        });
         if let Err(e) = self.save_variables_to_class() {
             tracing::error!("Failed to save variables: {e}");
         }
@@ -123,24 +142,28 @@ impl BlueprintEditorPanel {
             return;
         };
         let value = (!text.is_empty()).then(|| text.to_owned());
-        if self
-            .class_variables
-            .iter()
-            .any(|v| v.id == id && v.default_value != value)
-        {
-            self.edit_variable(&id, |variable| variable.default_value = value, cx);
+        let changed = |v: &ClassVariable| v.id == id && v.default_value != value;
+        if self.class_variables.iter().any(changed) {
+            let edited = EditedValue {
+                of: (id.clone(), "default_value".to_owned()),
+                typed: true,
+            };
+            let label = "Blueprint.Undo.EditVariable";
+            self.change_variables(label, Some(edited), cx, |variables| {
+                if let Some(variable) = variables.iter_mut().find(|v| v.id == id) {
+                    variable.default_value = value;
+                }
+            });
         }
     }
 
     /// Remove a variable
     pub fn remove_variable(&mut self, name: &str, cx: &mut Context<Self>) {
-        self.class_variables.retain(|v| v.name != name);
-
-        if let Err(e) = self.save_variables_to_class() {
-            eprintln!("Failed to save variables: {}", e);
-        }
-
-        cx.notify();
+        let selected = self.selected_items();
+        self.change_variables("Blueprint.Undo.RemoveVariable", None, cx, |variables| {
+            variables.retain(|v| v.name != name)
+        });
+        self.select_items(selected);
     }
 
     /// The project's structs and enums, as the Add menu has them.
