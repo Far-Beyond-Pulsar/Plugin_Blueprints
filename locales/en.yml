@@ -140,6 +140,9 @@ Blueprint.Properties.Replicated: Replicated
 Blueprint.Properties.ReplicatedOff: "Off"
 Blueprint.Properties.ReplicatedEveryone: To everyone
 Blueprint.Properties.ReplicatedOwner: To its owner
+Blueprint.Properties.Saved: Saved with the game
+Blueprint.Properties.SavedYes: "Yes"
+Blueprint.Properties.SavedNo: "No"
 Blueprint.Properties.OnChange: When it changes
 Blueprint.Properties.OnChangeNothing: Nothing
 Blueprint.Properties.Multiplayer: Multiplayer
@@ -418,3 +421,23 @@ Blueprint.Palette.CustomEvents: "Custom Events"
 "Blueprint Editor": "Blueprint Editor"
 "Visual scripting editor for creating blueprint classes": "Visual scripting editor for creating blueprint classes"
 "Compiling": "Compiling"
+
+# Struct and enum editor
+Blueprint.Types.StructFile: "Struct"
+Blueprint.Types.EnumFile: "Enum"
+Blueprint.Types.EditorTitle: "Type Editor"
+Blueprint.Types.Name: "Name"
+Blueprint.Types.Default: "Default value"
+Blueprint.Types.Struct: "Struct"
+Blueprint.Types.Enum: "Enum"
+Blueprint.Types.AddField: "Add field"
+Blueprint.Types.AddVariant: "Add variant"
+Blueprint.Types.NoFields: "No fields yet"
+Blueprint.Types.NoFieldsNext: "Press Add field to make one."
+Blueprint.Types.NoVariants: "No variants yet"
+Blueprint.Types.NoVariantsNext: "Press Add variant to make one."
+Blueprint.Types.Save: "Save"
+Blueprint.Types.Payloads: "This enum has variants that carry data, which the editor cannot edit yet. Edit the file as text."
+Blueprint.Types.BadName: "\"%{name}\" is not a name: use letters, digits and _, starting with a letter."
+Blueprint.Types.Taken: "The engine already has a type called %{name}. Choose another name."
+Blueprint.Types.Twice: "\"%{name}\" is used twice. Give each row its own name."

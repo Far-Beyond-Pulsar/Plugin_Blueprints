@@ -20,6 +20,9 @@ pub struct ClassVariable {
     /// The custom event (its uid) that runs when the value changed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on_change: Option<String>,
+    /// A saved game leaves it out.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dont_save: bool,
 }
 
 fn new_variable_id() -> String {

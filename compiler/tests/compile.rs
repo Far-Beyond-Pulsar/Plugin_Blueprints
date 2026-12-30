@@ -6,7 +6,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use blueprint_compiler::{compile, ClassSource, Diagnostic, VariableSource};
+use blueprint_compiler::user_types::UserTypes;
+use blueprint_compiler::{compile, compile_with_types, ClassSource, Diagnostic, VariableSource};
 use graphy::{
     Connection, ConnectionType, DataType, GraphDescription, NodeInstance, Pin, PinInstance,
     PinType, Position,
@@ -14,9 +15,10 @@ use graphy::{
 use pulsar_reflection::Reflectable;
 use pulsar_scenedb::{component_methods, Entity, World};
 use pulsar_script_vm::{
-    script_component, Budget, Host, Instance, NativeFn, NativeRegistry, Program, Value, Vm,
+    script_component, Budget, Host, Instance, Module, NativeFn, NativeRegistry, Program, Value, Vm,
 };
 use serde_json::json;
+use ui_types_common::{EnumAsset, StructAsset};
 
 // ---- a tiny graph builder -------------------------------------------------
 
@@ -3560,4 +3562,171 @@ mod replication {
         let away = wrong(open("bool", "door-moved"), vec![], server);
         assert!(away.contains("another machine"), "{away}");
     }
+}
+
+// ---- structs and enums ----------------------------------------------------
+
+fn item_types() -> UserTypes {
+    let item: StructAsset = serde_json::from_value(json!({
+        "schemaVersion": 1, "typeKind": "struct", "name": "Item", "displayName": "Item",
+        "fields": [
+            // Declared out of slot order: the tuple follows the slots.
+            { "name": "label", "type": { "kind": "Primitive", "name": "String" }, "slot": 1 },
+            { "name": "damage", "type": { "kind": "Primitive", "name": "i64" }, "slot": 0, "default": 10 },
+            { "name": "rarity", "type": { "kind": "Path", "path": "Rarity" }, "slot": 2 },
+        ],
+    }))
+    .expect("struct");
+    let rarity: EnumAsset = serde_json::from_value(json!({
+        "schemaVersion": 1, "typeKind": "enum", "name": "Rarity", "displayName": "Rarity",
+        "variants": [ { "name": "Common", "value": 3 }, { "name": "Rare", "value": 5 } ],
+    }))
+    .expect("enum");
+    let (types, problems) = UserTypes::new(&[item], &[rarity]);
+    assert_eq!(problems, Vec::<String>::new());
+    types
+}
+
+fn compile_typed(graph: &Graph, variables: &[VariableSource]) -> Result<Run, Vec<Diagnostic>> {
+    let registry = natives();
+    let g = graph.build();
+    let module = compile_with_types(
+        &ClassSource {
+            name: "Test",
+            graph: &g,
+            variables,
+            events: &[],
+            known_events: &[],
+            version: 0,
+        },
+        &registry,
+        &item_types(),
+    )?;
+    // The module is what a packaged game reads.
+    let module = Module::decode(&module.to_binary()).expect("decode");
+    let program = Program::link(Arc::new(module), &registry).expect("link");
+    let mut world = World::new();
+    let entity = world.spawn();
+    Ok(Run {
+        program,
+        world,
+        entity,
+        vm: Vm::new(),
+    })
+}
+
+#[test]
+fn a_struct_variable_starts_with_the_field_defaults_in_slot_order() {
+    let mut g = Graph::default();
+    g.event("bp", "begin_play");
+    let run = compile_typed(&g, &[var("item", "Item", None)]).unwrap_or_else(|d| panic!("{d:?}"));
+    let i = run.program.instantiate();
+    assert_eq!(
+        run.var(&i, "item"),
+        Value::tuple(vec![Value::Int(10), Value::from(""), Value::Int(3)])
+    );
+}
+
+#[test]
+fn make_break_and_switch_run() {
+    let mut g = Graph::default();
+    g.event("bp", "begin_play")
+        .node(
+            "make",
+            "struct::make::Item",
+            &[
+                P::In("label", "String"),
+                P::In("damage", "i64"),
+                P::In("rarity", "Rarity"),
+                P::Out("result", "Item"),
+            ],
+        )
+        .node(
+            "rare",
+            "enum::value::Rarity::Rare",
+            &[P::Out("result", "Rarity")],
+        )
+        .set_var("set_item", "item", "Item")
+        .node(
+            "break",
+            "struct::break::Item",
+            &[
+                P::In("value", "Item"),
+                P::Out("label", "String"),
+                P::Out("damage", "i64"),
+                P::Out("rarity", "Rarity"),
+            ],
+        )
+        .get_var("get_item", "item", "Item")
+        .set_var("set_count", "count", "i64")
+        .node(
+            "switch",
+            "enum::switch::Rarity",
+            &[
+                P::ExecIn,
+                P::In("value", "Rarity"),
+                P::ExecOut("Common"),
+                P::ExecOut("Rare"),
+                P::ExecOut("Default"),
+            ],
+        )
+        .log("common", "common")
+        .log("rare_log", "rare");
+    g.prop("make", "label", json!("sword"))
+        .data("rare", "result", "make", "rarity")
+        .data("make", "result", "set_item", "value")
+        .data("get_item", "value", "break", "value")
+        .data("break", "damage", "set_count", "value")
+        .data("break", "rarity", "switch", "value")
+        .exec("bp", "Body", "set_item")
+        .exec("set_item", "exec_out", "set_count")
+        .exec("set_count", "exec_out", "switch")
+        .exec("switch", "Common", "common")
+        .exec("switch", "Rare", "rare_log");
+    let mut vars = log_vars();
+    vars.push(var("item", "Item", None));
+    let mut run = compile_typed(&g, &vars).unwrap_or_else(|d| panic!("{d:?}"));
+    let mut i = run.program.instantiate();
+    run.call(&mut i, "begin_play", &[]);
+    // The unwired `damage` took the field's default.
+    assert_eq!(run.var(&i, "count"), Value::Int(10));
+    assert_eq!(run.var(&i, "log"), Value::from("rare"));
+}
+
+#[test]
+fn another_type_cannot_be_wired_in_and_a_gone_variant_is_reported() {
+    let mut g = Graph::default();
+    g.event("bp", "begin_play")
+        .set_var("set", "count", "i64")
+        .node(
+            "rare",
+            "enum::value::Rarity::Rare",
+            &[P::Out("result", "Rarity")],
+        )
+        .node(
+            "switch",
+            "enum::switch::Rarity",
+            &[P::ExecIn, P::In("value", "Rarity"), P::ExecOut("Epic")],
+        )
+        .log("epic", "epic");
+    g.data("rare", "result", "set", "value")
+        .exec("bp", "Body", "set")
+        .exec("set", "exec_out", "switch")
+        .exec("switch", "Epic", "epic");
+    let messages: Vec<String> = compile_typed(&g, &log_vars())
+        .err()
+        .expect("compile should fail")
+        .into_iter()
+        .map(|d| d.message)
+        .collect();
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("another struct or enum")),
+        "{messages:?}"
+    );
+    assert!(
+        messages.iter().any(|m| m.contains("no variant `Epic`")),
+        "{messages:?}"
+    );
 }
