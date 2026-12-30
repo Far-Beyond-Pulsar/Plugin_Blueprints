@@ -35,7 +35,8 @@
 //! - **`native::<name>`** calls any registered native (component and
 //!   value-type methods, accessors, the VM stdlib): inputs are pins named
 //!   after its parameters, `inout` parameters come back out on the output
-//!   pin of the same name, the return value is `result`, and an
+//!   pin of the same name, the return value is `result` or the pins the
+//!   native's `outputs` attribute names ([`palette::return_pins`]), and an
 //!   unconnected method receiver means this entity's component.
 //! - **Component nodes**: `comp_get_prop::C::p`, `comp_set_prop::C::p`,
 //!   `comp_call::C::m` and `get_component_ref::C[::index]` call the natives
@@ -368,6 +369,23 @@ impl Func {
     fn reg(&mut self, ty: Type) -> Reg {
         self.registers.push(ty);
         (self.registers.len() - 1) as Reg
+    }
+
+    /// Move the outputs of pure `node` from the function-wide map into the
+    /// memo of the node being compiled: a pure node is computed again for
+    /// each node that reads it.
+    fn outputs_to_memo(&mut self, node: &str) {
+        let pins: Vec<PinKey> = self
+            .outputs
+            .keys()
+            .filter(|(n, _)| n == node)
+            .cloned()
+            .collect();
+        for pin in pins {
+            if let Some(reg) = self.outputs.remove(&pin) {
+                self.memo.insert(pin, reg);
+            }
+        }
     }
 
     fn ty(&self, reg: Reg) -> &Type {
@@ -1642,40 +1660,29 @@ impl<'a> Compiler<'a> {
                 .unwrap_or_else(|| name.clone());
             args.push(self.input(f, node, &pin, &param.ty)?);
         }
-        let split_outputs = match (&native.sig.ret, native.attr("outputs")) {
-            (Type::Tuple(types), Some(labels)) => {
-                let labels: Vec<_> = labels.split(',').map(str::trim).collect();
-                (labels.len() == types.len()).then_some((labels, types))
-            }
-            _ => None,
-        };
-        if let Some((labels, types)) = split_outputs {
+        if let Some(pins) = palette::split_outputs(&native) {
             let tuple = f.reg(native.sig.ret.clone());
             self.call_with_signature(f, &native.name, args, Some(tuple), native.sig.clone());
-            let mut requested = None;
-            for (index, (label, ty)) in labels.iter().zip(types).enumerate() {
-                let output = self.output_reg(f, id, label, ty.clone());
-                f.emit(Instr::Collection {
-                    op: CollOp::TupleGet(index as u32),
-                    dst: output,
-                    args: vec![tuple],
-                });
-                if requested_pin == Some(*label) {
-                    requested = Some(output);
-                }
-            }
-            requested.or_else(|| {
-                requested_pin.is_none().then(|| {
-                    labels
-                        .first()
-                        .map(|label| self.output_reg(f, id, label, types[0].clone()))
-                })?
-            })
+            self.split_tuple(f, id, tuple, &pins);
+            let pin = requested_pin.or(pins.first().map(|(label, _)| *label))?;
+            f.outputs.get(&(id.to_owned(), pin.to_owned())).copied()
         } else {
             let dst = (native.sig.ret != Type::Unit)
                 .then(|| self.output_reg(f, id, "result", native.sig.ret.clone()));
             self.call_with_signature(f, &native.name, args, dst, native.sig.clone());
             dst
+        }
+    }
+
+    /// Copy each element of `tuple` to the output pin `pins` names for it.
+    fn split_tuple(&mut self, f: &mut Func, node: &str, tuple: Reg, pins: &[(&str, &Type)]) {
+        for (index, (label, ty)) in pins.iter().enumerate() {
+            let output = self.output_reg(f, node, label, (*ty).clone());
+            f.emit(Instr::Collection {
+                op: CollOp::TupleGet(index as u32),
+                dst: output,
+                args: vec![tuple],
+            });
         }
     }
 
@@ -1711,7 +1718,8 @@ impl<'a> Compiler<'a> {
     /// parameters. A method's unconnected receiver (`self`) is this entity's
     /// component, or the type's default value. `inout` parameters are
     /// passed as copies and come back out on the output pin of the same
-    /// name; the return value is `result`.
+    /// name; the return value is `result`, and a tuple with named elements
+    /// is also on a pin for each.
     fn native_call(&mut self, f: &mut Func, node: &'a NodeInstance, name: &str) -> Option<()> {
         let id = node.id.as_str();
         let Some(native) = self.natives.get(name).cloned() else {
@@ -1748,6 +1756,9 @@ impl<'a> Compiler<'a> {
         let dst = (native.sig.ret != Type::Unit)
             .then(|| self.output_reg(f, id, "result", native.sig.ret.clone()));
         self.call(f, name, args, dst);
+        if let (Some(tuple), Some(pins)) = (dst, palette::split_outputs(&native)) {
+            self.split_tuple(f, id, tuple, &pins);
+        }
         Some(())
     }
 
@@ -2738,36 +2749,42 @@ impl<'a> Compiler<'a> {
                 self.error(Some(id), format!("`{name}` is not available to scripts"));
                 return None;
             };
+            let returned = palette::return_pins(&native);
+            // One named return value is the same value as `result`, the
+            // name graphs saved before the pin had its own still use.
+            let pin = match returned.as_slice() {
+                [(label, ty)] if *label == pin && **ty == native.sig.ret => "result",
+                _ => pin,
+            };
             let pin_ty = if pin == "result" && native.sig.ret != Type::Unit {
-                native.sig.ret.clone()
+                Some(&native.sig.ret)
             } else {
-                match native
-                    .param_names
+                returned
                     .iter()
-                    .zip(&native.sig.params)
-                    .find(|(n, p)| *n == pin && p.inout)
-                {
-                    Some((_, param)) => param.ty.clone(),
-                    None => {
-                        self.error(Some(id), format!("`{name}` has no output `{pin}`"));
-                        return None;
-                    }
-                }
+                    .find(|(label, _)| *label == pin)
+                    .map(|(_, ty)| *ty)
+                    .or_else(|| {
+                        native
+                            .param_names
+                            .iter()
+                            .zip(&native.sig.params)
+                            .find(|(n, p)| *n == pin && p.inout)
+                            .map(|(_, param)| &param.ty)
+                    })
+            };
+            let Some(pin_ty) = pin_ty.cloned() else {
+                self.error(Some(id), format!("`{name}` has no output `{pin}`"));
+                return None;
             };
             if node_has_exec_input(node) {
                 // Impure: the value from its last execution.
                 self.output_reg(f, id, pin, pin_ty)
             } else {
                 self.native_call(f, node, name)?;
-                // Pure: recomputed per consuming node, so move its outputs
-                // from the function-wide map into this node's memo.
-                let outputs: Vec<PinKey> =
-                    f.outputs.keys().filter(|(n, _)| n == id).cloned().collect();
-                for out in outputs {
-                    let reg = f.outputs.remove(&out).expect("listed");
-                    f.memo.insert(out, reg);
-                }
-                *f.memo.get(&key).expect("native_call defines every output")
+                f.outputs_to_memo(id);
+                *f.memo
+                    .get(&(id.to_owned(), pin.to_owned()))
+                    .expect("native_call defines every output")
             }
         } else if builtin_event(ty).is_some() || self.is_custom_event(node) {
             self.error(
@@ -2781,12 +2798,15 @@ impl<'a> Compiler<'a> {
             match native {
                 Some(native) if node_has_exec_input(node) => {
                     // Impure: the value from its last execution.
-                    self.output_reg(f, id, pin, native.sig.ret.clone())
+                    let ty = palette::split_outputs(&native)
+                        .and_then(|pins| pins.into_iter().find(|(label, _)| *label == pin))
+                        .map_or(&native.sig.ret, |(_, ty)| ty);
+                    self.output_reg(f, id, pin, ty.clone())
                 }
                 Some(_) => {
                     let reg = self.std_call_expected(f, node, None, Some(pin))?;
                     // Pure results are recomputed per consuming node.
-                    f.outputs.remove(&key);
+                    f.outputs_to_memo(id);
                     reg
                 }
                 None if self.natives.generic(&native_name).is_some()
@@ -2799,7 +2819,7 @@ impl<'a> Compiler<'a> {
                     let Some(reg) = self.std_call_expected(f, node, None, Some(pin)) else {
                         return None;
                     };
-                    f.outputs.remove(&key);
+                    f.outputs_to_memo(id);
                     reg
                 }
                 None => {

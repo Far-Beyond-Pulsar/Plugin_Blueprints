@@ -72,7 +72,7 @@ pub fn ensure_class_id(class_dir: &std::path::Path) -> Result<String, String> {
     let id = uuid::Uuid::new_v4().to_string();
     meta.insert("class_id".into(), serde_json::Value::String(id.clone()));
     let text = serde_json::to_string_pretty(&meta).map_err(|e| e.to_string())?;
-    engine_fs::virtual_fs::write_file(&path, text.as_bytes())
+    engine_fs::virtual_fs::save_file(&path, text.as_bytes())
         .map_err(|e| rust_i18n::t!("Blueprint.Error.WriteClassJson", e = e).into_owned())?;
     Ok(id)
 }

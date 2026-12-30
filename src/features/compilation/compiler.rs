@@ -313,7 +313,7 @@ impl RustExport {
 
         // Write all events into a single file
         let events_file = events_dir.join("events.rs");
-        engine_fs::virtual_fs::write_file(&events_file, generated.as_bytes()).map_err(|e| {
+        engine_fs::virtual_fs::save_file(&events_file, generated.as_bytes()).map_err(|e| {
             rust_i18n::t!(
                 "Blueprint.Compile.WriteFailed",
                 file = "events.rs",
@@ -337,7 +337,7 @@ impl RustExport {
             version
         );
         let mod_path = events_dir.join("mod.rs");
-        engine_fs::virtual_fs::write_file(&mod_path, mod_content.as_bytes()).map_err(|e| {
+        engine_fs::virtual_fs::save_file(&mod_path, mod_content.as_bytes()).map_err(|e| {
             rust_i18n::t!(
                 "Blueprint.Compile.WriteFailed",
                 file = "mod.rs",
@@ -359,7 +359,7 @@ impl RustExport {
              pub mod events;\n\
              pub use events::*;\n"
         );
-        engine_fs::virtual_fs::write_file(&class_mod, class_mod_content.as_bytes()).map_err(
+        engine_fs::virtual_fs::save_file(&class_mod, class_mod_content.as_bytes()).map_err(
             |e| {
                 rust_i18n::t!(
                     "Blueprint.Error.WriteClassModule",
@@ -382,7 +382,7 @@ impl RustExport {
                 } else {
                     format!("{}\n{}\n", existing.trim_end(), mod_decl)
                 };
-                engine_fs::virtual_fs::write_file(&classes_mod, updated.as_bytes()).map_err(
+                engine_fs::virtual_fs::save_file(&classes_mod, updated.as_bytes()).map_err(
                     |e| rust_i18n::t!("Blueprint.Error.UpdateClasses", e = e).into_owned(),
                 )?;
             }

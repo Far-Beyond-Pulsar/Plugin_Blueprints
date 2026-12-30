@@ -244,7 +244,7 @@ pub(crate) fn write_vars_file(
     let json = serde_json::to_string_pretty(variables)
         .map_err(|e| rust_i18n::t!("Blueprint.Error.SerializeVariables", e = e).into_owned())?;
 
-    engine_fs::virtual_fs::write_file(&vars_file, json.as_bytes())
+    engine_fs::virtual_fs::save_file(&vars_file, json.as_bytes())
         .map_err(|e| rust_i18n::t!("Blueprint.Error.WriteVarsSave", e = e).into_owned())?;
 
     Ok(())
@@ -337,7 +337,7 @@ pub(crate) fn write_vars_module(
     }
 
     let vars_mod_file = vars_dir.join("mod.rs");
-    engine_fs::virtual_fs::write_file(&vars_mod_file, code.as_bytes())
+    engine_fs::virtual_fs::save_file(&vars_mod_file, code.as_bytes())
         .map_err(|e| rust_i18n::t!("Blueprint.Error.WriteVarsModule", e = e).into_owned())?;
 
     Ok(())
