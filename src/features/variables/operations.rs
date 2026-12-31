@@ -26,7 +26,8 @@ impl BlueprintEditorPanel {
                 .placeholder(rust_i18n::t!("Blueprint.Variables.NamePlaceholder").to_string())
         });
 
-        let available_types = self.get_available_types();
+        let mut available_types = self.get_available_types();
+        available_types.extend(self.user_type_names());
         let type_items: Vec<TypeItem> = available_types
             .into_iter()
             .map(|type_str| TypeItem::new(type_str))
@@ -78,6 +79,7 @@ impl BlueprintEditorPanel {
             var_type,
             default_value: None,
             replicated: Default::default(),
+            dont_save: false,
             on_change: None,
         }
     }
@@ -165,6 +167,23 @@ impl BlueprintEditorPanel {
         self.select_items(selected);
     }
 
+    /// The project's structs and enums, as the Add menu has them.
+    fn user_type_names(&self) -> Vec<String> {
+        let data = self.profile_data.read().unwrap_or_else(|e| e.into_inner());
+        let mut names: Vec<String> = data
+            .slow_definitions
+            .keys()
+            .filter_map(|id| {
+                let rest = id
+                    .strip_prefix(blueprint_compiler::user_types::BREAK_PREFIX)
+                    .or_else(|| id.strip_prefix(blueprint_compiler::user_types::SWITCH_PREFIX))?;
+                Some(rest.to_owned())
+            })
+            .collect();
+        names.sort();
+        names
+    }
+
     /// Get available types from the blueprint metadata provider
     pub fn get_available_types(&self) -> Vec<String> {
         let mut types: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -236,12 +255,15 @@ pub(crate) fn save_variables_unless_saved_since(
     write_vars_file(class_path, variables)
 }
 
-fn write_vars_file(class_path: &Path, variables: &[ClassVariable]) -> Result<(), String> {
+pub(crate) fn write_vars_file(
+    class_path: &Path,
+    variables: &[ClassVariable],
+) -> Result<(), String> {
     let vars_file = class_path.join("vars_save.json");
     let json = serde_json::to_string_pretty(variables)
         .map_err(|e| rust_i18n::t!("Blueprint.Error.SerializeVariables", e = e).into_owned())?;
 
-    engine_fs::virtual_fs::write_file(&vars_file, json.as_bytes())
+    engine_fs::virtual_fs::save_file(&vars_file, json.as_bytes())
         .map_err(|e| rust_i18n::t!("Blueprint.Error.WriteVarsSave", e = e).into_owned())?;
 
     Ok(())
@@ -334,7 +356,7 @@ pub(crate) fn write_vars_module(
     }
 
     let vars_mod_file = vars_dir.join("mod.rs");
-    engine_fs::virtual_fs::write_file(&vars_mod_file, code.as_bytes())
+    engine_fs::virtual_fs::save_file(&vars_mod_file, code.as_bytes())
         .map_err(|e| rust_i18n::t!("Blueprint.Error.WriteVarsModule", e = e).into_owned())?;
 
     Ok(())

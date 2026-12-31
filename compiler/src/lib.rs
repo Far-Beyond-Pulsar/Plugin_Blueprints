@@ -32,10 +32,15 @@
 //!   impure nodes' outputs keep the value from their last execution.
 //! - **Variables**: `get_<name>` / `set_<name>` load and store instance
 //!   variables.
+//! - **Structs and enums** of the project ([`user_types`]):
+//!   `struct::make::<Name>` and `struct::break::<Name>` pack and unpack a
+//!   struct's fields, `enum::value::<Name>::<Variant>` is a variant and
+//!   `enum::switch::<Name>` runs the exec output of the variant it is given.
 //! - **`native::<name>`** calls any registered native (component and
 //!   value-type methods, accessors, the VM stdlib): inputs are pins named
 //!   after its parameters, `inout` parameters come back out on the output
-//!   pin of the same name, the return value is `result`, and an
+//!   pin of the same name, the return value is `result` or the pins the
+//!   native's `outputs` attribute names ([`palette::return_pins`]), and an
 //!   unconnected method receiver means this entity's component.
 //! - **Component nodes**: `comp_get_prop::C::p`, `comp_set_prop::C::p`,
 //!   `comp_call::C::m` and `get_component_ref::C[::index]` call the natives
@@ -70,6 +75,7 @@
 
 pub mod authored;
 pub mod palette;
+pub mod user_types;
 
 use std::collections::{HashMap, HashSet};
 
@@ -81,6 +87,9 @@ use pulsar_script_vm::{
     TypeRegistry, UnOp, Variable, Watched, REMOTE_NATIVE,
 };
 use serde_json::Value as Json;
+use user_types::{
+    UserTypes, BREAK_PREFIX, MAKE_PREFIX, SWITCH_DEFAULT, SWITCH_PREFIX, VALUE_PREFIX,
+};
 
 /// Prefix of the hidden per-slot handle variables a module declares (one per
 /// component slot its graph uses): `__slot:<slot uuid>`. The engine fills
@@ -133,6 +142,8 @@ pub struct VariableSource {
     pub replicate: Option<ReplicateTo>,
     /// The custom event ([`EventSource::uid`]) that runs when it changed.
     pub on_change: Option<String>,
+    /// A saved game leaves it out.
+    pub dont_save: bool,
 }
 
 /// A custom event the class declares (the editor's event definitions).
@@ -253,7 +264,16 @@ pub fn compile(
     source: &ClassSource<'_>,
     natives: &NativeRegistry,
 ) -> Result<Module, Vec<Diagnostic>> {
-    let mut c = Compiler::new(source, natives);
+    compile_with_types(source, natives, &UserTypes::default())
+}
+
+/// [`compile`] a class that may use the project's structs and enums.
+pub fn compile_with_types(
+    source: &ClassSource<'_>,
+    natives: &NativeRegistry,
+    types: &UserTypes,
+) -> Result<Module, Vec<Diagnostic>> {
+    let mut c = Compiler::new(source, natives, types);
     c.declare_variables();
     c.declare_engine_events();
     c.declare_events();
@@ -370,6 +390,23 @@ impl Func {
         (self.registers.len() - 1) as Reg
     }
 
+    /// Move the outputs of pure `node` from the function-wide map into the
+    /// memo of the node being compiled: a pure node is computed again for
+    /// each node that reads it.
+    fn outputs_to_memo(&mut self, node: &str) {
+        let pins: Vec<PinKey> = self
+            .outputs
+            .keys()
+            .filter(|(n, _)| n == node)
+            .cloned()
+            .collect();
+        for pin in pins {
+            if let Some(reg) = self.outputs.remove(&pin) {
+                self.memo.insert(pin, reg);
+            }
+        }
+    }
+
     fn ty(&self, reg: Reg) -> &Type {
         &self.registers[usize::from(reg)]
     }
@@ -442,6 +479,7 @@ struct Handler {
 struct Compiler<'a> {
     source: &'a ClassSource<'a>,
     natives: &'a NativeRegistry,
+    types: &'a UserTypes,
     module: Module,
     imports: HashMap<String, u32>,
     vars: HashMap<String, (u32, Type)>,
@@ -458,7 +496,7 @@ struct Compiler<'a> {
 }
 
 impl<'a> Compiler<'a> {
-    fn new(source: &'a ClassSource<'a>, natives: &'a NativeRegistry) -> Self {
+    fn new(source: &'a ClassSource<'a>, natives: &'a NativeRegistry, types: &'a UserTypes) -> Self {
         let mut data_in = HashMap::new();
         let mut exec_out: HashMap<PinKey, Vec<String>> = HashMap::new();
         for c in &source.graph.connections {
@@ -480,6 +518,7 @@ impl<'a> Compiler<'a> {
         Self {
             source,
             natives,
+            types,
             module: {
                 let mut module = Module::new(source.name);
                 module.class_version = source.version;
@@ -511,25 +550,27 @@ impl<'a> Compiler<'a> {
 
     fn declare_variables(&mut self) {
         for var in self.source.variables {
-            let Some(ty) = script_type(&var.type_name) else {
-                self.error(
-                    None,
-                    format!(
-                        "variable `{}`: type `{}` is not available to scripts",
-                        var.name, var.type_name
-                    ),
-                );
-                continue;
+            let ty = match self.types.script_type(&var.type_name) {
+                Ok(ty) => ty,
+                Err(why) => {
+                    self.error(None, format!("variable `{}`: {why}", var.name));
+                    continue;
+                }
             };
-            let default = match &var.default {
-                Some(json) => match constant(json, &ty) {
-                    Ok(c) => c,
-                    Err(message) => {
-                        self.error(None, format!("variable `{}` default: {message}", var.name));
-                        None
-                    }
-                },
-                None => None,
+            let default = if self.types.contains(&var.type_name) {
+                self.types
+                    .variable_default(&var.type_name, var.default.as_ref())
+            } else {
+                var.default
+                    .as_ref()
+                    .map_or(Ok(None), |json| constant(json, &ty))
+            };
+            let default = match default {
+                Ok(c) => c,
+                Err(message) => {
+                    self.error(None, format!("variable `{}` default: {message}", var.name));
+                    None
+                }
             };
             self.add_var(&var.name, var.id.clone(), ty, default);
         }
@@ -564,6 +605,9 @@ impl<'a> Compiler<'a> {
             let Some((index, ty)) = self.vars.get(&var.name).cloned() else {
                 continue;
             };
+            if var.dont_save {
+                self.module.unsaved.push(index);
+            }
             if let Some(to) = var.replicate {
                 if ty.can_travel() {
                     let variable = index;
@@ -1642,40 +1686,29 @@ impl<'a> Compiler<'a> {
                 .unwrap_or_else(|| name.clone());
             args.push(self.input(f, node, &pin, &param.ty)?);
         }
-        let split_outputs = match (&native.sig.ret, native.attr("outputs")) {
-            (Type::Tuple(types), Some(labels)) => {
-                let labels: Vec<_> = labels.split(',').map(str::trim).collect();
-                (labels.len() == types.len()).then_some((labels, types))
-            }
-            _ => None,
-        };
-        if let Some((labels, types)) = split_outputs {
+        if let Some(pins) = palette::split_outputs(&native) {
             let tuple = f.reg(native.sig.ret.clone());
             self.call_with_signature(f, &native.name, args, Some(tuple), native.sig.clone());
-            let mut requested = None;
-            for (index, (label, ty)) in labels.iter().zip(types).enumerate() {
-                let output = self.output_reg(f, id, label, ty.clone());
-                f.emit(Instr::Collection {
-                    op: CollOp::TupleGet(index as u32),
-                    dst: output,
-                    args: vec![tuple],
-                });
-                if requested_pin == Some(*label) {
-                    requested = Some(output);
-                }
-            }
-            requested.or_else(|| {
-                requested_pin.is_none().then(|| {
-                    labels
-                        .first()
-                        .map(|label| self.output_reg(f, id, label, types[0].clone()))
-                })?
-            })
+            self.split_tuple(f, id, tuple, &pins);
+            let pin = requested_pin.or(pins.first().map(|(label, _)| *label))?;
+            f.outputs.get(&(id.to_owned(), pin.to_owned())).copied()
         } else {
             let dst = (native.sig.ret != Type::Unit)
                 .then(|| self.output_reg(f, id, "result", native.sig.ret.clone()));
             self.call_with_signature(f, &native.name, args, dst, native.sig.clone());
             dst
+        }
+    }
+
+    /// Copy each element of `tuple` to the output pin `pins` names for it.
+    fn split_tuple(&mut self, f: &mut Func, node: &str, tuple: Reg, pins: &[(&str, &Type)]) {
+        for (index, (label, ty)) in pins.iter().enumerate() {
+            let output = self.output_reg(f, node, label, (*ty).clone());
+            f.emit(Instr::Collection {
+                op: CollOp::TupleGet(index as u32),
+                dst: output,
+                args: vec![tuple],
+            });
         }
     }
 
@@ -1711,7 +1744,8 @@ impl<'a> Compiler<'a> {
     /// parameters. A method's unconnected receiver (`self`) is this entity's
     /// component, or the type's default value. `inout` parameters are
     /// passed as copies and come back out on the output pin of the same
-    /// name; the return value is `result`.
+    /// name; the return value is `result`, and a tuple with named elements
+    /// is also on a pin for each.
     fn native_call(&mut self, f: &mut Func, node: &'a NodeInstance, name: &str) -> Option<()> {
         let id = node.id.as_str();
         let Some(native) = self.natives.get(name).cloned() else {
@@ -1748,6 +1782,9 @@ impl<'a> Compiler<'a> {
         let dst = (native.sig.ret != Type::Unit)
             .then(|| self.output_reg(f, id, "result", native.sig.ret.clone()));
         self.call(f, name, args, dst);
+        if let (Some(tuple), Some(pins)) = (dst, palette::split_outputs(&native)) {
+            self.split_tuple(f, id, tuple, &pins);
+        }
         Some(())
     }
 
@@ -1920,6 +1957,7 @@ impl<'a> Compiler<'a> {
                 }
                 self.cases(f, node, cases, Some("Else"));
             }
+            t if t.starts_with(SWITCH_PREFIX) => self.enum_switch(f, node),
             "switch_on_int" => {
                 if let Some(v) = self.input(f, node, "value", &Type::Int) {
                     let cases = (0..4)
@@ -2488,7 +2526,15 @@ impl<'a> Compiler<'a> {
     /// literal, or the type's default.
     fn input(&mut self, f: &mut Func, node: &'a NodeInstance, pin: &str, ty: &Type) -> Option<Reg> {
         let key = (node.id.clone(), pin.to_owned());
+        let declared = declared_type(&node.inputs, pin);
         if let Some((src_node, src_pin)) = self.data_in.get(&key).cloned() {
+            if !self.same_user_type(declared.as_deref(), &src_node, &src_pin) {
+                self.error(
+                    Some(&node.id),
+                    format!("pin `{pin}` is wired from another struct or enum type"),
+                );
+                return None;
+            }
             let generic_output = self.node(&src_node).is_some_and(|source| {
                 self.natives
                     .generic(&format!("std::{}", source.node_type))
@@ -2503,7 +2549,14 @@ impl<'a> Compiler<'a> {
             return self.coerce(f, &node.id, reg, ty);
         }
         if let Some(json) = node.properties.get(pin) {
-            return match constant(json, ty) {
+            let literal = match declared.as_deref() {
+                // A variant's name, or a struct's JSON text.
+                Some(name) if self.types.contains(name) => {
+                    self.types.variable_default(name, Some(json))
+                }
+                _ => constant(json, ty),
+            };
+            return match literal {
                 Ok(Some(c)) => Some(self.konst(f, c)),
                 Ok(None) => Some(f.reg(ty.clone())),
                 Err(message) => {
@@ -2512,7 +2565,187 @@ impl<'a> Compiler<'a> {
                 }
             };
         }
+        // An enum's zero may be no variant of it, and a struct's fields
+        // have defaults of their own.
+        if let Some(name) = declared.filter(|name| self.types.contains(name)) {
+            match self.types.default_constant(&name) {
+                Ok(Some(c)) => return Some(self.konst(f, c)),
+                Ok(None) => {}
+                Err(message) => self.error(Some(&node.id), message),
+            }
+        }
         Some(f.reg(ty.clone()))
+    }
+
+    /// Whether the wire from `(source, pin)` into a pin declared as
+    /// `target` keeps struct and enum types apart. Their script types
+    /// (tuples and ints) do not.
+    fn same_user_type(&self, target: Option<&str>, source: &str, pin: &str) -> bool {
+        let mut key = (source.to_owned(), pin.to_owned());
+        // Follow reroutes to the pin that has a type. A loop of them ends
+        // the walk; lowering reports it.
+        for _ in 0..self.source.graph.nodes.len() {
+            let Some(node) = self.node(&key.0) else {
+                return true;
+            };
+            if node.node_type != "reroute" {
+                let source = declared_type(&node.outputs, &key.1);
+                return match (target, source.as_deref()) {
+                    (Some(a), Some(b)) => {
+                        a == b || !(self.types.contains(a) || self.types.contains(b))
+                    }
+                    _ => true,
+                };
+            }
+            let next = data_inputs(node)
+                .into_iter()
+                .next()
+                .and_then(|input| self.data_in.get(&(node.id.clone(), input)));
+            let Some(next) = next else {
+                return true;
+            };
+            key = next.clone();
+        }
+        true
+    }
+
+    // ---- structs and enums ----------------------------------------------
+
+    fn make_struct(&mut self, f: &mut Func, node: &'a NodeInstance, name: &str) -> Option<Reg> {
+        let types = self.types;
+        let Some(fields) = types.struct_fields(name) else {
+            self.error(Some(&node.id), format!("there is no struct `{name}`"));
+            return None;
+        };
+        for pin in data_inputs(node) {
+            let wired = self.data_in.contains_key(&(node.id.clone(), pin.clone()));
+            if wired && !fields.iter().any(|field| field.name == pin) {
+                self.error(
+                    Some(&node.id),
+                    format!("struct `{name}` has no field `{pin}`"),
+                );
+            }
+        }
+        let ty = match types.script_type(name) {
+            Ok(ty) => ty,
+            Err(why) => {
+                self.error(Some(&node.id), why);
+                return None;
+            }
+        };
+        let mut args = vec![None; fields.len()];
+        for field in fields {
+            let field_ty = match types.script_type(&field.type_name) {
+                Ok(ty) => ty,
+                Err(why) => {
+                    self.error(Some(&node.id), why);
+                    return None;
+                }
+            };
+            let key = (node.id.clone(), field.name.clone());
+            let reg = if self.data_in.contains_key(&key) {
+                self.input(f, node, &field.name, &field_ty)?
+            } else {
+                // The literal typed into the node, or the field's default.
+                let literal = node.properties.get(&field.name).or(field.default.as_ref());
+                match types.variable_default(&field.type_name, literal) {
+                    Ok(Some(c)) => self.konst(f, c),
+                    Ok(None) => f.reg(field_ty),
+                    Err(message) => {
+                        self.error(Some(&node.id), format!("pin `{}`: {message}", field.name));
+                        return None;
+                    }
+                }
+            };
+            args[field.index as usize] = Some(reg);
+        }
+        let dst = f.reg(ty);
+        f.emit(Instr::Collection {
+            op: CollOp::MakeTuple,
+            dst,
+            args: args.into_iter().collect::<Option<_>>()?,
+        });
+        Some(dst)
+    }
+
+    fn break_struct(
+        &mut self,
+        f: &mut Func,
+        node: &'a NodeInstance,
+        name: &str,
+        pin: &str,
+    ) -> Option<Reg> {
+        let types = self.types;
+        let field = types
+            .struct_fields(name)
+            .and_then(|fields| fields.iter().find(|field| field.name == pin));
+        let Some(field) = field else {
+            self.error(
+                Some(&node.id),
+                format!("there is no struct `{name}` with a field `{pin}`"),
+            );
+            return None;
+        };
+        let (ty, field_ty) = match (types.script_type(name), types.script_type(&field.type_name)) {
+            (Ok(ty), Ok(field_ty)) => (ty, field_ty),
+            (Err(why), _) | (_, Err(why)) => {
+                self.error(Some(&node.id), why);
+                return None;
+            }
+        };
+        let value = self.input(f, node, "value", &ty)?;
+        let dst = f.reg(field_ty);
+        f.emit(Instr::Collection {
+            op: CollOp::TupleGet(field.index),
+            dst,
+            args: vec![value],
+        });
+        Some(dst)
+    }
+
+    /// `rest` is `<Enum>::<Variant>`.
+    fn enum_value(&mut self, f: &mut Func, node: &str, rest: &str) -> Option<Reg> {
+        let number = rest.split_once("::").and_then(|(name, variant)| {
+            let variants = self.types.enum_variants(name)?;
+            variants.iter().find(|(v, _)| v == variant).map(|(_, n)| *n)
+        });
+        let Some(number) = number else {
+            self.error(Some(node), format!("there is no enum variant `{rest}`"));
+            return None;
+        };
+        Some(self.konst(f, Constant::Int(number)))
+    }
+
+    fn enum_switch(&mut self, f: &mut Func, node: &'a NodeInstance) {
+        let types = self.types;
+        let name = node
+            .node_type
+            .strip_prefix(SWITCH_PREFIX)
+            .unwrap_or_default();
+        let Some(variants) = types.enum_variants(name) else {
+            return self.error(Some(&node.id), format!("there is no enum `{name}`"));
+        };
+        // A wire left on a variant that is gone would silently do nothing.
+        let mut stale: Vec<&str> = self
+            .exec_out
+            .keys()
+            .filter(|(id, pin)| {
+                *id == node.id && pin != SWITCH_DEFAULT && !variants.iter().any(|(v, _)| v == pin)
+            })
+            .map(|(_, pin)| pin.as_str())
+            .collect();
+        stale.sort_unstable();
+        if let Some(pin) = stale.first() {
+            let message = format!("enum `{name}` has no variant `{pin}`");
+            return self.error(Some(&node.id), message);
+        }
+        if let Some(value) = self.input(f, node, "value", &Type::Int) {
+            let cases = variants
+                .iter()
+                .map(|(variant, n)| (Case::Eq(value, Constant::Int(*n)), variant.clone()))
+                .collect();
+            self.cases(f, node, cases, Some(SWITCH_DEFAULT));
+        }
     }
 
     fn coerce(&mut self, f: &mut Func, node: &str, reg: Reg, ty: &Type) -> Option<Reg> {
@@ -2564,7 +2797,13 @@ impl<'a> Compiler<'a> {
             return None;
         };
         let ty = node.node_type.as_str();
-        let reg = if let Some(conversion_id) = ty.strip_prefix("conversion:") {
+        let reg = if let Some(name) = ty.strip_prefix(MAKE_PREFIX) {
+            self.make_struct(f, node, name)?
+        } else if let Some(name) = ty.strip_prefix(BREAK_PREFIX) {
+            self.break_struct(f, node, name, pin)?
+        } else if let Some(rest) = ty.strip_prefix(VALUE_PREFIX) {
+            self.enum_value(f, id, rest)?
+        } else if let Some(conversion_id) = ty.strip_prefix("conversion:") {
             let Some(native) = self.natives.get(conversion_id).cloned() else {
                 self.error(
                     Some(id),
@@ -2738,36 +2977,42 @@ impl<'a> Compiler<'a> {
                 self.error(Some(id), format!("`{name}` is not available to scripts"));
                 return None;
             };
+            let returned = palette::return_pins(&native);
+            // One named return value is the same value as `result`, the
+            // name graphs saved before the pin had its own still use.
+            let pin = match returned.as_slice() {
+                [(label, ty)] if *label == pin && **ty == native.sig.ret => "result",
+                _ => pin,
+            };
             let pin_ty = if pin == "result" && native.sig.ret != Type::Unit {
-                native.sig.ret.clone()
+                Some(&native.sig.ret)
             } else {
-                match native
-                    .param_names
+                returned
                     .iter()
-                    .zip(&native.sig.params)
-                    .find(|(n, p)| *n == pin && p.inout)
-                {
-                    Some((_, param)) => param.ty.clone(),
-                    None => {
-                        self.error(Some(id), format!("`{name}` has no output `{pin}`"));
-                        return None;
-                    }
-                }
+                    .find(|(label, _)| *label == pin)
+                    .map(|(_, ty)| *ty)
+                    .or_else(|| {
+                        native
+                            .param_names
+                            .iter()
+                            .zip(&native.sig.params)
+                            .find(|(n, p)| *n == pin && p.inout)
+                            .map(|(_, param)| &param.ty)
+                    })
+            };
+            let Some(pin_ty) = pin_ty.cloned() else {
+                self.error(Some(id), format!("`{name}` has no output `{pin}`"));
+                return None;
             };
             if node_has_exec_input(node) {
                 // Impure: the value from its last execution.
                 self.output_reg(f, id, pin, pin_ty)
             } else {
                 self.native_call(f, node, name)?;
-                // Pure: recomputed per consuming node, so move its outputs
-                // from the function-wide map into this node's memo.
-                let outputs: Vec<PinKey> =
-                    f.outputs.keys().filter(|(n, _)| n == id).cloned().collect();
-                for out in outputs {
-                    let reg = f.outputs.remove(&out).expect("listed");
-                    f.memo.insert(out, reg);
-                }
-                *f.memo.get(&key).expect("native_call defines every output")
+                f.outputs_to_memo(id);
+                *f.memo
+                    .get(&(id.to_owned(), pin.to_owned()))
+                    .expect("native_call defines every output")
             }
         } else if builtin_event(ty).is_some() || self.is_custom_event(node) {
             self.error(
@@ -2781,12 +3026,15 @@ impl<'a> Compiler<'a> {
             match native {
                 Some(native) if node_has_exec_input(node) => {
                     // Impure: the value from its last execution.
-                    self.output_reg(f, id, pin, native.sig.ret.clone())
+                    let ty = palette::split_outputs(&native)
+                        .and_then(|pins| pins.into_iter().find(|(label, _)| *label == pin))
+                        .map_or(&native.sig.ret, |(_, ty)| ty);
+                    self.output_reg(f, id, pin, ty.clone())
                 }
                 Some(_) => {
                     let reg = self.std_call_expected(f, node, None, Some(pin))?;
                     // Pure results are recomputed per consuming node.
-                    f.outputs.remove(&key);
+                    f.outputs_to_memo(id);
                     reg
                 }
                 None if self.natives.generic(&native_name).is_some()
@@ -2799,7 +3047,7 @@ impl<'a> Compiler<'a> {
                     let Some(reg) = self.std_call_expected(f, node, None, Some(pin)) else {
                         return None;
                     };
-                    f.outputs.remove(&key);
+                    f.outputs_to_memo(id);
                     reg
                 }
                 None => {
@@ -3039,6 +3287,19 @@ fn sanitize(name: &str) -> String {
     name.chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
         .collect()
+}
+
+/// The type a pin is declared with, unless it takes any (`?`, or a generic's
+/// single letter).
+fn declared_type(pins: &[graphy::PinInstance], id: &str) -> Option<String> {
+    let pin = pins.iter().find(|p| p.id == id)?;
+    let DataType::Data(info) = &pin.pin.data_type else {
+        return None;
+    };
+    let name = info.type_string.trim();
+    let wildcard =
+        matches!(name, "?" | "_") || (name.len() == 1 && name.starts_with(char::is_uppercase));
+    (!wildcard).then(|| name.to_owned())
 }
 
 fn data_inputs(node: &NodeInstance) -> Vec<String> {

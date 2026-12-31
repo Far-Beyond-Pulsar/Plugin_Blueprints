@@ -345,6 +345,7 @@ pub(crate) fn compile_asset(
                 .map(crate::features::compilation::compiler::property_value_from_raw),
             replicate: crate::features::compilation::compiler::replicate_to(v.replicated),
             on_change: v.on_change.clone(),
+            dont_save: v.dont_save,
         })
         .collect();
     let class_name = class_dir
@@ -399,25 +400,33 @@ pub(crate) fn compile_asset(
         known_events: &known_events,
         version: 0,
     };
-    let module = match blueprint_compiler::compile(&source, natives) {
-        Ok(module) => Some(module),
-        Err(diagnostics) => {
-            for diagnostic in diagnostics {
-                let mut line = format!("compile: {diagnostic}");
-                if let Some(why) =
-                    plugin_editor_api::pulsar_world_registry::explain_disabled_plugin(&line)
-                {
-                    line = format!("{line} ({why})");
-                }
-                problems.push((diagnostic.node.clone(), line));
+    let project_root = class_dir.and_then(crate::features::class_dirs::project_root_of);
+    let mut used_types = String::new();
+    let module =
+        match crate::features::types::compile_class(&source, natives, project_root.as_deref()) {
+            Ok((module, used)) => {
+                used_types = used;
+                Some(module)
             }
-            None
-        }
-    };
+            Err(diagnostics) => {
+                for diagnostic in diagnostics {
+                    let mut line = format!("compile: {diagnostic}");
+                    if let Some(why) =
+                        plugin_editor_api::pulsar_world_registry::explain_disabled_plugin(&line)
+                    {
+                        line = format!("{line} ({why})");
+                    }
+                    problems.push((diagnostic.node.clone(), line));
+                }
+                None
+            }
+        };
+    let mut inputs = crate::features::events::asset_events::module_inputs(&asset_events, &graph);
+    inputs.declared.push_str(&used_types);
     AssetCompile {
         module: module.filter(|_| problems.is_empty()),
         problems,
-        inputs: crate::features::events::asset_events::module_inputs(&asset_events, &graph),
+        inputs,
     }
 }
 

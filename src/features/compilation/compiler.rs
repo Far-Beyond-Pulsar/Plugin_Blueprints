@@ -208,24 +208,31 @@ impl CompileInput {
             known_events: &known_events,
             version: 0,
         };
-        let module =
-            blueprint_compiler::compile(&source, script_natives()).map_err(|diagnostics| {
-                let lines: Vec<String> = diagnostics
-                    .iter()
-                    .map(|diagnostic| {
-                        let line = diagnostic.to_string();
-                        match plugin_editor_api::pulsar_world_registry::explain_disabled_plugin(
-                            &line,
-                        ) {
-                            Some(why) => format!("{line} ({why})"),
-                            None => line,
-                        }
-                    })
-                    .collect();
-                rust_i18n::t!("Blueprint.Compile.ScriptFailed", errors = lines.join("\n"))
-                    .to_string()
-            })?;
-        let inputs = crate::features::events::asset_events::module_inputs(&asset_events, &graph);
+        let project_root = self
+            .project_root
+            .clone()
+            .or_else(|| crate::features::class_dirs::project_root_of(class_path));
+        let (module, used_types) = crate::features::types::compile_class(
+            &source,
+            script_natives(),
+            project_root.as_deref(),
+        )
+        .map_err(|diagnostics| {
+            let lines: Vec<String> = diagnostics
+                .iter()
+                .map(|diagnostic| {
+                    let line = diagnostic.to_string();
+                    match plugin_editor_api::pulsar_world_registry::explain_disabled_plugin(&line) {
+                        Some(why) => format!("{line} ({why})"),
+                        None => line,
+                    }
+                })
+                .collect();
+            rust_i18n::t!("Blueprint.Compile.ScriptFailed", errors = lines.join("\n")).to_string()
+        })?;
+        let mut inputs =
+            crate::features::events::asset_events::module_inputs(&asset_events, &graph);
+        inputs.declared.push_str(&used_types);
         Ok((module, inputs))
     }
 
@@ -313,7 +320,7 @@ impl RustExport {
 
         // Write all events into a single file
         let events_file = events_dir.join("events.rs");
-        engine_fs::virtual_fs::write_file(&events_file, generated.as_bytes()).map_err(|e| {
+        engine_fs::virtual_fs::save_file(&events_file, generated.as_bytes()).map_err(|e| {
             rust_i18n::t!(
                 "Blueprint.Compile.WriteFailed",
                 file = "events.rs",
@@ -337,7 +344,7 @@ impl RustExport {
             version
         );
         let mod_path = events_dir.join("mod.rs");
-        engine_fs::virtual_fs::write_file(&mod_path, mod_content.as_bytes()).map_err(|e| {
+        engine_fs::virtual_fs::save_file(&mod_path, mod_content.as_bytes()).map_err(|e| {
             rust_i18n::t!(
                 "Blueprint.Compile.WriteFailed",
                 file = "mod.rs",
@@ -359,7 +366,7 @@ impl RustExport {
              pub mod events;\n\
              pub use events::*;\n"
         );
-        engine_fs::virtual_fs::write_file(&class_mod, class_mod_content.as_bytes()).map_err(
+        engine_fs::virtual_fs::save_file(&class_mod, class_mod_content.as_bytes()).map_err(
             |e| {
                 rust_i18n::t!(
                     "Blueprint.Error.WriteClassModule",
@@ -382,7 +389,7 @@ impl RustExport {
                 } else {
                     format!("{}\n{}\n", existing.trim_end(), mod_decl)
                 };
-                engine_fs::virtual_fs::write_file(&classes_mod, updated.as_bytes()).map_err(
+                engine_fs::virtual_fs::save_file(&classes_mod, updated.as_bytes()).map_err(
                     |e| rust_i18n::t!("Blueprint.Error.UpdateClasses", e = e).into_owned(),
                 )?;
             }
@@ -658,6 +665,7 @@ impl BlueprintEditorPanel {
                 default: v.default_value.as_deref().map(property_value_from_raw),
                 replicate: replicate_to(v.replicated),
                 on_change: v.on_change.clone(),
+                dont_save: v.dont_save,
             })
             .collect();
         Ok(CompileInput {

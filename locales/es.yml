@@ -140,6 +140,9 @@ Blueprint.Properties.Replicated: Replicada
 Blueprint.Properties.ReplicatedOff: "No"
 Blueprint.Properties.ReplicatedEveryone: A todos
 Blueprint.Properties.ReplicatedOwner: A su dueño
+Blueprint.Properties.Saved: Se guarda con la partida
+Blueprint.Properties.SavedYes: "Sí"
+Blueprint.Properties.SavedNo: "No"
 Blueprint.Properties.OnChange: Al cambiar
 Blueprint.Properties.OnChangeNothing: Nada
 Blueprint.Properties.Multiplayer: Multijugador
@@ -418,3 +421,23 @@ Blueprint.Palette.CustomEvents: "Eventos personalizados"
 "Blueprint Editor": "Editor de Blueprint"
 "Visual scripting editor for creating blueprint classes": "Editor de scripts visual para crear clases Blueprint"
 "Compiling": "Compilación"
+
+# Struct and enum editor
+Blueprint.Types.StructFile: "Estructura"
+Blueprint.Types.EnumFile: "Enumeración"
+Blueprint.Types.EditorTitle: "Editor de tipos"
+Blueprint.Types.Name: "Nombre"
+Blueprint.Types.Default: "Valor predeterminado"
+Blueprint.Types.Struct: "Estructura"
+Blueprint.Types.Enum: "Enumeración"
+Blueprint.Types.AddField: "Añadir campo"
+Blueprint.Types.AddVariant: "Añadir variante"
+Blueprint.Types.NoFields: "Aún no hay campos"
+Blueprint.Types.NoFieldsNext: "Pulsa Añadir campo para crear uno."
+Blueprint.Types.NoVariants: "Aún no hay variantes"
+Blueprint.Types.NoVariantsNext: "Pulsa Añadir variante para crear una."
+Blueprint.Types.Save: "Guardar"
+Blueprint.Types.Payloads: "Esta enumeración tiene variantes con datos, que el editor todavía no puede editar. Edita el archivo como texto."
+Blueprint.Types.BadName: "\"%{name}\" no es un nombre: usa letras, dígitos y _, empezando por una letra."
+Blueprint.Types.Taken: "El motor ya tiene un tipo llamado %{name}. Elige otro nombre."
+Blueprint.Types.Twice: "\"%{name}\" se usa dos veces. Da a cada fila su propio nombre."
