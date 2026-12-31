@@ -825,7 +825,7 @@ impl BlueprintEditorPanel {
 
     /// Takes every tab's canvas panel out of the dock (a new document is loading).
     pub(crate) fn remove_graph_panels(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let previous: Vec<_> = self.graph_panels.drain(..).collect();
+        let previous: Vec<_> = std::mem::take(&mut self.graph_panels);
         if let Some(workspace) = self.workspace.clone() {
             for (_, panel) in previous {
                 workspace.update(cx, |workspace, cx| {
@@ -965,19 +965,15 @@ impl BlueprintEditorPanel {
                     cx: &mut App,
                 ) -> bool {
                     match item {
-                        DockItem::Tabs { view, .. } => {
-                            let found = view.update(cx, |tab_panel, cx| {
-                                if let Some(ix) =
-                                    tab_panel.index_of_panel_by_entity_id(panel_entity_id)
-                                {
-                                    tab_panel.set_active_tab(ix, window, cx);
-                                    true
-                                } else {
-                                    false
-                                }
-                            });
-                            found
-                        }
+                        DockItem::Tabs { view, .. } => view.update(cx, |tab_panel, cx| {
+                            if let Some(ix) = tab_panel.index_of_panel_by_entity_id(panel_entity_id)
+                            {
+                                tab_panel.set_active_tab(ix, window, cx);
+                                true
+                            } else {
+                                false
+                            }
+                        }),
                         DockItem::Split { items, .. } => {
                             for child in items.iter_mut() {
                                 if activate_tab_item(child, panel_entity_id, window, cx) {

@@ -137,7 +137,7 @@ impl PrefabHierarchyRenderer {
                     let from_index = payload.component_index;
                     let to_index = *target_id;
                     let panel = panel_entity_for_drop.clone();
-                    let mods = modifiers.clone();
+                    let mods = *modifiers;
 
                     if from_index != to_index {
                         cx.defer(move |cx| {

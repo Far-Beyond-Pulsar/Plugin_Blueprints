@@ -247,14 +247,14 @@ impl ToolbarRenderer {
                     .icon(IconName::Settings)
                     .tooltip(rust_i18n::t!("Blueprint.Toolbar.MoreTooltip").to_string())
                     .popup_menu_with_anchor(Corner::BottomRight, move |menu, _, _| {
-                        let mut menu = menu
+                        let menu = menu
                             .menu_handler_with_icon(
                                 rust_i18n::t!("Blueprint.Toolbar.Reload").to_string(),
                                 IconName::Refresh,
                                 {
                                     let panel = panel_entity.clone();
                                     move |window, cx| {
-                                        let _ = panel.update(cx, |panel, cx| {
+                                        panel.update(cx, |panel, cx| {
                                             panel.request_reload(window, cx)
                                         });
                                     }
@@ -267,7 +267,7 @@ impl ToolbarRenderer {
                                 {
                                     let panel = panel_entity.clone();
                                     move |_, cx| {
-                                        let _ = panel.update(cx, |panel, cx| {
+                                        panel.update(cx, |panel, cx| {
                                             panel.compile_mode = panel.compile_mode.toggle();
                                             cx.notify();
                                         });
@@ -278,7 +278,7 @@ impl ToolbarRenderer {
                             .menu_handler_with_icon(show_minimap_label.clone(), IconName::Map, {
                                 let panel = panel_entity.clone();
                                 move |_, cx| {
-                                    let _ = panel.update(cx, |panel, cx| {
+                                    panel.update(cx, |panel, cx| {
                                         panel.show_minimap = !panel.show_minimap;
                                         cx.notify();
                                     });
@@ -287,7 +287,7 @@ impl ToolbarRenderer {
                             .menu_handler_with_icon(show_debug_label.clone(), IconName::Bug, {
                                 let panel = panel_entity.clone();
                                 move |_, cx| {
-                                    let _ = panel.update(cx, |panel, cx| {
+                                    panel.update(cx, |panel, cx| {
                                         panel.show_debug_overlay = !panel.show_debug_overlay;
                                         cx.notify();
                                     });
@@ -299,7 +299,7 @@ impl ToolbarRenderer {
                                 {
                                     let panel = panel_entity.clone();
                                     move |_, cx| {
-                                        let _ = panel.update(cx, |panel, cx| {
+                                        panel.update(cx, |panel, cx| {
                                             panel.show_graph_controls = !panel.show_graph_controls;
                                             cx.notify();
                                         });
@@ -312,7 +312,7 @@ impl ToolbarRenderer {
                                 {
                                     let panel = panel_entity.clone();
                                     move |_, cx| {
-                                        let _ = panel.update(cx, |panel, cx| {
+                                        panel.update(cx, |panel, cx| {
                                             if let Some(canvas) = panel.active_canvas().cloned() {
                                                 canvas.update(cx, |canvas, cx| {
                                                     canvas.toggle_angular_wires(cx);
