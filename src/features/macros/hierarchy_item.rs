@@ -5,6 +5,7 @@
 use crate::editor::panel::RenameTarget;
 use gpui::*;
 use ui::{input::InputState, menu::popup_menu::PopupMenu, HierarchyItem, IconName};
+use ui_common::tokens;
 
 /// Drag payload for macros
 #[derive(Clone)]
@@ -105,7 +106,7 @@ impl HierarchyItem for MacroHierarchyItem {
                         .rounded(px(4.0))
                         .bg(cx.theme().success.opacity(0.15))
                         .text_xs()
-                        .font_family("JetBrainsMono-Regular")
+                        .font_family(tokens::MONO)
                         .text_color(cx.theme().success)
                         .child(format!("→ {}", self.subgraph.interface.inputs.len())),
                 )
@@ -117,7 +118,7 @@ impl HierarchyItem for MacroHierarchyItem {
                         .rounded(px(4.0))
                         .bg(cx.theme().warning.opacity(0.15))
                         .text_xs()
-                        .font_family("JetBrainsMono-Regular")
+                        .font_family(tokens::MONO)
                         .text_color(cx.theme().warning)
                         .child(format!("← {}", self.subgraph.interface.outputs.len())),
                 )

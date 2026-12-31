@@ -7,8 +7,9 @@ use ui::{
     h_flex,
     input::TextInput,
     scroll::Scrollbar,
-    v_flex, v_virtual_list, ActiveTheme,
+    v_flex, v_virtual_list, ActiveTheme, Sizable as _,
 };
+use ui_common::tokens;
 
 use super::panel::BlueprintEditorPanel;
 use super::toolbar::ToolbarRenderer;
@@ -267,7 +268,7 @@ impl BlueprintEditorPanel {
                                                             div()
                                                                 .text_xs()
                                                                 .font_family(
-                                                                    "JetBrainsMono-Regular",
+                                                                    tokens::MONO,
                                                                 )
                                                                 .text_color(
                                                                     cx.theme()
@@ -474,18 +475,7 @@ impl BlueprintEditorPanel {
                                     }),
                             ),
                     )
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .h(px(28.0))
-                            .items_center()
-                            .px_2()
-                            .rounded(px(4.0))
-                            .bg(cx.theme().input)
-                            .border_1()
-                            .border_color(cx.theme().border.opacity(0.6))
-                            .child(TextInput::new(&find_search_input).text_sm()),
-                    ),
+                    .child(TextInput::new(&find_search_input).small()),
             )
             .child(
                 div()
@@ -585,16 +575,14 @@ impl BlueprintEditorPanel {
                                                                 .py_0p5()
                                                                 .rounded(px(3.0))
                                                                 .bg(if is_active_tab {
-                                                                    cx.theme().accent.opacity(0.15)
+                                                                    cx.theme().accent
                                                                 } else {
                                                                     cx.theme().muted.opacity(0.3)
                                                                 })
                                                                 .text_xs()
-                                                                .font_family(
-                                                                    "JetBrainsMono-Regular",
-                                                                )
+                                                                .font_family(tokens::MONO)
                                                                 .text_color(if is_active_tab {
-                                                                    cx.theme().accent
+                                                                    cx.theme().accent_foreground
                                                                 } else {
                                                                     cx.theme().muted_foreground
                                                                 })

@@ -6,6 +6,7 @@ use crate::core::graph::EventDefinition;
 use crate::editor::panel::RenameTarget;
 use gpui::*;
 use ui::{input::InputState, menu::popup_menu::PopupMenu, HierarchyItem, IconName};
+use ui_common::tokens;
 
 #[derive(Clone)]
 pub struct EventDrag {
@@ -97,7 +98,7 @@ impl HierarchyItem for EventHierarchyItem {
                         .rounded(px(4.0))
                         .bg(cx.theme().success.opacity(0.15))
                         .text_xs()
-                        .font_family("JetBrainsMono-Regular")
+                        .font_family(tokens::MONO)
                         .text_color(cx.theme().success)
                         .child(format!("→ {}", self.def.fields.len())),
                 )
