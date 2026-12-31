@@ -90,6 +90,8 @@ Blueprint.Viewport.Opening: Abriendo la vista 3D…
 Blueprint.Viewport.Snap: Ajuste 0,25 m
 Blueprint.Undo.MoveComponent: Mover componente
 Blueprint.Undo.EditComponent: Editar componente
+Blueprint.Undo.EditType: Editar tipo
+Blueprint.Undo.ReplaceType: Reemplazar tipo
 Blueprint.Undo.AddComponent: Añadir componente
 Blueprint.Undo.RemoveComponent: Quitar componente
 Blueprint.Undo.EnableComponent: Activar componente

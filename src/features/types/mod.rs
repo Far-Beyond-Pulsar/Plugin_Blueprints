@@ -3,6 +3,7 @@
 //! for a compile. What a script makes of them is the compiler's
 //! (`blueprint_compiler::user_types`).
 
+pub mod assistant;
 mod editor;
 mod nodes;
 
@@ -63,7 +64,18 @@ pub(crate) fn name_from_file(path: &Path) -> String {
 /// Read one asset. Blocks.
 pub(crate) fn read_asset<T: DeserializeOwned>(path: &Path) -> Result<T, String> {
     let bytes = engine_fs::virtual_fs::read_file(path).map_err(|e| e.to_string())?;
-    let mut value: serde_json::Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    asset_of(
+        path,
+        serde_json::from_slice(&bytes).map_err(|e| e.to_string())?,
+    )
+}
+
+/// The asset that the file at `path` holds as `value`. Without a name it has the
+/// file's, and without a display name its name.
+pub(crate) fn asset_of<T: DeserializeOwned>(
+    path: &Path,
+    mut value: serde_json::Value,
+) -> Result<T, String> {
     if let Some(object) = value.as_object_mut() {
         let unnamed = object
             .get("name")
@@ -72,6 +84,10 @@ pub(crate) fn read_asset<T: DeserializeOwned>(path: &Path) -> Result<T, String> 
         if unnamed {
             object.insert("name".into(), json!(name_from_file(path)));
         }
+        if object.get("displayName").is_none_or(|n| n.is_null()) {
+            let name = object["name"].clone();
+            object.insert("displayName".into(), name);
+        }
     }
     serde_json::from_value(value).map_err(|e| e.to_string())
 }
@@ -79,6 +95,13 @@ pub(crate) fn read_asset<T: DeserializeOwned>(path: &Path) -> Result<T, String> 
 /// Every struct and enum of the project. Walks the project: not for the UI
 /// thread.
 pub fn load_project_types(project_root: &Path) -> TypeAssets {
+    load_other_types(project_root, None)
+}
+
+/// [`load_project_types`] without the file at `but`.
+pub(crate) fn load_other_types(project_root: &Path, but: Option<&Path>) -> TypeAssets {
+    // One file can be spelled in more than one way.
+    let but = but.map(DocumentId::for_path);
     let mut out = TypeAssets::default();
     engine_fs::virtual_fs::mount_project(project_root);
     let manifest = match engine_fs::virtual_fs::manifest(project_root) {
@@ -94,6 +117,10 @@ pub fn load_project_types(project_root: &Path) -> TypeAssets {
         .filter(|entry| !entry.is_dir)
         .map(|entry| entry.path.replace('\\', "/"))
         .filter(|path| path.ends_with(STRUCT_SUFFIX) || path.ends_with(ENUM_SUFFIX))
+        .filter(|path| {
+            but.as_ref()
+                .is_none_or(|but| *but != DocumentId::for_path(&project_root.join(path)))
+        })
         .collect();
     files.sort();
     for relative in files {
@@ -218,13 +245,18 @@ pub(crate) fn file_types() -> Vec<FileTypeDefinition> {
 pub(crate) fn open_editor(
     file_path: std::path::PathBuf,
     project_root: Option<std::path::PathBuf>,
+    undo: Option<&UndoService>,
     window: &mut gpui::Window,
     cx: &mut gpui::App,
 ) -> std::sync::Arc<dyn ui::dock::PanelView> {
     use gpui::AppContext as _;
     let project_root =
         project_root.or_else(|| crate::features::class_dirs::project_root_of(&file_path));
-    std::sync::Arc::new(cx.new(|cx| TypeEditor::open(file_path, project_root, window, cx)))
+    let editor = cx.new(|cx| TypeEditor::open(file_path, project_root, window, cx));
+    if let Some(undo) = undo {
+        editor.read(cx).set_undo_service(undo);
+    }
+    std::sync::Arc::new(editor)
 }
 
 pub(crate) fn editor_metadata() -> EditorMetadata {

@@ -90,6 +90,8 @@ Blueprint.Viewport.Opening: 正在打开视口…
 Blueprint.Viewport.Snap: 吸附 0.25 m
 Blueprint.Undo.MoveComponent: 移动组件
 Blueprint.Undo.EditComponent: 编辑组件
+Blueprint.Undo.EditType: 编辑类型
+Blueprint.Undo.ReplaceType: 替换类型
 Blueprint.Undo.AddComponent: 添加组件
 Blueprint.Undo.RemoveComponent: 移除组件
 Blueprint.Undo.EnableComponent: 启用组件

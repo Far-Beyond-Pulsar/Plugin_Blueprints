@@ -46,6 +46,7 @@ pub use core::graph::{CustomEventField, EventDefinition};
 pub use core::types::*;
 pub use editor::panel::BlueprintEditorPanel;
 pub use features::find_uses::{find_in_project, uses_in, FindBy, Found, Use};
+pub use features::types as type_assets;
 pub use features::viewport::parse_hex_color;
 pub use palette_catalog::palette_nodes_from_files;
 
@@ -193,7 +194,11 @@ impl EditorPluginEditor for BlueprintEditorPlugin {
         );
         registry.register_fn(
             EditorId::new(features::types::EDITOR_ID),
-            |file_path, window, cx| Ok(features::types::open_editor(file_path, None, window, cx)),
+            |file_path, window, cx| {
+                Ok(features::types::open_editor(
+                    file_path, None, None, window, cx,
+                ))
+            },
         );
     }
 }

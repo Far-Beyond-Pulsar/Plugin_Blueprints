@@ -78,6 +78,7 @@ impl BuiltinEditorProvider for BlueprintEditorBuiltinProvider {
             return Ok(crate::features::types::open_editor(
                 file_path,
                 editor_context.project_root.clone(),
+                Some(&editor_context.services.undo),
                 window,
                 cx,
             ));
@@ -116,6 +117,10 @@ pub(crate) fn build(p: &mut pulsar_plugins::PluginBuilder) {
         id: "com.pulsar.blueprint-editor",
         create: || Arc::new(BlueprintEditorBuiltinProvider),
     });
+    // Reading and writing structs and enums with the asset tools.
+    for format in crate::features::types::assistant::formats(p.origin()) {
+        p.add(format);
+    }
 
     // Blueprints are trait implementers: the project's trait index finds them
     // through this source (`features::traits::source`), and each binds to the
