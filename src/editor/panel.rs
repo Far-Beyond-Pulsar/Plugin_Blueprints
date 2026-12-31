@@ -226,7 +226,6 @@ impl BlueprintEditorPanel {
     pub(crate) fn attach_ai_graph_updates(
         &mut self,
         session_key: std::path::PathBuf,
-        window_handle: AnyWindowHandle,
         cx: &mut Context<Self>,
     ) {
         let initial = self
@@ -243,19 +242,22 @@ impl BlueprintEditorPanel {
         );
         cx.spawn(async move |this, cx| {
             while let Ok(update) = receiver.recv().await {
+                // Its caller gave up while this thread was busy: applied now, it
+                // would change what the caller was told had not changed.
+                let Some(reply) = update.request.take() else {
+                    continue;
+                };
                 // A reload is about to replace the canvas: an edit made now
                 // would be lost, and a save is skipped while reading.
                 let reading = this
                     .update(cx, |editor, _| editor.file_loading)
                     .unwrap_or(false);
                 if reading {
-                    update
-                        .respond(Err(
-                            "The Blueprint is still loading from disk. Nothing was \
-                                      read, changed or saved; retry the call in a moment."
-                                .to_string(),
-                        ))
-                        .await;
+                    reply.send(Err(
+                        "The Blueprint is still loading from disk. Nothing was \
+                                    read, changed or saved; retry the call in a moment."
+                            .to_string(),
+                    ));
                     continue;
                 }
                 if update.read {
@@ -276,23 +278,28 @@ impl BlueprintEditorPanel {
                         })
                         .map_err(|error| error.to_string())
                         .and_then(|result| result);
-                    update.respond(result).await;
+                    reply.send(result);
                     continue;
                 }
                 if update.save {
-                    let result = cx
-                        .update_window(window_handle, |_, window, cx| {
-                            this.update(cx, |editor, cx| {
-                                editor.plugin_save(window, cx);
-                                crate::ai_tools::AiGraphUpdateAck {
-                                    graph: update.after.clone(),
-                                    applied: true,
-                                }
-                            })
-                        })
-                        .and_then(|inner| inner)
-                        .map_err(|error| error.to_string());
-                    update.respond(result).await;
+                    let saved = this.update(cx, |editor, cx| editor.start_save(cx));
+                    // Beside this loop, which goes on answering while the files
+                    // are written.
+                    cx.spawn(async move |_| {
+                        let result = match saved {
+                            Ok(saved) => saved
+                                .recv()
+                                .await
+                                .map_err(|error| error.to_string())
+                                .and_then(|result| result),
+                            Err(error) => Err(error.to_string()),
+                        };
+                        reply.send(result.map(|()| crate::ai_tools::AiGraphUpdateAck {
+                            graph: update.after,
+                            applied: true,
+                        }));
+                    })
+                    .detach();
                     continue;
                 }
                 let result = this
@@ -307,7 +314,7 @@ impl BlueprintEditorPanel {
                     })
                     .map_err(|error| error.to_string())
                     .and_then(|result| result);
-                update.respond(result).await;
+                reply.send(result);
             }
         })
         .detach();

@@ -3,13 +3,14 @@ use graphy::core::GraphComment;
 use graphy::{Connection, ConnectionType, DataType, GraphDescription, NodeInstance};
 use graphy_gpui::GraphProfile as _;
 use graphy_render::{FixedAdvance, LayoutMetrics, Scene};
+use plugin_editor_api::live_call::{self, NoReply};
 use plugin_editor_api::{AiToolDefinition, PluginError};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tool_registry::{PluginToolRegistry, ToolContext, ToolRegistry};
 use tool_registry_macros::tool;
 use tracing::debug;
@@ -20,6 +21,12 @@ use crate::core::types::NodeType;
 use crate::features::macros::operations::type_string;
 use crate::features::prefabs::{component_getter_node, component_getter_type};
 use crate::io::canvas_doc::{connection_id as edge_id, property_string, property_value};
+
+/// How long one call waits for the editor in all: for its turn to edit, for the
+/// canvas and for the answer. Shorter in tests, which wait it out.
+const REPLY_TIMEOUT: Duration = Duration::from_secs(if cfg!(test) { 3 } else { 20 });
+/// The editor, as an error names it.
+const EDITOR: &str = "The Blueprint editor";
 
 #[derive(Clone)]
 struct BlueprintAiSession {
@@ -39,18 +46,13 @@ pub(crate) struct AiGraphUpdate {
     pub read: bool,
     pub before: GraphDescription,
     pub after: GraphDescription,
-    response: smol::channel::Sender<Result<AiGraphUpdateAck, String>>,
+    /// Taken before anything is done: the caller may have given up.
+    pub request: live_call::Request<Result<AiGraphUpdateAck, String>>,
 }
 
 pub(crate) struct AiGraphUpdateAck {
     pub graph: GraphDescription,
     pub applied: bool,
-}
-
-impl AiGraphUpdate {
-    pub(crate) async fn respond(self, result: Result<AiGraphUpdateAck, String>) {
-        let _ = self.response.send(result).await;
-    }
 }
 
 #[derive(Default)]
@@ -304,7 +306,7 @@ fn refuse_while_loading(requested: &Path) -> Result<()> {
 /// Copy the live canvas into the session, so a call sees what the editor
 /// shows (the user's edits too). The canvas is built by the editor's first
 /// frame, so a Blueprint that has not drawn yet is an error, not an empty graph.
-fn refresh_session() -> Result<()> {
+fn refresh_session(deadline: Instant) -> Result<()> {
     let requested = {
         let guard = state()
             .lock()
@@ -325,7 +327,7 @@ fn refresh_session() -> Result<()> {
         }
     };
     // The lock is not held while the UI thread answers.
-    let (response, receiver) = smol::channel::bounded(1);
+    let (request, answer) = live_call::call();
     let empty = GraphDescription::new("EventGraph");
     route
         .send_blocking(AiGraphUpdate {
@@ -333,12 +335,12 @@ fn refresh_session() -> Result<()> {
             read: true,
             before: empty.clone(),
             after: empty,
-            response,
+            request,
         })
         .map_err(|_| anyhow!("Live Blueprint editor is no longer available"))?;
-    let ack = receiver
-        .recv_blocking()
-        .map_err(|_| anyhow!("Live Blueprint editor did not answer"))?
+    let ack = answer
+        .wait_until(deadline)
+        .map_err(|why| anyhow!(why.explain(EDITOR)))?
         .map_err(|error| anyhow!("{error}"))?;
     let mut guard = state()
         .lock()
@@ -350,7 +352,7 @@ fn refresh_session() -> Result<()> {
 }
 
 fn with_session<R>(f: impl FnOnce(&BlueprintAiSession) -> Result<R>) -> Result<R> {
-    refresh_session()?;
+    refresh_session(Instant::now() + REPLY_TIMEOUT)?;
     let guard = state()
         .lock()
         .map_err(|_| anyhow!("AI session state lock poisoned"))?;
@@ -367,13 +369,29 @@ fn with_session<R>(f: impl FnOnce(&BlueprintAiSession) -> Result<R>) -> Result<R
 /// One editing call at a time, from its read of the canvas to the editor's
 /// answer: two at once would start from the same graph. The UI thread never
 /// takes this, so waiting for it under this lock cannot stop both.
-static EDITS: Mutex<()> = Mutex::new(());
+static EDITS: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
+/// One test that edits at a time: [`EDITS`] is the process's, and a test that
+/// waits out [`REPLY_TIMEOUT`] would use up another's.
+#[cfg(test)]
+pub(crate) fn lock_tests() -> parking_lot::MutexGuard<'static, ()> {
+    static LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+    LOCK.lock()
+}
+
+/// Wait until `deadline` for the turn to edit.
+fn turn_to_edit(deadline: Instant) -> Result<parking_lot::MutexGuard<'static, ()>> {
+    EDITS.try_lock_until(deadline).ok_or_else(|| {
+        anyhow!(
+            "Another call is still waiting for the Blueprint editor to apply its edit. This call changed nothing; retry it."
+        )
+    })
+}
 
 fn with_session_mut<R>(f: impl FnOnce(&mut BlueprintAiSession) -> Result<R>) -> Result<R> {
-    let _edit = EDITS
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    refresh_session()?;
+    let deadline = Instant::now() + REPLY_TIMEOUT;
+    let _edit = turn_to_edit(deadline)?;
+    refresh_session(deadline)?;
     // The edit is made on a copy and the state lock released: the UI thread
     // takes it too (an editor opening or reloading), so waiting for that thread
     // while holding it would stop both.
@@ -402,19 +420,19 @@ fn with_session_mut<R>(f: impl FnOnce(&mut BlueprintAiSession) -> Result<R>) -> 
         store_session(&key, session.graph, session.dirty)?;
         return Ok(result);
     }
-    let (response, receiver) = smol::channel::bounded(1);
+    let (request, answer) = live_call::call();
     route
         .send_blocking(AiGraphUpdate {
             save: false,
             read: false,
             before,
             after: session.graph,
-            response,
+            request,
         })
         .map_err(|_| anyhow!("Live Blueprint editor is no longer available"))?;
-    let ack = receiver
-        .recv_blocking()
-        .map_err(|_| anyhow!("Live Blueprint editor did not acknowledge the AI edit"))?
+    let ack = answer
+        .wait_until(deadline)
+        .map_err(|why| anyhow!(why.explain(EDITOR)))?
         .map_err(|error| anyhow!("Could not apply AI edit to live Blueprint: {error}"))?;
     if ack.applied {
         store_session(&key, ack.graph, session.dirty)?;
@@ -751,8 +769,8 @@ fn sorted_nodes(graph: &GraphDescription) -> Vec<&NodeInstance> {
 }
 
 /// Save the open Blueprint to its class folder, like the editor's Save button.
-/// The write runs as an editor task; follow it with logs_query.
-#[tool(category = "blueprint")]
+/// Answers when the files are written, or with the reason they were not.
+#[tool(category = "blueprint", effect = "destructive")]
 pub fn blueprint_save() -> Result<Value> {
     let requested = {
         let guard = state()
@@ -775,21 +793,27 @@ pub fn blueprint_save() -> Result<Value> {
         let graph = guard.sessions[&key].graph.clone();
         (key, route, graph)
     };
-    let (response, receiver) = smol::channel::bounded(1);
+    let (request, answer) = live_call::call();
     route
         .send_blocking(AiGraphUpdate {
             save: true,
             read: false,
             before: graph.clone(),
             after: graph,
-            response,
+            request,
         })
         .map_err(|_| anyhow!("Live Blueprint editor is no longer available"))?;
-    receiver
-        .recv_blocking()
-        .map_err(|_| anyhow!("Live Blueprint editor did not answer the save"))?
+    answer
+        .wait_until(Instant::now() + REPLY_TIMEOUT)
+        .map_err(|why| match why {
+            NoReply::StillRunning => anyhow!(
+                "The save of {} started and did not finish in time. It may still finish: follow it with logs_query before you save again.",
+                key.display()
+            ),
+            why => anyhow!(why.explain(EDITOR)),
+        })?
         .map_err(|error| anyhow!("Save failed: {error}"))?;
-    Ok(json!({ "ok": true, "save_started": true, "file": key.display().to_string() }))
+    Ok(json!({ "ok": true, "saved": true, "file": key.display().to_string() }))
 }
 
 fn pin_summary(instance: &NodeInstance) -> Value {
@@ -1257,7 +1281,7 @@ pub fn blueprint_list_comments() -> Result<Value> {
 }
 
 /// List node details contained by a comment box.
-#[tool(category = "blueprint")]
+#[tool(category = "blueprint", effect = "read_only")]
 pub fn blueprint_nodes_in_comment(comment_id: String) -> Result<Value> {
     with_session(|session| {
         let comment = session
@@ -1542,17 +1566,7 @@ pub fn ai_tools() -> Vec<AiToolDefinition> {
     tool_registry()
         .definitions()
         .into_iter()
-        .map(|definition| {
-            let mut out = AiToolDefinition::new(
-                definition.name,
-                definition.description,
-                definition.parameters_schema,
-            );
-            if let Some(category) = definition.category {
-                out = out.with_category(category);
-            }
-            out
-        })
+        .map(AiToolDefinition::from)
         .collect()
 }
 
@@ -1598,4 +1612,114 @@ pub fn execute_ai_tool(
     tool_args: Value,
 ) -> Result<Value, PluginError> {
     execute_compiled_tool(file_path, tool_name, tool_args)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use plugin_editor_api::AiToolEffect;
+
+    /// A Blueprint whose editor answers only when the test does.
+    fn silent_editor(name: &str) -> (PathBuf, smol::channel::Receiver<AiGraphUpdate>) {
+        let file = std::env::temp_dir().join(format!("{name}_{}.class", std::process::id()));
+        let graph = GraphDescription::new("EventGraph");
+        let requests = register_live_editor(file.clone(), graph, Default::default());
+        (file, requests)
+    }
+
+    fn call(
+        file: &Path,
+        tool: &'static str,
+        args: Value,
+    ) -> std::thread::JoinHandle<Result<Value, String>> {
+        let file = file.to_path_buf();
+        std::thread::spawn(move || {
+            execute_compiled_tool(&file, tool, args).map_err(|error| error.to_string())
+        })
+    }
+
+    fn comment() -> Value {
+        json!({ "text": "late", "x": 0.0, "y": 0.0 })
+    }
+
+    /// The next request. A call that failed sends none, so the wait has a limit.
+    fn next(requests: &smol::channel::Receiver<AiGraphUpdate>) -> AiGraphUpdate {
+        let give_up = Instant::now() + Duration::from_secs(60);
+        loop {
+            if let Ok(request) = requests.try_recv() {
+                return request;
+            }
+            assert!(
+                Instant::now() < give_up,
+                "the call asked nothing of the editor"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn answer_read(requests: &smol::channel::Receiver<AiGraphUpdate>) {
+        let read = next(requests);
+        assert!(read.read);
+        read.request
+            .take()
+            .expect("not withdrawn")
+            .send(Ok(AiGraphUpdateAck {
+                graph: GraphDescription::new("EventGraph"),
+                applied: false,
+            }));
+    }
+
+    #[test]
+    fn an_editor_that_never_answers_ends_the_call_and_does_nothing_later() {
+        let _one_at_a_time = lock_tests();
+        let (file, requests) = silent_editor("bp_silent");
+        let calls = [
+            call(&file, "blueprint_query_graph", json!({})),
+            call(&file, "blueprint_save", json!({})),
+        ];
+        for waiting in calls {
+            let error = waiting.join().unwrap().expect_err("nobody answered");
+            assert!(error.contains("nothing was changed"), "{error}");
+        }
+
+        let edit = call(&file, "blueprint_add_comment", comment());
+        for _ in 0..2 {
+            let given_up = next(&requests);
+            assert!(given_up.request.take().is_none(), "carried out too late");
+        }
+        answer_read(&requests);
+        let update = next(&requests);
+        let error = edit.join().unwrap().expect_err("nobody answered");
+        assert!(error.contains("nothing was changed"), "{error}");
+        assert!(update.request.take().is_none(), "applied too late");
+    }
+
+    #[test]
+    fn work_the_editor_had_started_on_is_not_called_undone() {
+        let _one_at_a_time = lock_tests();
+        let (file, requests) = silent_editor("bp_slow");
+        let save = call(&file, "blueprint_save", json!({}));
+        let _started = next(&requests).request.take().unwrap();
+        let error = save.join().unwrap().expect_err("nobody answered");
+        assert!(error.contains("may still finish"), "{error}");
+
+        let edit = call(&file, "blueprint_add_comment", comment());
+        answer_read(&requests);
+        let _started = next(&requests).request.take().unwrap();
+        let error = edit.join().unwrap().expect_err("nobody answered");
+        assert!(error.contains("may or may not"), "{error}");
+        assert!(!error.contains("nothing was changed"), "{error}");
+    }
+
+    #[test]
+    fn tools_declare_what_their_names_do_not_say() {
+        let tools = ai_tools();
+        let effect = |name: &str| tools.iter().find(|tool| tool.name == name).unwrap().effect;
+        assert_eq!(
+            effect("blueprint_nodes_in_comment"),
+            Some(AiToolEffect::ReadOnly)
+        );
+        assert_eq!(effect("blueprint_save"), Some(AiToolEffect::Destructive));
+        assert_eq!(effect("blueprint_add_node"), None);
+    }
 }
