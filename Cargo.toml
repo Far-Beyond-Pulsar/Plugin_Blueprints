@@ -98,6 +98,9 @@ tool_registry_macros = { workspace = true }
 windows = { workspace = true, features = ["default", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi_Common"] }
 parking_lot = { workspace = true }
 
+[dev-dependencies]
+tempfile = { workspace = true }
+
 [lints]
 workspace = true
 
