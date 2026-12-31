@@ -42,6 +42,7 @@ impl Panel for BlueprintEditorPanel {
     }
 
     fn set_active(&mut self, active: bool, _window: &mut Window, cx: &mut App) {
+        self.editor_shown = active;
         if let Some(viewport) = &self.viewport_panel {
             viewport.update(cx, |viewport, cx| viewport.set_editor_shown(active, cx));
         }

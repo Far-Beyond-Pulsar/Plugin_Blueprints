@@ -158,8 +158,11 @@ impl BlueprintEditorPanel {
 
         let mut nodes = BTreeSet::new();
         let mut step = self.debugger.step.take();
+        // Watching runs every object of the class interpreted, so only for a graph on screen.
+        let mut watch = false;
         for (_, canvas) in self.graph_panels.clone() {
             canvas.update(cx, |canvas, _| {
+                watch |= self.editor_shown && canvas.tab_shown;
                 nodes.extend(canvas.breakpoints.iter().cloned());
                 step = canvas.debug_step.take().or(step);
             });
@@ -168,7 +171,7 @@ impl BlueprintEditorPanel {
             class: class.clone(),
             nodes: nodes.into_iter().collect(),
             object: self.debugger.object.clone(),
-            watch: true,
+            watch,
         });
         if let (Some(step), Some((game, stop))) = (step, &self.debugger.stop) {
             let command = Command {
@@ -492,6 +495,49 @@ mod tests {
         });
         assert!(running(cx).contains("p"));
         script_debug::forget_class("RunningDoor");
+    }
+
+    #[gpui::test]
+    fn the_class_is_watched_only_while_its_graph_is_on_screen(cx: &mut gpui::TestAppContext) {
+        use ui::dock::Panel as _;
+        let (panel, cx) = open(cx);
+        let watched = |cx: &mut gpui::VisualTestContext| {
+            panel.update(cx, |panel, cx| panel.poll_debugger(cx));
+            script_debug::classes()
+                .into_iter()
+                .find(|class| class.class == "WatchedDoor")
+                .expect("the open class")
+                .watch
+        };
+        panel.update(cx, |panel, _| {
+            panel.current_class_path = Some("WatchedDoor.class".into());
+        });
+        assert!(watched(cx));
+
+        // Play opens the Game tab over the editor's.
+        panel.update_in(cx, |panel, window, cx| panel.set_active(false, window, cx));
+        assert!(!watched(cx));
+        panel.update_in(cx, |panel, window, cx| panel.set_active(true, window, cx));
+        assert!(watched(cx));
+
+        // The viewport tab in front of the graph.
+        panel.update_in(cx, |panel, window, cx| {
+            let viewport = panel
+                .viewport_panel
+                .as_ref()
+                .expect("a viewport")
+                .entity_id();
+            let dock = panel.workspace.as_ref().expect("a workspace").read(cx);
+            for (_, tabs) in dock.dock_area().clone().read(cx).tab_panels(cx) {
+                tabs.update(cx, |tabs, cx| {
+                    if let Some(index) = tabs.index_of_panel_by_entity_id(viewport) {
+                        tabs.set_active_tab(index, window, cx);
+                    }
+                });
+            }
+        });
+        cx.run_until_parked();
+        assert!(!watched(cx));
     }
 
     #[gpui::test]

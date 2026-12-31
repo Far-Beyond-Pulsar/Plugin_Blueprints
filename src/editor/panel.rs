@@ -52,10 +52,10 @@ pub struct BlueprintEditorPanel {
         Entity<SearchableList<crate::features::traits::TraitAssetSummary>>,
 
     // Workspace with full docking support
-    pub(super) workspace: Option<Entity<ui::workspace::Workspace>>,
+    pub(crate) workspace: Option<Entity<ui::workspace::Workspace>>,
     pub(super) find_panel: Option<Entity<FindPanel>>,
     /// Told when the editor's tab is left, which the inner dock is not.
-    pub(super) viewport_panel: Option<Entity<ViewportPanel>>,
+    pub(crate) viewport_panel: Option<Entity<ViewportPanel>>,
 
     // File I/O
     pub current_class_path: Option<std::path::PathBuf>,
@@ -145,6 +145,8 @@ pub struct BlueprintEditorPanel {
     pub open_tabs: Vec<GraphTab>,
     pub active_tab_index: usize,
     pub graph_panels: Vec<(String, Entity<GraphCanvasPanel>)>,
+    /// Whether the editor's tab is in front. The inner dock is not told when it is not.
+    pub(crate) editor_shown: bool,
     pub graph_workspace_tabs_dirty: bool,
 
     // Overlay toggles
@@ -651,6 +653,7 @@ impl BlueprintEditorPanel {
             open_tabs: vec![GraphTab::new_main(main_doc)],
             active_tab_index: 0,
             graph_panels: Vec::new(),
+            editor_shown: true,
             graph_workspace_tabs_dirty: true,
             show_debug_overlay: true,
             show_minimap: true,
