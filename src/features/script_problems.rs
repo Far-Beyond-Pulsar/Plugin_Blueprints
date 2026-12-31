@@ -7,15 +7,13 @@
 //! for the class open in this editor selects that node and is listed with
 //! the validation problems.
 
-use std::sync::{Arc, Mutex};
-
 use gpui::Context;
 use plugin_editor_api::pulsar_events::{self, ScriptProblem, ScriptProblemsEvent};
 
 use crate::editor::panel::BlueprintEditorPanel;
 
-/// How often the panel looks for new problems.
-const POLL: std::time::Duration = std::time::Duration::from_millis(250);
+/// How long a burst of problems is collected before the panel takes it.
+const BURST: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// Prefix of the entries this adds to `validation_problems`.
 const PREFIX: &str = "Play: ";
@@ -23,23 +21,20 @@ const PREFIX: &str = "Play: ";
 impl BlueprintEditorPanel {
     /// Follow script problems for as long as the panel lives.
     pub(crate) fn watch_script_problems(cx: &mut Context<Self>) {
-        let inbox: Arc<Mutex<Vec<ScriptProblemsEvent>>> = Arc::default();
-        let sink = Arc::clone(&inbox);
+        let (inbox, events) = smol::channel::unbounded::<ScriptProblemsEvent>();
         let subscription = pulsar_events::subscribe_script_problems(move |event| {
-            sink.lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .push(event.clone());
+            let _ = inbox.try_send(event.clone());
         });
         cx.spawn(async move |this, cx| {
             let _subscription = subscription;
-            loop {
-                cx.background_executor().timer(POLL).await;
-                let events = std::mem::take(&mut *inbox.lock().unwrap_or_else(|p| p.into_inner()));
-                if events.is_empty() {
-                    continue;
+            while let Ok(first) = events.recv().await {
+                cx.background_executor().timer(BURST).await;
+                let mut burst = vec![first];
+                while let Ok(event) = events.try_recv() {
+                    burst.push(event);
                 }
                 if this
-                    .update(cx, |panel, cx| panel.apply_script_problems(events, cx))
+                    .update(cx, |panel, cx| panel.apply_script_problems(burst, cx))
                     .is_err()
                 {
                     break;

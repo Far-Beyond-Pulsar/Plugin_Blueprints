@@ -45,6 +45,7 @@ pub use core::events::*;
 pub use core::graph::{CustomEventField, EventDefinition};
 pub use core::types::*;
 pub use editor::panel::BlueprintEditorPanel;
+pub use features::find_uses::{find_in_project, uses_in, FindBy, Found, Use};
 pub use features::viewport::parse_hex_color;
 pub use palette_catalog::palette_nodes_from_files;
 
