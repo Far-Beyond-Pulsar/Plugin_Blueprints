@@ -93,7 +93,7 @@ pub(super) fn palette_events_where(
                 .map(|event| (&event.descriptor, event.view.group.clone()))
                 .chain(family_events)
         })
-        .filter(|(descriptor, _)| wanted(*descriptor))
+        .filter(|(descriptor, _)| wanted(descriptor))
         .filter_map(|(descriptor, category)| {
             Some(PaletteEvent {
                 signature: signature_of(descriptor)?,

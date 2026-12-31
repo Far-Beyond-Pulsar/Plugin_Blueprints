@@ -426,7 +426,7 @@ pub fn known_event_signatures_with_components_and_assets(
         .into_iter()
         .chain(project_events(class_path))
         .chain(input_palette_events(
-            inputs.iter().filter(|descriptor| is_used(*descriptor)),
+            inputs.iter().filter(|descriptor| is_used(descriptor)),
         ))
         .chain(super::asset_events::palette_events_where(
             asset_events,

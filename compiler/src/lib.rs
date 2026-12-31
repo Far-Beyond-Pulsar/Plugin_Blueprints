@@ -904,10 +904,10 @@ impl<'a> Compiler<'a> {
                                     .is_some_and(|pin| pin.pin.name == field.name);
                             let is_positional_match = old_index == index;
                             let is_single_payload_alias = sig.fields.len() == 1;
-                            if is_named_match || is_positional_match || is_single_payload_alias {
-                                if !ids.contains(old_id) {
-                                    ids.push(old_id.clone());
-                                }
+                            if (is_named_match || is_positional_match || is_single_payload_alias)
+                                && !ids.contains(old_id)
+                            {
+                                ids.push(old_id.clone());
                             }
                         }
                         ids
@@ -1176,7 +1176,7 @@ impl<'a> Compiler<'a> {
             if self
                 .exec_out
                 .get(&(node.id.clone(), pin.to_owned()))
-                .map_or(true, |targets| targets.is_empty())
+                .is_none_or(|targets| targets.is_empty())
             {
                 continue;
             }
@@ -3141,9 +3141,7 @@ impl<'a> Compiler<'a> {
                     *f.outputs.get(&(id.to_owned(), pin.to_owned()))?
                 }
                 None if self.natives.generic(&native_name).is_some() => {
-                    let Some(reg) = self.std_call_expected(f, node, None, Some(pin)) else {
-                        return None;
-                    };
+                    let reg = self.std_call_expected(f, node, None, Some(pin))?;
                     f.outputs_to_memo(id);
                     reg
                 }
