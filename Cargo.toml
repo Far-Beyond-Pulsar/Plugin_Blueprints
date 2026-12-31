@@ -38,7 +38,6 @@ pulsar-config = { workspace = true }
 graphy-blueprint = { workspace = true }
 graphy-gpui = { workspace = true, features = ["gpui"] }
 graphy-render = { workspace = true }
-graphy-render-wgpu = { workspace = true }
 # Resolve every public UI and engine type through one current Pulsar revision.
 # Mixing the standalone WGPUI repositories with Pulsar's re-exports creates
 # distinct Cargo package identities for otherwise identical GPUI types.
@@ -87,19 +86,9 @@ chrono = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 syn = { workspace = true }
-schemars = { workspace = true }
 
 # For async operations
-futures = { workspace = true }
-arboard = { workspace = true, features = ["default"] }
 anyhow = { workspace = true }
-wgpu = { version = "31", default-features = false, features = [
-    "web",
-    "webgpu",
-    "dx12",
-    "vulkan",
-    "wgsl",
-] }
 parking_lot = { workspace = true }
 tool_registry = { workspace = true }
 tool_registry_macros = { workspace = true }
@@ -108,8 +97,6 @@ tool_registry_macros = { workspace = true }
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = ["default", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi_Common"] }
 parking_lot = { workspace = true }
-
-[dev-dependencies]
 
 [lints]
 workspace = true
