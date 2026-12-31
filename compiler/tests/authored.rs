@@ -115,6 +115,17 @@ fn invalid_connections_and_missing_macros_are_errors_not_dropped_edges() {
     assert!(expand_graph(&asset.main_graph, [])
         .unwrap_err()
         .contains("c1"));
+    for end in [0, 1] {
+        asset = deserialize_blueprint(FIXTURE).unwrap();
+        let wire = &mut asset.main_graph.connections[0];
+        match end {
+            0 => wire.source_node = "deleted".into(),
+            _ => wire.target_node = "deleted".into(),
+        }
+        assert!(expand_graph(&asset.main_graph, [])
+            .unwrap_err()
+            .contains("c1"));
+    }
     asset = deserialize_blueprint(FIXTURE).unwrap();
     assert!(expand_graph(&asset.main_graph, []).is_err());
 }
