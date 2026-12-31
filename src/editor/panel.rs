@@ -1073,17 +1073,4 @@ impl BlueprintEditorPanel {
     // ============================================================================
     // Menu Operations
     // ============================================================================
-
-    /// Show node picker at graph position
-    pub fn show_node_picker(
-        &mut self,
-        graph_pos: Point<f32>,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        // Emit event to request node picker from global palette
-        cx.emit(ShowNodePickerRequest {
-            graph_position: graph_pos,
-        });
-    }
 }
