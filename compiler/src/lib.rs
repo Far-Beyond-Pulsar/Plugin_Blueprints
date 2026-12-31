@@ -10,8 +10,9 @@
 //! ## Mapping
 //!
 //! - **Events** become exported functions: `begin_play`, `on_tick` →
-//!   `tick(delta_time)`, `on_end_play` → `end_play`, `main`, input events,
-//!   and custom events (`on_<uid>`, parameters from their data outputs).
+//!   `tick(delta_time)`, `on_end_play` → `end_play`,
+//!   `on_return(away_seconds)`, `main`, input events, and custom events
+//!   (`on_<uid>`, parameters from their data outputs).
 //!   Several nodes of one event run in turn.
 //! - **Exec chains** compile to straight-line code. A chain ends where its
 //!   exec wire ends, returning to the enclosing construct (a loop body
@@ -338,6 +339,7 @@ fn builtin_event(node_type: &str) -> Option<(&'static str, Vec<(&'static str, Ty
         "begin_play" => ("begin_play", vec![]),
         "on_tick" => ("tick", vec![("delta_time", Type::Float)]),
         "on_end_play" => ("end_play", vec![]),
+        "on_return" => ("on_return", vec![("away_seconds", Type::Float)]),
         "main" => ("main", vec![]),
         _ => return None,
     })
