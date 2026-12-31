@@ -901,6 +901,29 @@ fn diagnostics() {
     assert!(d[0].message.contains("not available to scripts"), "{d:?}");
 }
 
+/// A wire whose other end was deleted is a diagnostic, not a crash and not a
+/// wire silently dropped.
+#[test]
+fn wires_to_deleted_nodes_are_diagnostics() {
+    let mut g = Graph::default();
+    g.event("bp", "begin_play").exec("bp", "Body", "ghost");
+    let d = errors(&g, &[]);
+    assert!(
+        d.iter().any(|d| d.message.contains("missing node")),
+        "{d:?}"
+    );
+
+    let mut g = Graph::default();
+    g.event("bp", "begin_play").set_var("set", "count", "i64");
+    g.exec("bp", "Body", "set")
+        .data("ghost", "value", "set", "value");
+    let d = errors(&g, &log_vars());
+    assert!(
+        d.iter().any(|d| d.message.contains("missing node")),
+        "{d:?}"
+    );
+}
+
 // ---- native::<name> nodes ------------------------------------------------------
 
 #[derive(Clone, Debug, Default, PartialEq, Reflectable)]
