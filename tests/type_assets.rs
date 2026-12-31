@@ -218,6 +218,28 @@ fn rows_keep_their_numbers_and_new_ones_get_unused_ones() {
 }
 
 #[test]
+fn no_enum_becomes_one_that_its_editor_cannot_open() {
+    let project = Project::enums();
+    let mut value = project.example();
+    let data = json!({ "kind": "Primitive", "name": "f64" });
+    value["variants"][1]["payload"] = data.clone();
+    // No file yet, and one without data.
+    for _ in 0..2 {
+        let checked = project.check(&value).unwrap();
+        assert!(!checked.works());
+        assert_eq!(checked.problems[0].at, "/variants/1/payload");
+        project.put(&project.example());
+    }
+
+    // One that has some, written by hand, can still be changed.
+    std::fs::write(project.path(), value.to_string()).unwrap();
+    value["description"] = json!("Of one door.");
+    let checked = project.check(&value).unwrap();
+    assert!(checked.works(), "{:?}", checked.problems);
+    assert_eq!(json_of(&checked)["variants"][1]["payload"], data);
+}
+
+#[test]
 fn what_scripts_cannot_use_is_told_of() {
     let project = Project::structs();
     let mut value = project.example();

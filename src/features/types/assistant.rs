@@ -7,7 +7,9 @@ use plugin_editor_api::{
 };
 use rust_i18n::t;
 use serde_json::{json, Value};
-use ui_types_common::{validate_name, EnumAsset, StructAsset, TypeKind, TypeRef, PRIMITIVES};
+use ui_types_common::{
+    validate_name, EnumAsset, StructAsset, TypeKind, TypeRef, VariantPayload, PRIMITIVES,
+};
 
 use super::editor::{kind_of, TypeEditor, BUILTIN_TYPES, NEXT_SLOT, NEXT_VALUE};
 use super::{asset_of, load_other_types, ENUM_SUFFIX, STRUCT_SUFFIX};
@@ -390,6 +392,35 @@ struct Order {
     names: Vec<String>,
 }
 
+/// The variants of the enum in `file` that carry data, by their place. None when
+/// it cannot be read.
+fn with_data(path: &std::path::Path, file: &Value) -> Vec<usize> {
+    let Ok(asset) = asset_of::<EnumAsset>(path, file.clone()) else {
+        return Vec::new();
+    };
+    let variants = asset.variants.iter().enumerate();
+    variants
+        .filter(|(_, variant)| !matches!(variant.payload, VariantPayload::Unit))
+        .map(|(at, _)| at)
+        .collect()
+}
+
+/// The editor opens no enum with data, so no file is to become one. A file that
+/// has such a variant already can be changed still.
+fn data_is_new(file: &AssetFile, given: &Value, held: &Value, problems: &mut Vec<AssetProblem>) {
+    if !with_data(&file.path, held).is_empty() {
+        return;
+    }
+    for at in with_data(&file.path, given) {
+        problems.push(problem(
+            ProblemLevel::Error,
+            format!("/variants/{at}/payload"),
+            "It has to be null: scripts cannot use a variant with data, and the editor could not \
+             open the file.",
+        ));
+    }
+}
+
 /// What the compiler finds wrong with the type, among those of the project.
 fn problems_in_scripts(file: &AssetFile, asset: &Checked, problems: &mut Vec<AssetProblem>) {
     let mut assets = load_other_types(&file.project, Some(&file.path));
@@ -468,9 +499,13 @@ fn check(file: &AssetFile, text: &str) -> Result<CheckedAsset, String> {
     }
     let kind = kind_of(&file.path);
     let held = engine_fs::virtual_fs::read_file(&file.path).ok();
-    let held = held.and_then(|bytes| serde_json::from_slice(&bytes).ok());
+    let held: Option<Value> = held.and_then(|bytes| serde_json::from_slice(&bytes).ok());
+    let held = held.unwrap_or_default();
     let mut problems = Vec::new();
-    Rows::of(kind).give_numbers(&mut given, &held.unwrap_or_default(), &mut problems)?;
+    Rows::of(kind).give_numbers(&mut given, &held, &mut problems)?;
+    if kind == TypeKind::Enum {
+        data_is_new(file, &given, &held, &mut problems);
+    }
 
     let (asset, says, version, text) = if kind == TypeKind::Enum {
         let asset: EnumAsset = asset_of(&file.path, given.clone())?;
