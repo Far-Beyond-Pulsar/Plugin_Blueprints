@@ -1316,6 +1316,14 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Makes the folder of a class in a project of its own. Without the project file, the
+    /// nearest folder above that looks like a project is searched for classes. On Windows
+    /// that is all of `AppData/Local`, because the engine keeps its data in `Pulsar` there.
+    fn make_class_in_a_project(class: &std::path::Path) {
+        std::fs::create_dir_all(class).unwrap();
+        std::fs::write(class.parent().unwrap().join("Pulsar.toml"), "").unwrap();
+    }
+
     fn until_read(panel: &gpui::Entity<BlueprintEditorPanel>, cx: &mut gpui::TestAppContext) {
         for _ in 0..1000 {
             cx.run_until_parked();
@@ -1362,7 +1370,7 @@ mod tests {
         let class = std::env::temp_dir()
             .join(format!("blueprint_palette_{}", std::process::id()))
             .join("Menu.class");
-        std::fs::create_dir_all(&class).unwrap();
+        make_class_in_a_project(&class);
         std::fs::write(
             class.join("prefab.json"),
             r#"{ "prefab_version": 1, "name": "Menu", "components": [] }"#,
@@ -1399,7 +1407,7 @@ mod tests {
         let class = std::env::temp_dir()
             .join(format!("blueprint_ai_save_{}", std::process::id()))
             .join("Lamp.class");
-        std::fs::create_dir_all(&class).unwrap();
+        make_class_in_a_project(&class);
         std::fs::write(
             class.join("prefab.json"),
             r#"{ "prefab_version": 1, "name": "Lamp", "components": [] }"#,
@@ -1469,7 +1477,7 @@ mod tests {
         let class = std::env::temp_dir()
             .join(format!("blueprint_open_{}", std::process::id()))
             .join("Door.class");
-        std::fs::create_dir_all(&class).unwrap();
+        make_class_in_a_project(&class);
         let graph_file = class.join("graph_save.json");
         let asset = formats::BlueprintAsset {
             format_version: formats::current_format_version(),
