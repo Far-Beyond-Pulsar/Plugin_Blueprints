@@ -236,8 +236,49 @@ pub fn parse_scope(value: &str) -> Option<SubscriptionScope> {
     })
 }
 
-/// Node types that replaced the placeholder event nodes (#872).
-const RETIRED_EVENT_NODES: [&str; 3] = ["emit_event", "on_event", "remove_event_listener"];
+/// Nodes that are gone, with what to use instead. A saved graph still opens
+/// with them, and says this when it compiles.
+const RETIRED_NODES: [(&str, &str); 14] = [
+    ("emit_event", RETIRED_EVENT),
+    ("on_event", RETIRED_EVENT),
+    ("remove_event_listener", RETIRED_EVENT),
+    ("http_get", RETIRED_HTTP),
+    ("http_post", RETIRED_HTTP),
+    ("http_response_status", RETIRED_HTTP),
+    (
+        "run_command",
+        "it never ran the command: use `shell_execute`",
+    ),
+    (
+        "command_success",
+        "it never ran the command: use `shell_execute`",
+    ),
+    (
+        "bytes_to_string",
+        "it always gave an empty text: use `hex_decode` for bytes written as text",
+    ),
+    ("benchmark_function", "it measured nothing"),
+    (
+        "breakpoint",
+        "it stopped the whole game: set a breakpoint on a node in the editor",
+    ),
+    ("sleep_ms", RETIRED_WAIT),
+    ("set_timeout", RETIRED_WAIT),
+    ("set_interval", RETIRED_WAIT),
+];
+const RETIRED_EVENT: &str = "it was a placeholder: use the \"On <Event>\", \"Send <Event> to\" and \"Broadcast <Event>\" event nodes";
+const RETIRED_HTTP: &str = "it never sent a request, and no node does that yet";
+const RETIRED_WAIT: &str = "it stopped the whole game while it waited: use `delay`";
+
+/// Why a node is gone and what to use instead, if it is.
+fn retired(node_type: &str) -> Option<String> {
+    let (name, why) = RETIRED_NODES.iter().find(|(name, _)| *name == node_type)?;
+    Some(format!(
+        "`{name}` is gone. {}{}",
+        why[..1].to_uppercase(),
+        &why[1..]
+    ))
+}
 
 /// A compile error, attached to a node where there is one.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -553,6 +594,15 @@ impl<'a> Compiler<'a> {
         });
     }
 
+    /// No native runs this node. For one that is gone, `declare_events` has
+    /// said why.
+    fn no_native(&mut self, id: &str, node_type: &str) {
+        if retired(node_type).is_none() {
+            let message = format!("`{node_type}` is not available to scripts");
+            self.error(Some(id), message);
+        }
+    }
+
     fn node(&self, id: &str) -> Option<&'a NodeInstance> {
         self.source.graph.nodes.get(id)
     }
@@ -787,14 +837,8 @@ impl<'a> Compiler<'a> {
         nodes.sort_by(|a, b| a.id.cmp(&b.id));
         let mut by_name: HashMap<String, usize> = HashMap::new();
         for node in nodes {
-            if RETIRED_EVENT_NODES.contains(&node.node_type.as_str()) {
-                self.error(
-                    Some(&node.id),
-                    format!(
-                        "`{}` was a placeholder and is gone: use the \"On <Event>\", \"Send <Event> to\" and \"Broadcast <Event>\" event nodes",
-                        node.node_type
-                    ),
-                );
+            if let Some(why) = retired(&node.node_type) {
+                self.error(Some(&node.id), why);
                 continue;
             }
             if node.node_type == "event::on_each" || node.node_type.starts_with("event::family::") {
@@ -1723,10 +1767,7 @@ impl<'a> Compiler<'a> {
                     format!("cannot infer the type parameter for generic node `{}` from its connected inputs", node.node_type),
                 );
             } else {
-                self.error(
-                    Some(id),
-                    format!("`{}` is not available to scripts", node.node_type),
-                );
+                self.no_native(id, &node.node_type);
             }
             return None;
         };
@@ -3107,7 +3148,7 @@ impl<'a> Compiler<'a> {
                     reg
                 }
                 None => {
-                    self.error(Some(id), format!("`{ty}` is not available to scripts"));
+                    self.no_native(id, ty);
                     return None;
                 }
             }
