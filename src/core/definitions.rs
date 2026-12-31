@@ -63,7 +63,7 @@ pub struct PinDefinition {
 // ============================================================================
 
 /// pulsar_std nodes no longer offered (see `populate_categories_from_metadata`).
-const RETIRED_NODES: [&str; 3] = ["emit_event", "on_event", "remove_event_listener"];
+const RETIRED_NODES: [&str; 1] = ["emit_event"];
 
 /// The node definitions for each set of natives the enabled plugins made.
 type MadeDefinitions = Vec<(

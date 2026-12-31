@@ -2232,6 +2232,41 @@ mod engine_events {
         assert!(text.iter().any(|e| e.contains("placeholder")), "{text:?}");
     }
 
+    /// A saved graph may hold a node that is gone: it says what to use instead,
+    /// once.
+    #[test]
+    fn a_node_that_is_gone_says_what_to_use() {
+        let registry = natives();
+        for (gone, says) in [
+            ("sleep_ms", "use `delay`"),
+            ("run_command", "use `shell_execute`"),
+            ("http_get", "never sent a request"),
+        ] {
+            let mut g = Graph::default();
+            g.node("begin", "begin_play", &[P::ExecOut("Body")]);
+            g.node("old", gone, &[P::ExecIn]);
+            g.exec("begin", "Body", "old");
+            let graph = g.build();
+            let errors = compile(
+                &ClassSource {
+                    name: "S",
+                    graph: &graph,
+                    variables: &[],
+                    events: &[],
+                    known_events: &[],
+                    version: 0,
+                },
+                &registry,
+            )
+            .unwrap_err();
+            assert_eq!(errors.len(), 1, "{errors:?}");
+            assert_eq!(errors[0].node.as_deref(), Some("old"));
+            let text = errors[0].to_string();
+            assert!(text.contains(&format!("`{gone}` is gone")), "{text}");
+            assert!(text.contains(says), "{text}");
+        }
+    }
+
     #[test]
     fn animation_notify_entry_point_requires_component_scope() {
         let signature = EventSignature {
