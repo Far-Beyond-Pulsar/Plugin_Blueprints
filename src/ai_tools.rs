@@ -866,6 +866,27 @@ fn requested_class_dir() -> Option<PathBuf> {
     resolve_session_key(&guard, &requested)
 }
 
+/// Find where a node type, a variable or an asset is used in every class of
+/// the open Blueprint's project. Searches what is saved on disk.
+///
+/// # Arguments
+/// * `by` - "node" (part of a node type), "variable" (the exact name; finds its
+///   get and set nodes) or "asset" (part of an asset path, also in components).
+/// * `query` - What to look for.
+#[tool(category = "blueprint")]
+pub fn blueprint_find_uses(by: String, query: String) -> Result<Value> {
+    use crate::features::class_dirs::project_root_of;
+    use crate::features::find_uses::{find_in_project, FindBy};
+
+    let by = FindBy::parse(&by)
+        .ok_or_else(|| anyhow!("by must be \"node\", \"variable\" or \"asset\""))?;
+    let root = requested_class_dir()
+        .and_then(|dir| project_root_of(&dir))
+        .ok_or_else(|| anyhow!("Open a Blueprint of the project first"))?;
+    let found = find_in_project(&root, by, &query);
+    Ok(json!({ "ok": true, "uses": found.uses, "unreadable": found.unreadable }))
+}
+
 /// Search the node catalogue for definition ids usable with blueprint_add_node.
 /// Every word of the query must appear in the id, name, category or description.
 /// Needs no open Blueprint. With one open and a query, the event nodes its

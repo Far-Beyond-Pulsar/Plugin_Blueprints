@@ -11,6 +11,7 @@ pub mod class_dirs;
 pub mod compilation;
 pub mod debug;
 pub mod events;
+pub mod find_uses;
 pub mod macros;
 pub mod prefabs;
 pub mod script_problems;
