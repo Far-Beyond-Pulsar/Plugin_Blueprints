@@ -356,18 +356,36 @@ impl BlueprintEditorPanel {
 
     /// Save the current blueprint to its file path
     pub fn plugin_save(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.start_save(cx);
+    }
+
+    /// Start [`Self::plugin_save`]. The receiver gets its result once: `Ok`
+    /// when the graph and the prefab are on disk, or why they are not.
+    pub(crate) fn start_save(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> smol::channel::Receiver<Result<(), String>> {
+        let (report, saved) = smol::channel::bounded(1);
         if let Some(error) = self.load_error.as_deref() {
             self.compilation_status.state = CompilationState::Error;
             self.compilation_status.message =
                 rust_i18n::t!("Blueprint.Save.Blocked", error = error).to_string();
+            let _ = report.try_send(Err(self.compilation_status.message.clone()));
             cx.notify();
-            return;
+            return saved;
         }
 
         // Until the class's files arrive the editor holds no document to
         // write: saving now would replace the file with an empty graph.
         if self.is_saving || self.file_loading {
-            return;
+            let busy = if self.is_saving {
+                "another save of this Blueprint is still being written. Nothing more was saved; \
+                 retry in a moment."
+            } else {
+                "the Blueprint is still loading from disk. Nothing was saved; retry in a moment."
+            };
+            let _ = report.try_send(Err(busy.to_string()));
+            return saved;
         }
 
         let file_path = self.get_graph_file_path();
@@ -376,8 +394,9 @@ impl BlueprintEditorPanel {
             tracing::warn!(">>> plugin_save: No save path set - cannot save blueprint");
             self.compilation_status.state = CompilationState::Error;
             self.compilation_status.message = rust_i18n::t!("Blueprint.Save.NoPath").to_string();
+            let _ = report.try_send(Err(self.compilation_status.message.clone()));
             cx.notify();
-            return;
+            return saved;
         };
 
         let target_path = Self::resolve_blueprint_path(&path);
@@ -507,11 +526,11 @@ impl BlueprintEditorPanel {
                 None
             }
         };
-        let prefab_snapshot = match self.snapshot_prefab_sidecar_for_save() {
-            Ok(snapshot) => Some(snapshot),
+        let (prefab_snapshot, prefab_unprepared) = match self.snapshot_prefab_sidecar_for_save() {
+            Ok(snapshot) => (Some(snapshot), None),
             Err(error) => {
                 tracing::warn!("Failed to prepare prefab sidecar save: {error}");
-                None
+                (None, Some(error))
             }
         };
 
@@ -571,6 +590,16 @@ impl BlueprintEditorPanel {
 
                 smol::Timer::after(std::time::Duration::from_millis(100)).await;
             };
+            let result = match &save_result {
+                Ok(prefab_error) => match prefab_error.as_ref().or(prefab_unprepared.as_ref()) {
+                    Some(error) => Err(format!(
+                        "the graph was written, but the class's prefab (its components and \
+                         variable defaults) was not: {error}"
+                    )),
+                    None => Ok(()),
+                },
+                Err(error) => Err(error.clone()),
+            };
             let _ = this.update(cx, |panel, cx| {
                 panel.is_saving = false;
                 match save_result {
@@ -609,8 +638,11 @@ impl BlueprintEditorPanel {
                 }
                 cx.notify();
             });
+            // After the panel is free to save again, and also when it closed.
+            let _ = report.try_send(result);
         })
         .detach();
+        saved
     }
 
     fn report_save_preparation_error(&mut self, error: String, cx: &mut Context<Self>) {
@@ -757,7 +789,7 @@ impl BlueprintEditorPanel {
                 } else {
                     self.shown = true;
                     if let Some(key) = session_key {
-                        self.attach_ai_graph_updates(key, window.window_handle(), cx);
+                        self.attach_ai_graph_updates(key, cx);
                     }
                     // Only now can a call reach the canvas.
                     self.ai_loading = None;
@@ -1361,7 +1393,77 @@ mod tests {
     }
 
     #[gpui::test]
+    fn blueprint_save_answers_with_the_result_of_the_save(cx: &mut gpui::TestAppContext) {
+        cx.executor().allow_parking();
+        cx.update(ui::init);
+        let class = std::env::temp_dir()
+            .join(format!("blueprint_ai_save_{}", std::process::id()))
+            .join("Lamp.class");
+        std::fs::create_dir_all(&class).unwrap();
+        std::fs::write(
+            class.join("prefab.json"),
+            r#"{ "prefab_version": 1, "name": "Lamp", "components": [] }"#,
+        )
+        .unwrap();
+        let window = cx.add_window(|_, _| gpui::Empty);
+        let panel = window
+            .update(cx, |_, window, cx| {
+                cx.new(|cx| BlueprintEditorPanel::new_with_path(class.clone(), window, cx).unwrap())
+            })
+            .unwrap();
+        until_read(&panel, cx);
+
+        // As the MCP server calls it: from a worker, while the UI thread runs.
+        let save = |cx: &mut gpui::TestAppContext| {
+            let file = class.clone();
+            let worker = std::thread::spawn(move || {
+                crate::ai_tools::execute_compiled_tool(
+                    &file,
+                    "blueprint_save",
+                    serde_json::json!({}),
+                )
+                .map_err(|error| error.to_string())
+            });
+            while !worker.is_finished() {
+                cx.run_until_parked();
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            worker.join().unwrap()
+        };
+
+        let graph_file = class.join("graph_save.json");
+        assert!(!graph_file.exists());
+        let answer = save(cx).expect("saved");
+        assert_eq!(answer["saved"], true);
+        assert!(
+            graph_file.is_file(),
+            "answered before the graph was written"
+        );
+        assert!(!panel.read_with(cx, |panel, _| panel.is_saving));
+
+        // A folder in the file's place: the write fails, and the call says so.
+        std::fs::remove_file(&graph_file).unwrap();
+        std::fs::create_dir_all(graph_file.join("in the way")).unwrap();
+        let error = save(cx).expect_err("a failed save was reported as done");
+        assert!(error.contains("Save failed"), "{error}");
+
+        // The graph can be written and the prefab cannot.
+        std::fs::remove_dir_all(&graph_file).unwrap();
+        std::fs::remove_file(class.join("prefab.json")).unwrap();
+        std::fs::create_dir_all(class.join("prefab.json").join("in the way")).unwrap();
+        let error = save(cx).expect_err("half a save was reported as done");
+        assert!(error.contains("the graph was written"), "{error}");
+        assert!(graph_file.is_file());
+
+        panel.update(cx, |panel, _| panel.is_saving = true);
+        let error = save(cx).expect_err("a save that was never started was reported as done");
+        assert!(error.contains("Nothing more was saved"), "{error}");
+        let _ = std::fs::remove_dir_all(class.parent().unwrap());
+    }
+
+    #[gpui::test]
     fn a_class_is_read_in_a_task_when_opened_and_reloaded(cx: &mut gpui::TestAppContext) {
+        let _one_at_a_time = crate::ai_tools::lock_tests();
         cx.executor().allow_parking();
         cx.update(ui::init);
         let class = std::env::temp_dir()
@@ -1445,12 +1547,14 @@ mod tests {
             .map_err(|error| error.to_string())
         });
         let read = receiver.recv_blocking().unwrap();
-        smol::block_on(read.respond(Ok(crate::ai_tools::AiGraphUpdateAck {
+        let reply = read.request.take().expect("not withdrawn");
+        reply.send(Ok(crate::ai_tools::AiGraphUpdateAck {
             graph: graphy::GraphDescription::new("EventGraph"),
             applied: true,
-        })));
+        }));
         let edit = receiver.recv_blocking().unwrap();
         assert!(!edit.read);
+        let reply = edit.request.take().expect("not withdrawn");
         let other = fake.clone();
         let opening = std::thread::spawn(move || {
             let _requests = crate::ai_tools::register_live_editor(
@@ -1473,10 +1577,10 @@ mod tests {
             "the tools' lock is held while the editor answers"
         );
         let graph = edit.after.clone();
-        smol::block_on(edit.respond(Ok(crate::ai_tools::AiGraphUpdateAck {
+        reply.send(Ok(crate::ai_tools::AiGraphUpdateAck {
             graph,
             applied: true,
-        })));
+        }));
         worker.join().unwrap().unwrap();
         opening.join().unwrap();
 
