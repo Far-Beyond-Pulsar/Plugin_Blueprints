@@ -192,7 +192,7 @@ impl NodeDefinitions {
 
                 categories_map
                     .entry(category_name.clone())
-                    .or_insert_with(Vec::new)
+                    .or_default()
                     .push(node_def);
             }
         }
@@ -313,7 +313,7 @@ impl NodeDefinitions {
         // Add special reroute node to Utility category
         categories_map
             .entry("Utility".to_string())
-            .or_insert_with(Vec::new)
+            .or_default()
             .push(NodeDefinition {
                 id: "reroute".to_string(),
                 name: "Reroute".to_string(),
@@ -444,10 +444,7 @@ impl NodeDefinitions {
                 is_event,
             };
 
-            categories_map
-                .entry(category)
-                .or_insert_with(Vec::new)
-                .push(static_def);
+            categories_map.entry(category).or_default().push(static_def);
         }
     }
 

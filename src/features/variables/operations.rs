@@ -28,10 +28,7 @@ impl BlueprintEditorPanel {
 
         let mut available_types = self.get_available_types();
         available_types.extend(self.user_type_names());
-        let type_items: Vec<TypeItem> = available_types
-            .into_iter()
-            .map(|type_str| TypeItem::new(type_str))
-            .collect();
+        let type_items: Vec<TypeItem> = available_types.into_iter().map(TypeItem::new).collect();
 
         self.variable_type_dropdown.update(cx, |dropdown, cx| {
             dropdown.set_items(type_items, window, cx);
@@ -314,7 +311,7 @@ pub(crate) fn write_vars_module(
     if needs_refcell {
         code.push_str("use std::cell::RefCell;\n");
     }
-    code.push_str("\n");
+    code.push('\n');
 
     for (name, rust_type, default_value) in &sanitized_vars {
         let default = if let Some(d) = default_value {

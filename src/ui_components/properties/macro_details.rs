@@ -64,7 +64,7 @@ impl PropertiesRenderer {
             .child(Self::render_card(
                 [
                     Self::render_section_header(
-                        &rust_i18n::t!("Blueprint.Properties.MacroInfo").to_string(),
+                        rust_i18n::t!("Blueprint.Properties.MacroInfo").as_ref(),
                         IconName::Info,
                         cx,
                     )
@@ -77,7 +77,7 @@ impl PropertiesRenderer {
                         .gap_2p5()
                         .child(Self::render_info_row("ID", &macro_def.id, cx))
                         .child(Self::render_info_row(
-                            &rust_i18n::t!("Blueprint.Properties.Nodes").to_string(),
+                            rust_i18n::t!("Blueprint.Properties.Nodes").as_ref(),
                             &macro_def.graph.nodes.len().to_string(),
                             cx,
                         ))
@@ -227,7 +227,7 @@ impl PropertiesRenderer {
                     .placeholder(rust_i18n::t!("Blueprint.Common.Type...").to_string())
             });
             input.update(cx, |state, cx| {
-                state.set_value(&pin.data_type.to_string(), window, cx);
+                state.set_value(pin.data_type.to_string(), window, cx);
             });
             let sub_mid = macro_id.to_string();
             let sub_pid = pin.id.clone();

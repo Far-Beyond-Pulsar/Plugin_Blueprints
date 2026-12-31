@@ -1600,9 +1600,8 @@ pub fn execute_compiled_tool(
         .map_err(|error| PluginError::Other {
             message: format!("{}", error),
         })
-        .map(|value| {
+        .inspect(|_value| {
             debug!(tool = tool_name, file = %file_path.display(), elapsed_ms = started_at.elapsed().as_millis() as u64, "blueprint execute_compiled_tool end");
-            value
         })
 }
 

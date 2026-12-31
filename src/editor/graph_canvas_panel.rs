@@ -112,7 +112,7 @@ pub struct GraphCanvasPanel {
 }
 
 impl GraphCanvasPanel {
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     pub fn new(
         panel: WeakEntity<BlueprintEditorPanel>,
         id: String,
@@ -348,7 +348,7 @@ impl GraphCanvasPanel {
         if let Some(length) = length {
             let focused = input.read(cx).focus_handle(cx).is_focused(window);
             let value = format!("{length:.1}");
-            if !focused && input.read(cx).text().to_string() != value {
+            if !focused && *input.read(cx).text() != value {
                 input.update(cx, |input, cx| input.set_value(value, window, cx));
             }
         }
@@ -1167,7 +1167,7 @@ impl GraphCanvasPanel {
         let Some(text) = self.graph(cx).comments.get(index).map(|c| c.text.clone()) else {
             return;
         };
-        if self.comment_text_input.read(cx).text().to_string() != text {
+        if *self.comment_text_input.read(cx).text() != text {
             self.comment_text_input
                 .update(cx, |input, cx| input.set_value(text, window, cx));
         }

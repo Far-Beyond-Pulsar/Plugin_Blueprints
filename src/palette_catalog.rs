@@ -324,9 +324,9 @@ fn read_file_nodes(
     prefab: &pulsar_class::PrefabAsset,
     phase: impl Fn(&str),
 ) -> FileNodes {
-    phase(&rust_i18n::t!("Blueprint.Task.ReadingComponentAssets").to_string());
+    phase(rust_i18n::t!("Blueprint.Task.ReadingComponentAssets").as_ref());
     let asset_events = crate::features::events::asset_events::of_prefab(class_path, prefab);
-    phase(&rust_i18n::t!("Blueprint.Task.ReadingEvents").to_string());
+    phase(rust_i18n::t!("Blueprint.Task.ReadingEvents").as_ref());
     let slow = engine_events::event_node_definitions_slow(class_path, &asset_events);
     let (mut entries, mut definitions) = (Vec::new(), HashMap::new());
     push_event_categories(&mut entries, &mut definitions, slow);
