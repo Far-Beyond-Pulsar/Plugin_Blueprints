@@ -17,3 +17,5 @@ ui_types_common = { workspace = true }
 pulsar_reflection = { workspace = true }
 pulsar_scenedb = { workspace = true }
 pulsar_script_math = { workspace = true }
+# Puts a compiled class away and brings it back.
+pulsar_script_runtime = { workspace = true }
