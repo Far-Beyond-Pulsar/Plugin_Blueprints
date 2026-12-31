@@ -36,9 +36,9 @@ ui_types_common = { workspace = true }
 pulsar_settings = { workspace = true }
 pulsar-config = { workspace = true }
 graphy-blueprint = { workspace = true }
-graphy-gpui = { path = "../../../crates/third-party/graphy/crates/graphy-gpui", features = ["gpui"] }
-graphy-render = { path = "../../../crates/third-party/graphy/crates/graphy-render" }
-graphy-render-wgpu = { path = "../../../crates/third-party/graphy/crates/graphy-render-wgpu" }
+graphy-gpui = { workspace = true, features = ["gpui"] }
+graphy-render = { workspace = true }
+graphy-render-wgpu = { workspace = true }
 # Resolve every public UI and engine type through one current Pulsar revision.
 # Mixing the standalone WGPUI repositories with Pulsar's re-exports creates
 # distinct Cargo package identities for otherwise identical GPUI types.
@@ -69,30 +69,30 @@ pulsar_std         = { workspace = true }
 # Compiler graph types paired with the current Blueprint integration.
 graphy = { workspace = true }
 # Graph -> engine script module compiler (this repository's `compiler/`).
-blueprint_compiler = { path = "compiler" }
+blueprint_compiler = { workspace = true }
 # What other plugins read of this one.
-blueprint_api = { path = "api" }
+blueprint_api = { workspace = true }
 pulsar_script_vm = { workspace = true }
 # Exports a compiled class as Rust (the Rust compile target).
 pulsar_script_codegen = { workspace = true }
 # Utilities
-uuid = { version = "1.0", features = ["v4"] }
-smol = "2.0"
-log = "0.4"
+uuid = { workspace = true }
+smol = { workspace = true }
+log = { workspace = true }
 rust-i18n.workspace = true
-tracing = "0.1.41"
-chrono = "0.4"
+tracing = { workspace = true }
+chrono = { workspace = true }
 
 # Serialization
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0.149"
-syn = { version = "2.0", features = ["full"] }
-schemars = "1.0"
+serde = { workspace = true }
+serde_json = { workspace = true }
+syn = { workspace = true }
+schemars = { workspace = true }
 
 # For async operations
-futures = "0.3"
-arboard = "3.4"
-anyhow = "1.0"
+futures = { workspace = true }
+arboard = { workspace = true, features = ["default"] }
+anyhow = { workspace = true }
 wgpu = { version = "31", default-features = false, features = [
     "web",
     "webgpu",
@@ -100,14 +100,14 @@ wgpu = { version = "31", default-features = false, features = [
     "vulkan",
     "wgsl",
 ] }
-parking_lot = "0.12"
+parking_lot = { workspace = true }
 tool_registry = { workspace = true }
 tool_registry_macros = { workspace = true }
 
 # Force windows 0.62 to match wgpu-hal and avoid gpu-allocator version conflict
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62.2", features = ["Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi_Common"] }
-parking_lot = "0.12"
+windows = { workspace = true, features = ["default", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi_Common"] }
+parking_lot = { workspace = true }
 
 [dev-dependencies]
 
