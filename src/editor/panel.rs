@@ -16,7 +16,7 @@ use ui::{
 };
 
 use super::tabs::{GraphTab, TabDoc};
-use crate::core::{events::*, types::*};
+use crate::core::types::*;
 use crate::editor::graph_canvas_panel::GraphCanvasPanel;
 use crate::editor::viewport_panel::ViewportPanel;
 use crate::editor::workspace_panels::FindPanel;
@@ -1069,17 +1069,4 @@ impl BlueprintEditorPanel {
     // ============================================================================
     // Menu Operations
     // ============================================================================
-
-    /// Show node picker at graph position
-    pub fn show_node_picker(
-        &mut self,
-        graph_pos: Point<f32>,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        // Emit event to request node picker from global palette
-        cx.emit(ShowNodePickerRequest {
-            graph_position: graph_pos,
-        });
-    }
 }
