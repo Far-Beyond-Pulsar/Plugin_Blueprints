@@ -402,7 +402,7 @@ fn write_document(path: &Path, document: Document) -> Result<(), String> {
         }),
     }
     .map_err(|e| e.to_string())?;
-    engine_fs::virtual_fs::write_file(path, &bytes).map_err(|e| e.to_string())
+    engine_fs::virtual_fs::save_file(path, &bytes).map_err(|e| e.to_string())
 }
 
 impl EventEmitter<PanelEvent> for TypeEditor {}
