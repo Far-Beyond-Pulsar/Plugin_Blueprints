@@ -9,7 +9,7 @@ graphy-blueprint = { workspace = true }
 # The Graphy submodule, like the graphy-* path dependencies: one Graphy type set for plugin and compiler.
 graphy = { workspace = true }
 pulsar_script_vm = { workspace = true }
-serde_json = "1.0"
+serde_json = { workspace = true }
 # The struct and enum assets a game maker defines.
 ui_types_common = { workspace = true }
 
@@ -19,3 +19,6 @@ pulsar_scenedb = { workspace = true }
 pulsar_script_math = { workspace = true }
 # Puts a compiled class away and brings it back.
 pulsar_script_runtime = { workspace = true }
+
+[lints]
+workspace = true
