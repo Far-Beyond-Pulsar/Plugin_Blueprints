@@ -411,6 +411,54 @@ fn instructions_map_to_their_graph_nodes() {
 }
 
 #[test]
+fn on_return_gets_the_seconds_an_instance_was_away() {
+    let mut g = Graph::default();
+    g.node(
+        "back",
+        "on_return",
+        &[P::ExecOut("Body"), P::Out("away_seconds", "f64")],
+    );
+    g.set_var("set", "away", "f64")
+        .exec("back", "Body", "set")
+        .data("back", "away_seconds", "set", "value");
+    let graph = g.build();
+    let source = ClassSource {
+        name: "Test",
+        graph: &graph,
+        variables: &[var("away", "f64", None)],
+        events: &[],
+        known_events: &[],
+        version: 0,
+    };
+    let module = compile(&source, &natives()).expect("it compiles");
+
+    let project = std::env::temp_dir().join(format!("bp_on_return_{}", std::process::id()));
+    let mut runtime = pulsar_script_runtime::ScriptRuntime::new(project);
+    let class = module.name.clone();
+    runtime.load_class(module).expect("it links");
+    let mut world = World::new();
+    runtime.spawn("a", &class, None, &[]).expect("new");
+    assert!(runtime.dispatch_pending_begin_play(&mut world).is_empty());
+    let nothing = |_| pulsar_script_runtime::EntityName::Nothing;
+    let away = runtime.put_away("a", &nothing).expect("idle");
+    runtime.spawn("a", &class, None, &[]).expect("new");
+    runtime.come_back("a", &away, &|_| None).expect("it fits");
+    runtime.on_return("a", 12.5, &mut world).expect("it runs");
+    assert_eq!(runtime.variable("a", "away"), Some(&Value::Float(12.5)));
+}
+
+/// The signature is the engine's, not that of the pins a node was saved with.
+#[test]
+fn on_return_takes_the_seconds_without_a_pin_for_them() {
+    let mut g = Graph::default();
+    g.event("back", "on_return");
+    let run = Run::new(&g, &[]);
+    let entry = run.program.entry("on_return").expect("exported");
+    let function = &run.program.module().functions[entry.0 as usize];
+    assert_eq!(function.params, [pulsar_script_vm::Type::Float]);
+}
+
+#[test]
 fn tick_receives_delta_time() {
     let mut g = Graph::default();
     g.event("tick", "on_tick")

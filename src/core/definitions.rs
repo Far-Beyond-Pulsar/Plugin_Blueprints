@@ -355,8 +355,17 @@ impl NodeDefinitions {
                 });
             }
 
+            // An event node's parameters are what the engine hands it, so they
+            // are read from output pins. pulsar_std marks them unused with `_`.
+            let is_event = matches!(node_meta.node_type, graphy::NodeTypes::event);
+            let params = if is_event {
+                &[]
+            } else {
+                node_meta.params.as_slice()
+            };
+
             // Add regular inputs
-            for param in node_meta.params.iter() {
+            for param in params {
                 let canonical =
                     graphy_blueprint::DataType::from_type_str(&param.param_type).to_string();
                 inputs.push(PinDefinition {
@@ -373,6 +382,18 @@ impl NodeDefinitions {
                     id: exec_pin.to_string(),
                     name: exec_pin.to_string(),
                     data_type: PinDataType::from_type_str("execution"),
+                    pin_type: PinType::Output,
+                });
+            }
+
+            for param in node_meta.params.iter().filter(|_| is_event) {
+                let canonical =
+                    graphy_blueprint::DataType::from_type_str(&param.param_type).to_string();
+                let name = param.name.trim_start_matches('_');
+                outputs.push(PinDefinition {
+                    id: name.to_string(),
+                    name: name.to_string(),
+                    data_type: PinDataType::from_type_str(canonical),
                     pin_type: PinType::Output,
                 });
             }
@@ -409,7 +430,6 @@ impl NodeDefinitions {
 
             let category = node_meta.category.clone();
             let description = format!("{} ({})", node_meta.name, node_meta.category);
-            let is_event = matches!(node_meta.node_type, graphy::NodeTypes::event);
 
             let static_def = NodeDefinition {
                 id: id.clone(),
