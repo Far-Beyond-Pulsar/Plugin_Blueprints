@@ -750,6 +750,9 @@ impl GraphCanvasPanel {
                 })
         };
         if let Some(macro_def) = reference {
+            if self.would_nest_macro(&macro_def.id, cx) {
+                return None;
+            }
             let (inputs, outputs) = crate::features::macros::operations::call_node_pins(&macro_def);
             let mut node = NodeInstance::new(
                 id,
