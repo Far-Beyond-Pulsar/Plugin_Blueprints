@@ -16,7 +16,7 @@ use ui::{
 };
 
 use super::tabs::{GraphTab, TabDoc};
-use crate::core::{events::*, types::*};
+use crate::core::types::*;
 use crate::editor::graph_canvas_panel::GraphCanvasPanel;
 use crate::editor::viewport_panel::ViewportPanel;
 use crate::editor::workspace_panels::FindPanel;
