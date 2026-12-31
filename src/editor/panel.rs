@@ -96,6 +96,11 @@ pub struct BlueprintEditorPanel {
     pub prefab_collapsed_categories: HashSet<(usize, String)>,
     pub prefab_expanded_categories: HashSet<(usize, String)>,
     pub selected_prefab_component: Option<usize>,
+    /// Slot ids of the components whose children the tree hides.
+    pub collapsed_prefab_components: HashSet<String>,
+    /// Slot id of the component whose parents were last opened for being
+    /// selected, so that they can be closed again while it stays selected.
+    pub revealed_prefab_component: Option<String>,
 
     // Subscriptions
     pub subscriptions: Vec<Subscription>,
@@ -613,6 +618,8 @@ impl BlueprintEditorPanel {
             prefab_collapsed_categories: HashSet::new(),
             prefab_expanded_categories: HashSet::new(),
             selected_prefab_component: None,
+            collapsed_prefab_components: HashSet::new(),
+            revealed_prefab_component: None,
             subscriptions: vec![focus_kept],
             compilation_status: CompilationStatus::default(),
             compilation_history: Vec::new(),
