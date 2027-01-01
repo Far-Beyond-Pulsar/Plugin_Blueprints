@@ -613,9 +613,9 @@ mod tests {
         let class = cx.update(|window, cx| {
             let handle = window.window_handle();
             panel.update(cx, |panel, cx| {
-                // A read of the class on disk would replace the test's.
-                panel.reading = None;
-                let class = panel.current_class_path.clone().expect("a class");
+                let folder = panel.current_class_path.as_deref().expect("a class");
+                // Spelled as a tool call's path is, also where TEMP is a link.
+                let class = std::fs::canonicalize(folder).expect("the folder");
                 panel.attach_ai_graph_updates(class.clone(), handle, cx);
                 class
             })
