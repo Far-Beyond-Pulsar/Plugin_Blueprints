@@ -96,7 +96,112 @@ impl UserTypes {
                 Err(why) => problems.push(format!("enum `{}`: {why}", asset.name)),
             }
         }
+        out.drop_bad_defaults(&mut problems);
         (out, problems)
+    }
+
+    /// Leave out the structs whose file holds a default that does not fit its
+    /// field, and say which. All are checked before any is removed, so that
+    /// the order of the names does not change what is reported.
+    fn drop_bad_defaults(&mut self, problems: &mut Vec<String>) {
+        let mut bad = Vec::new();
+        for (name, fields) in &self.structs {
+            for field in fields {
+                let Some(default) = &field.default else {
+                    continue;
+                };
+                if let Err(why) = self.check_default(&field.type_name, default) {
+                    problems.push(format!("struct `{name}`: field `{}`: {why}", field.name));
+                    bad.push(name.clone());
+                }
+            }
+        }
+        for name in bad {
+            self.structs.remove(&name);
+        }
+    }
+
+    /// Whether `json` can be the default of a field of type `type_name`, and
+    /// why not. Blank text is no default, except for a `String`. Stricter than
+    /// a literal typed into a node: nothing is rounded, cut off or ignored.
+    pub fn check_default(&self, type_name: &str, json: &Json) -> Result<(), String> {
+        self.check_at(type_name, json, 0)
+    }
+
+    fn check_at(&self, name: &str, json: &Json, depth: usize) -> Result<(), String> {
+        let ty = self.script_type(name)?;
+        if json.is_null() || (ty != Type::Str && is_blank(json)) {
+            return Ok(());
+        }
+        if let Some(variants) = self.enums.get(name) {
+            return variant_number(variants, json)
+                .map(|_| ())
+                .ok_or_else(|| format!("`{}` is not a variant of {name}", shown(json)));
+        }
+        if let Some(fields) = self.structs.get(name) {
+            if depth >= MAX_NESTING {
+                return Err(format!("struct `{name}` holds itself, or nests too deeply"));
+            }
+            let parsed = match json {
+                Json::String(text) => serde_json::from_str::<Json>(text).ok(),
+                other => Some(other.clone()),
+            };
+            let Some(Json::Object(given)) = parsed else {
+                return Err(format!(
+                    "`{}` is not a {name}: write its fields as a JSON object",
+                    shown(json)
+                ));
+            };
+            for (key, value) in &given {
+                let Some(field) = fields.iter().find(|f| f.name == *key) else {
+                    return Err(format!("{name} has no field `{key}`"));
+                };
+                self.check_at(&field.type_name, value, depth + 1)
+                    .map_err(|why| format!("field `{key}`: {why}"))?;
+            }
+            return Ok(());
+        }
+        let bad = || format!("`{}` is not a valid {name}", shown(json));
+        let text = json.as_str().map(str::trim);
+        match ty {
+            Type::Bool => match (json, text) {
+                (Json::Bool(_), _) | (_, Some("true" | "false")) => Ok(()),
+                _ => Err(format!("{}: write true or false", bad())),
+            },
+            Type::Int => {
+                let number = match json {
+                    Json::Number(n) => n
+                        .as_i64()
+                        .map(i128::from)
+                        .or_else(|| n.as_u64().map(i128::from)),
+                    _ => text.and_then(|t| t.parse::<i128>().ok()),
+                };
+                let number = number.ok_or_else(|| format!("{}: write a whole number", bad()))?;
+                let (min, max) = int_range(name);
+                if (i128::from(min)..=i128::from(max)).contains(&number) {
+                    Ok(())
+                } else {
+                    Err(format!("{}: it must be from {min} to {max}", bad()))
+                }
+            }
+            Type::Float => {
+                let number = match json {
+                    Json::Number(n) => n.as_f64(),
+                    _ => text.and_then(|t| t.parse::<f64>().ok()),
+                };
+                let fits = number.is_some_and(|n| {
+                    n.is_finite() && (name.trim() != "f32" || n.abs() <= f64::from(f32::MAX))
+                });
+                fits.then_some(())
+                    .ok_or_else(|| format!("{}: write a number", bad()))
+            }
+            Type::Str => match json {
+                Json::Array(_) | Json::Object(_) => Err(bad()),
+                _ => Ok(()),
+            },
+            Type::Object(_) => crate::constant(json, &ty).map(|_| ()),
+            _ => Err(format!("a {name} cannot have a default: leave it empty")),
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -189,17 +294,9 @@ impl UserTypes {
     ) -> Result<Option<Constant>, String> {
         if let Some(variants) = self.enums.get(name) {
             let number = match json {
-                None | Some(Json::Null) => variants.first().map_or(0, |(_, n)| *n),
-                Some(Json::String(text)) if text.is_empty() => {
-                    variants.first().map_or(0, |(_, n)| *n)
-                }
-                Some(json) => variants
-                    .iter()
-                    .find(|(variant, n)| {
-                        json.as_str() == Some(variant.as_str()) || json.as_i64() == Some(*n)
-                    })
-                    .map(|(_, n)| *n)
+                Some(json) if !json.is_null() && !is_blank(json) => variant_number(variants, json)
                     .ok_or_else(|| format!("`{json}` is not a variant of {name}"))?,
+                _ => variants.first().map_or(0, |(_, n)| *n),
             };
             return Ok(Some(Constant::Int(number)));
         }
@@ -243,7 +340,7 @@ impl UserTypes {
                 .map(Constant::Tuple));
         }
         let ty = self.script_type(name)?;
-        let literal = match json {
+        let literal = match json.filter(|json| ty == Type::Str || !is_blank(json)) {
             Some(json) => crate::constant(json, &ty)?,
             None => None,
         };
@@ -254,6 +351,41 @@ impl UserTypes {
             Type::Str => Some(Constant::Str(String::new())),
             _ => None,
         }))
+    }
+}
+
+fn is_blank(json: &Json) -> bool {
+    json.as_str().is_some_and(|text| text.trim().is_empty())
+}
+
+/// A value as a message shows it: text without its quotes.
+fn shown(json: &Json) -> String {
+    json.as_str()
+        .map_or_else(|| json.to_string(), str::to_owned)
+}
+
+/// The number of the variant `json` names, by name or by number. The number may
+/// be text: the type editor shows and saves every default as text.
+fn variant_number(variants: &[(String, i64)], json: &Json) -> Option<i64> {
+    let text = json.as_str().map(str::trim);
+    let number = json.as_i64().or_else(|| text?.parse().ok());
+    variants
+        .iter()
+        .find(|(variant, n)| text == Some(variant.as_str()) || number == Some(*n))
+        .map(|(_, n)| *n)
+}
+
+/// What an integer type holds. A script holds every integer as an `i64`.
+fn int_range(name: &str) -> (i64, i64) {
+    match name.trim().trim_start_matches('&') {
+        "i8" => (i8::MIN.into(), i8::MAX.into()),
+        "i16" => (i16::MIN.into(), i16::MAX.into()),
+        "i32" => (i32::MIN.into(), i32::MAX.into()),
+        "u8" => (0, u8::MAX.into()),
+        "u16" => (0, u16::MAX.into()),
+        "u32" => (0, u32::MAX.into()),
+        "u64" | "usize" => (0, i64::MAX),
+        _ => (i64::MIN, i64::MAX),
     }
 }
 

@@ -3836,3 +3836,83 @@ fn another_type_cannot_be_wired_in_and_a_gone_variant_is_reported() {
         "{messages:?}"
     );
 }
+
+/// A struct of one field, `value`, as its file would say it.
+fn one_field(name: &str, type_name: &str, default: serde_json::Value) -> StructAsset {
+    serde_json::from_value(json!({
+        "schemaVersion": 1, "typeKind": "struct", "name": name, "displayName": name,
+        "fields": [
+            { "name": "value", "type": { "kind": "Path", "path": type_name }, "default": default },
+        ],
+    }))
+    .expect("struct")
+}
+
+#[test]
+fn a_default_must_fit_the_type_of_its_field() {
+    let types = item_types();
+    let fits = [
+        ("bool", json!(true)),
+        ("bool", json!("false")),
+        ("i64", json!(" -4 ")),
+        ("i64", json!("")),
+        ("u8", json!(255)),
+        ("f64", json!("2.5")),
+        ("String", json!("abc")),
+        ("Rarity", json!("Rare")),
+        // A number, as a file written by hand and saved again has it.
+        ("Rarity", json!("5")),
+        ("Item", json!(r#"{"damage": 3, "rarity": "Rare"}"#)),
+        ("Entity", json!("")),
+    ];
+    for (type_name, default) in fits {
+        assert_eq!(
+            types.check_default(type_name, &default),
+            Ok(()),
+            "{type_name} {default}"
+        );
+    }
+    let does_not = [
+        ("bool", json!("yes")),
+        ("bool", json!(1)),
+        ("i64", json!("abc")),
+        ("i64", json!("1.5")),
+        ("i64", json!(1.5)),
+        ("i64", json!("99999999999999999999")),
+        ("u8", json!("256")),
+        ("u32", json!(-1)),
+        ("f64", json!("abc")),
+        ("f64", json!("inf")),
+        ("f32", json!("1e39")),
+        ("String", json!([1])),
+        ("Rarity", json!("Epic")),
+        ("Rarity", json!(4)),
+        ("Item", json!("abc")),
+        ("Item", json!("5")),
+        ("Item", json!(r#"{"weight": 1}"#)),
+        ("Item", json!(r#"{"damage": "abc"}"#)),
+        ("Entity", json!("abc")),
+        ("Gone", json!("1")),
+    ];
+    for (type_name, default) in does_not {
+        assert!(
+            types.check_default(type_name, &default).is_err(),
+            "{type_name} {default} was accepted"
+        );
+    }
+}
+
+#[test]
+fn a_file_with_a_default_that_does_not_fit_is_reported_and_not_used() {
+    let structs = [
+        one_field("Bad", "i64", json!("abc")),
+        one_field("Good", "i64", json!("7")),
+    ];
+    let (types, problems) = UserTypes::new(&structs, &[]);
+    assert_eq!(
+        problems,
+        vec!["struct `Bad`: field `value`: `abc` is not a valid i64: write a whole number"]
+    );
+    assert!(!types.contains("Bad"));
+    assert!(types.contains("Good"));
+}

@@ -441,3 +441,4 @@ Blueprint.Types.Payloads: "Esta enumeração tem variantes com dados, que o edit
 Blueprint.Types.BadName: "\"%{name}\" não é um nome: use letras, dígitos e _, começando por uma letra."
 Blueprint.Types.Taken: "O motor já tem um tipo chamado %{name}. Escolha outro nome."
 Blueprint.Types.Twice: "\"%{name}\" é usado duas vezes. Dê a cada linha um nome próprio."
+Blueprint.Types.BadDefault: "Campo \"%{name}\": %{why}"

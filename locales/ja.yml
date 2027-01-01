@@ -441,3 +441,4 @@ Blueprint.Types.Payloads: "この列挙型にはデータを持つバリアン�
 Blueprint.Types.BadName: "「%{name}」は名前に使えません。英字で始まる英数字と _ を使ってください。"
 Blueprint.Types.Taken: "%{name} という型はエンジンに既にあります。別の名前を選んでください。"
 Blueprint.Types.Twice: "「%{name}」が重複しています。行ごとに別の名前を付けてください。"
+Blueprint.Types.BadDefault: "フィールド \"%{name}\": %{why}"
