@@ -1129,7 +1129,7 @@ pub fn blueprint_get_node(id: String, graph: Option<String>) -> Result<Value> {
 /// * `title` - Ignored: a node's title comes from its definition.
 /// * `x` - New horizontal position. Omit to keep it.
 /// * `y` - New vertical position. Omit to keep it.
-/// * `properties_merge` - JSON object of property names and values to set on the node. On an input event node these are its parameters (such as the action and the phases), and its pins follow them.
+/// * `properties_merge` - JSON object of property names and values to set on the node: the value of a data input pin under the pin's id. On an input event node these are its parameters (such as the action and the phases), and its pins follow them. A name the node does not read is refused.
 /// * `replace_properties` - True to drop the node's other properties when `properties_merge` is given (default false).
 /// * `graph` - A macro or collapsed node of the Blueprint to work in: a `graph` value that blueprint_query_graph lists or that a call node carries. Omit for the main graph.
 #[tool(category = "blueprint", effect = "writes")]
@@ -1149,6 +1149,7 @@ pub fn blueprint_update_node(
             let replace = replace_properties.unwrap_or(false);
             return node_tools::update_event_node(id, x, y, properties.clone(), replace, graph);
         }
+        node_tools::check_property_keys(graph.as_deref(), &id, properties.clone())?;
     }
     with_session_mut(graph.as_deref(), |session| {
         {

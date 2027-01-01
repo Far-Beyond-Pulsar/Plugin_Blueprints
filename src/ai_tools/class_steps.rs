@@ -6,6 +6,7 @@
 
 use graphy_blueprint::VariableReplication;
 use pulsar_class::prefab::{PrefabAsset, PrefabComponent};
+use pulsar_class::{LocalTransform, SAME_OBJECT_KEY, TRANSFORM_KEY};
 use serde::{Deserialize, Deserializer};
 use serde_json::{json, Map, Value};
 
@@ -29,6 +30,7 @@ pub(super) enum Step {
     AddComponent(AddComponent),
     SetComponent(SetComponent),
     RemoveComponent(RemoveComponent),
+    MoveComponent(MoveComponent),
     CreateEvent(event_steps::CreateEvent),
     RenameEvent(event_steps::RenameEvent),
     SetEvent(event_steps::SetEvent),
@@ -83,6 +85,7 @@ pub(super) struct AddComponent {
     properties: Map<String, Value>,
     enabled: Option<bool>,
     parent: Option<String>,
+    transform: Option<Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -95,12 +98,32 @@ pub(super) struct SetComponent {
     /// `null` puts it out from under its parent.
     #[serde(default, deserialize_with = "given")]
     parent: Option<Value>,
+    /// `null` takes the stored offset away.
+    #[serde(default, deserialize_with = "given")]
+    transform: Option<Value>,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct RemoveComponent {
     component: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct MoveComponent {
+    component: String,
+    /// The position in the list, from 0.
+    to: usize,
+}
+
+/// The parts of a component's transform that a step gives.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TransformParts {
+    position: Option<[f64; 3]>,
+    rotation: Option<[f64; 3]>,
+    scale: Option<[f64; 3]>,
 }
 
 /// A field that was written, `null` included.
@@ -169,6 +192,7 @@ impl Class {
                 let removed = self.prefab.remove_component(at);
                 Ok(json!({ "removed_component": removed.slot_id, "class": removed.class_name }))
             }
+            Step::MoveComponent(step) => self.move_component(step),
             Step::CreateEvent(step) => self.create_event(step),
             Step::RenameEvent(step) => self.rename_event(step),
             Step::SetEvent(step) => self.set_event(step),
@@ -276,6 +300,9 @@ impl Class {
         let at = self.prefab.components.len();
         self.prefab.components.push(component);
         self.set_values(at, step.properties)?;
+        if let Some(transform) = step.transform {
+            self.set_transform(at, transform)?;
+        }
         self.prefab.components[at].enabled = step.enabled.unwrap_or(true);
         if let Some(parent) = step.parent {
             let parent = self.component(&parent)?;
@@ -286,10 +313,17 @@ impl Class {
 
     fn set_component(&mut self, step: SetComponent) -> Result<Value, String> {
         let at = self.component(&step.component)?;
-        if step.properties.is_empty() && step.enabled.is_none() && step.parent.is_none() {
-            return Err("nothing to set: give properties, enabled or parent.".into());
+        if step.properties.is_empty()
+            && step.enabled.is_none()
+            && step.parent.is_none()
+            && step.transform.is_none()
+        {
+            return Err("nothing to set: give properties, enabled, parent or transform.".into());
         }
         self.set_values(at, step.properties)?;
+        if let Some(transform) = step.transform {
+            self.set_transform(at, transform)?;
+        }
         if let Some(enabled) = step.enabled {
             self.prefab.components[at].enabled = enabled;
         }
@@ -313,22 +347,136 @@ impl Class {
         Ok(())
     }
 
-    fn nest(&mut self, at: usize, parent: Option<usize>) -> Result<(), String> {
-        let components = &mut self.prefab.components;
-        // Only while the object it names is still that of one before it: the
-        // heir of a removed host keeps the name and takes a parent itself.
-        let shares = |component: &PrefabComponent| {
-            component
-                .data
-                .get(pulsar_class::SAME_OBJECT_KEY)
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-        };
-        let shared_with_earlier = shares(&components[at]).is_some_and(|host| {
-            components[..at]
+    /// The earlier component whose object the component at `at` is on, if
+    /// there is one: the heir of a removed host keeps the name and is the
+    /// object itself.
+    fn host_of(&self, at: usize) -> Option<&PrefabComponent> {
+        let host = shares(&self.prefab.components[at])?;
+        self.prefab.components[..at]
+            .iter()
+            .find(|c| c.slot_id == host || shares(c) == Some(host))
+    }
+
+    /// Give the component at `at` its own place on the class, or with `null`
+    /// take it away. A part that is left out keeps its value.
+    fn set_transform(&mut self, at: usize, value: Value) -> Result<(), String> {
+        if let Some(host) = self.host_of(at) {
+            return Err(format!(
+                "this component is on the object of `{}`, so a transform of its own is ignored: \
+                 set it on that one.",
+                describe(host)
+            ));
+        }
+        // The others on this object hold a copy of its place, which would
+        // come back if this one were removed: theirs follows.
+        let slot = self.prefab.components[at].slot_id.as_str();
+        let copies: Vec<usize> = (at + 1..self.prefab.components.len())
+            .filter(|&other| self.host_of(other).is_some_and(|host| host.slot_id == slot))
+            .collect();
+        if value.is_null() {
+            for other in std::iter::once(at).chain(copies) {
+                if let Some(data) = self.prefab.components[other].data.as_object_mut() {
+                    data.remove(TRANSFORM_KEY);
+                }
+            }
+            return Ok(());
+        }
+        let component = &mut self.prefab.components[at];
+        let shape = "a transform is {position?, rotation?, scale?}, each three numbers";
+        // Asked first: serde would also read an array as the three parts.
+        if !value.is_object() {
+            return Err(format!("{shape}, or null, not {value}."));
+        }
+        let parts =
+            TransformParts::deserialize(&value).map_err(|error| format!("{shape}: {error}."))?;
+        if parts.position.is_none() && parts.rotation.is_none() && parts.scale.is_none() {
+            return Err(format!("{shape}: give at least one."));
+        }
+        let mut local = component
+            .data
+            .get(TRANSFORM_KEY)
+            .map(LocalTransform::from_value)
+            .unwrap_or_default();
+        if let Some(position) = parts.position {
+            local.position = position;
+        }
+        // Stored as `f32`: a number too large for it would be infinite.
+        let narrow = |name: &str, values: [f64; 3]| {
+            let narrowed = values.map(|v| v as f32);
+            narrowed
                 .iter()
-                .any(|c| c.slot_id == host || shares(c).as_deref() == Some(host.as_str()))
-        });
+                .all(|v| v.is_finite())
+                .then_some(narrowed)
+                .ok_or_else(|| format!("{name} has a number that is too large."))
+        };
+        if let Some(rotation) = parts.rotation {
+            local.rotation = narrow("rotation", rotation)?;
+        }
+        if let Some(scale) = parts.scale {
+            local.scale = narrow("scale", scale)?;
+        }
+        if !component.data.is_object() {
+            component.data = Value::Object(Map::new());
+        }
+        component.data[TRANSFORM_KEY] = local.to_value();
+        for other in copies {
+            let data = &mut self.prefab.components[other].data;
+            if data.get(TRANSFORM_KEY).is_some() {
+                data[TRANSFORM_KEY] = local.to_value();
+            }
+        }
+        Ok(())
+    }
+
+    fn move_component(&mut self, step: MoveComponent) -> Result<Value, String> {
+        let from = self.component(&step.component)?;
+        let count = self.prefab.components.len();
+        if step.to >= count {
+            return Err(format!(
+                "there is no position {}: this class has {count} components, at 0 to {}.",
+                step.to,
+                count - 1
+            ));
+        }
+        // Who has to stay before whom: the parent, and the host of a shared
+        // object. Only what holds now, so a damaged file can still be sorted.
+        let components = &self.prefab.components;
+        let needs: Vec<(usize, usize)> = (0..count)
+            .flat_map(|at| {
+                let parent = prefabs::parent_index(&components[at]);
+                // With the host removed, the first sharer is the object.
+                let host = shares(&components[at]).and_then(|host| {
+                    components
+                        .iter()
+                        .position(|c| c.slot_id == host || shares(c) == Some(host))
+                });
+                [parent, host]
+                    .into_iter()
+                    .flatten()
+                    .filter(move |&first| first < at)
+                    .map(move |first| (first, at))
+            })
+            .collect();
+        let after = |at| prefabs::position_after_move(at, from, step.to);
+        if let Some(&(first, then)) = needs
+            .iter()
+            .find(|&&(first, then)| after(first) > after(then))
+        {
+            return Err(format!(
+                "`{}` would then come before `{}`, which it is under or whose object it \
+                 shares: a component comes after that one.",
+                describe(&components[then]),
+                describe(&components[first])
+            ));
+        }
+        let moved = components[from].slot_id.clone();
+        prefabs::move_component(&mut self.prefab, from, step.to);
+        Ok(json!({ "moved_component": moved, "to": step.to }))
+    }
+
+    fn nest(&mut self, at: usize, parent: Option<usize>) -> Result<(), String> {
+        let shared_with_earlier = self.host_of(at).is_some();
+        let components = &mut self.prefab.components;
         if parent.is_some() && shared_with_earlier {
             return Err(
                 "this component shares the object of another one, so it cannot have a parent \
@@ -467,6 +615,11 @@ pub(super) fn listed(names: &[String]) -> String {
         list.push_str(&format!(", and {} more", names.len() - shown));
     }
     list
+}
+
+/// The slot of the component whose object this one goes on.
+fn shares(component: &PrefabComponent) -> Option<&str> {
+    component.data.get(SAME_OBJECT_KEY).and_then(Value::as_str)
 }
 
 fn describe(component: &PrefabComponent) -> String {
