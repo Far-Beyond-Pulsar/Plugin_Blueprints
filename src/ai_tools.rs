@@ -17,10 +17,15 @@ use ui_common::ui_call::Job;
 
 use crate::canvas_profile::{BlueprintProfile, SharedProfileData};
 use crate::core::definitions::NodeDefinitions;
+use crate::core::subgraph_ref::SubGraphReference;
 use crate::core::types::NodeType;
 use crate::features::macros::operations::type_string;
 use crate::features::prefabs::{component_getter_node, component_getter_type};
 use crate::io::canvas_doc::{connection_id as edge_id, property_string, property_value};
+
+mod graphs;
+
+pub(crate) use graphs::{CanvasRead, GraphRef};
 
 #[derive(Clone)]
 struct BlueprintAiSession {
@@ -31,6 +36,8 @@ struct BlueprintAiSession {
     /// and its components' (`On Input Action`), which the static library does
     /// not have.
     published: SharedProfileData,
+    /// The macros and collapsed nodes `graph` can name, as last read.
+    graphs: Vec<GraphRef>,
 }
 
 pub(crate) struct AiGraphUpdateAck {
@@ -53,12 +60,15 @@ pub(crate) type SaveWait = mpsc::Receiver<SaveOutcome>;
 
 /// What a tool asks of the editor showing a Blueprint. Called on the UI thread.
 pub(crate) trait LiveCanvas {
-    /// The graph the canvas shows.
-    fn read(&mut self) -> Result<GraphDescription, String>;
+    /// The main graph, or the macro or collapsed node `graph` names. With
+    /// `edit` it is opened in a canvas, so that [`Self::apply`] can follow.
+    fn read(&mut self, graph: Option<&str>, edit: bool) -> Result<CanvasRead, String>;
     /// Make the canvas's graph `after`, as one undo step, if it still shows
-    /// `before`, the graph the edit was made on.
+    /// `before`, the graph the edit was made on. `graph` is as for
+    /// [`Self::read`].
     fn apply(
         &mut self,
+        graph: Option<&str>,
         before: &GraphDescription,
         after: &GraphDescription,
     ) -> Result<AiGraphUpdateAck, String>;
@@ -175,6 +185,7 @@ pub fn upsert_session(file_path: PathBuf, graph: GraphDescription) {
                 graph,
                 dirty: false,
                 published: Default::default(),
+                graphs: Vec::new(),
             },
         );
     }
@@ -196,6 +207,7 @@ pub(crate) fn register_live_editor(
                 graph,
                 dirty: false,
                 published,
+                graphs: Vec::new(),
             },
         );
         guard.live_editors.insert(key, sender);
@@ -365,7 +377,10 @@ fn refuse_while_loading(requested: &Path) -> Result<()> {
 /// Copy the live canvas into the session, so a call sees what the editor
 /// shows (the user's edits too). The canvas is built by the editor's first
 /// frame, so a Blueprint that has not drawn yet is an error, not an empty graph.
-fn refresh_session() -> Result<()> {
+///
+/// A named `graph` is returned instead: the session keeps the main graph.
+/// `edit` is as for [`LiveCanvas::read`].
+fn refresh_session(graph: Option<&str>, edit: bool) -> Result<Option<GraphDescription>> {
     let requested = {
         let guard = state()
             .lock()
@@ -382,22 +397,37 @@ fn refresh_session() -> Result<()> {
         match guard.live_editors.get(&key) {
             Some(route) => (key, route.clone()),
             // A session without a live editor (an upserted snapshot).
-            None => return Ok(()),
+            None if graph.is_none() => return Ok(None),
+            None => {
+                return Err(anyhow!(
+                    "No live Blueprint editor is attached to {}",
+                    key.display()
+                ))
+            }
         }
     };
     // The lock is not held while the UI thread answers.
-    let graph = ask(&route, |canvas| canvas.read())?;
+    let name = graph.map(str::to_owned);
+    let read = ask(&route, move |canvas| canvas.read(name.as_deref(), edit))?;
     let mut guard = state()
         .lock()
         .map_err(|_| anyhow!("AI session state lock poisoned"))?;
     if let Some(session) = guard.sessions.get_mut(&key) {
-        session.graph = graph;
+        session.graphs = read.graphs;
+        if graph.is_none() {
+            session.graph = read.graph;
+            return Ok(None);
+        }
     }
-    Ok(())
+    Ok(graph.map(|_| read.graph))
 }
 
-fn with_session<R>(f: impl FnOnce(&BlueprintAiSession) -> Result<R>) -> Result<R> {
-    refresh_session()?;
+/// `graph` is the tool's argument: the main graph without it.
+fn with_session<R>(
+    graph: Option<&str>,
+    f: impl FnOnce(&BlueprintAiSession) -> Result<R>,
+) -> Result<R> {
+    let named = refresh_session(graph, false)?;
     let guard = state()
         .lock()
         .map_err(|_| anyhow!("AI session state lock poisoned"))?;
@@ -408,7 +438,13 @@ fn with_session<R>(f: impl FnOnce(&BlueprintAiSession) -> Result<R>) -> Result<R
         .sessions
         .get(&key)
         .ok_or_else(|| anyhow!("Blueprint is not open in editor: {}", key.display()))?;
-    f(session)
+    match named {
+        Some(graph) => f(&BlueprintAiSession {
+            graph,
+            ..session.clone()
+        }),
+        None => f(session),
+    }
 }
 
 /// One editing call at a time, from its read of the canvas to the editor's
@@ -416,13 +452,16 @@ fn with_session<R>(f: impl FnOnce(&BlueprintAiSession) -> Result<R>) -> Result<R
 /// takes this, so waiting for it under this lock cannot stop both.
 static EDITS: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
-fn with_session_mut<R>(f: impl FnOnce(&mut BlueprintAiSession) -> Result<R>) -> Result<R> {
+fn with_session_mut<R>(
+    graph: Option<&str>,
+    f: impl FnOnce(&mut BlueprintAiSession) -> Result<R>,
+) -> Result<R> {
     let _edit = EDITS.try_lock_for(limits().editor).ok_or_else(|| {
         anyhow!(
             "Another edit of a Blueprint is still running. Nothing was changed; retry the call."
         )
     })?;
-    refresh_session()?;
+    let named = refresh_session(graph, true)?;
     // The edit is made on a copy and the state lock released: the UI thread
     // takes it too (an editor opening or reloading), so waiting for that thread
     // while holding it would stop both.
@@ -444,37 +483,46 @@ fn with_session_mut<R>(f: impl FnOnce(&mut BlueprintAiSession) -> Result<R>) -> 
             .ok_or_else(|| anyhow!("Blueprint is not open in editor: {}", key.display()))?;
         (key, route, session)
     };
+    if let Some(named) = named {
+        session.graph = named;
+    }
+    // Only the main graph is kept in the session.
+    let kept = |graph_now: GraphDescription| graph.is_none().then_some(graph_now);
     let before = session.graph.clone();
     // A call that fails here or below leaves the stored session as it was.
     let result = f(&mut session)?;
     if graphs_match(&session.graph, &before) {
-        store_session(&key, session.graph, session.dirty)?;
+        store_session(&key, kept(session.graph), session.dirty)?;
         return Ok(result);
     }
     let after = session.graph;
+    let name = graph.map(str::to_owned);
     let ack = ask(&route, move |canvas| {
         canvas
-            .apply(&before, &after)
+            .apply(name.as_deref(), &before, &after)
             .map_err(|error| format!("Could not apply AI edit to live Blueprint: {error}"))
     })?;
     if ack.applied {
-        store_session(&key, ack.graph, session.dirty)?;
+        store_session(&key, kept(ack.graph), session.dirty)?;
         Ok(result)
     } else {
-        store_session(&key, ack.graph, true)?;
+        store_session(&key, kept(ack.graph), true)?;
         Err(anyhow!(
             "The live graph changed since the AI snapshot. The session was refreshed; retry the edit."
         ))
     }
 }
 
-/// Keep what a call made of the session `key`. Takes the state lock.
-fn store_session(key: &Path, graph: GraphDescription, dirty: bool) -> Result<()> {
+/// Keep what a call made of the session `key`: its main graph, if the call
+/// worked on that. Takes the state lock.
+fn store_session(key: &Path, graph: Option<GraphDescription>, dirty: bool) -> Result<()> {
     let mut guard = state()
         .lock()
         .map_err(|_| anyhow!("AI session state lock poisoned"))?;
     if let Some(session) = guard.sessions.get_mut(key) {
-        session.graph = graph;
+        if let Some(graph) = graph {
+            session.graph = graph;
+        }
         session.dirty = dirty;
     }
     Ok(())
@@ -622,7 +670,7 @@ fn node_to_json(node: &NodeInstance, scene: &Scene) -> Value {
             "data_type": type_string(pin.data_type()),
         })
     };
-    json!({
+    let mut value = json!({
         "id": node.id,
         "definition_id": node.node_type,
         "title": node_title(node),
@@ -636,7 +684,12 @@ fn node_to_json(node: &NodeInstance, scene: &Scene) -> Value {
             .get_node_definition(&node.node_type)
             .map(|d| d.description.clone())
             .unwrap_or_default(),
-    })
+    });
+    // A call of a macro, or a collapsed node: what `graph` takes to go into it.
+    if let Some(called) = SubGraphReference::decode(&node.node_type, &[]) {
+        value["graph"] = json!(called.id);
+    }
+    value
 }
 
 fn comment_to_json(comment: &GraphComment) -> Value {
@@ -1064,16 +1117,26 @@ pub fn blueprint_search_node_definitions(
     Ok(json!({ "ok": true, "total_matches": total, "items": extra_items }))
 }
 
-/// Summarize graph-wide structure and counts.
+/// Summarize graph-wide structure and counts, and list the macros and collapsed
+/// nodes that the `graph` argument of the node tools can name.
+///
+/// # Arguments
+/// * `graph` - A macro or collapsed node of the Blueprint to work in: a `graph` value that blueprint_query_graph lists or that a call node carries. Omit for the main graph.
 #[tool(category = "blueprint", effect = "read_only")]
-pub fn blueprint_query_graph() -> Result<Value> {
-    with_session(|session| {
+pub fn blueprint_query_graph(graph: Option<String>) -> Result<Value> {
+    with_session(graph.as_deref(), |session| {
+        let graphs = session
+            .graphs
+            .iter()
+            .map(GraphRef::to_json)
+            .collect::<Vec<_>>();
         let graph = &session.graph;
         Ok(json!({
             "ok": true,
             "apply_mode": "editor_state",
             "open_file": session.file_key.display().to_string(),
             "dirty": session.dirty,
+            "graphs": graphs,
             "counts": {
                 "nodes": graph.nodes.len(),
                 "connections": graph.connections.len(),
@@ -1090,14 +1153,16 @@ pub fn blueprint_query_graph() -> Result<Value> {
 /// * `definition_id` - Only nodes with this definition id.
 /// * `offset` - Matches to skip, for paging (default 0).
 /// * `limit` - Most nodes to return (default 200, at most 1000).
+/// * `graph` - A macro or collapsed node of the Blueprint to work in: a `graph` value that blueprint_query_graph lists or that a call node carries. Omit for the main graph.
 #[tool(category = "blueprint", effect = "read_only")]
 pub fn blueprint_list_nodes(
     query: Option<String>,
     definition_id: Option<String>,
     offset: Option<i64>,
     limit: Option<i64>,
+    graph: Option<String>,
 ) -> Result<Value> {
-    with_session(|session| {
+    with_session(graph.as_deref(), |session| {
         let offset = offset.unwrap_or(0).max(0) as usize;
         let limit = limit.unwrap_or(200).clamp(1, 1000) as usize;
         let query_norm = query.as_ref().map(|q| q.to_ascii_lowercase());
@@ -1153,9 +1218,10 @@ pub fn blueprint_list_nodes(
 ///
 /// # Arguments
 /// * `id` - Id of the node.
+/// * `graph` - A macro or collapsed node of the Blueprint to work in: a `graph` value that blueprint_query_graph lists or that a call node carries. Omit for the main graph.
 #[tool(category = "blueprint", effect = "read_only")]
-pub fn blueprint_get_node(id: String) -> Result<Value> {
-    with_session(|session| {
+pub fn blueprint_get_node(id: String, graph: Option<String>) -> Result<Value> {
+    with_session(graph.as_deref(), |session| {
         let node = session.graph.nodes.get(&id);
         let scene = laid_out(&session.graph);
         Ok(json!({
@@ -1176,6 +1242,7 @@ pub fn blueprint_get_node(id: String) -> Result<Value> {
 /// * `y` - Vertical position on the graph.
 /// * `title` - Ignored: a node's title comes from its definition.
 /// * `properties` - JSON object of property names and values to set on the new node.
+/// * `graph` - A macro or collapsed node of the Blueprint to work in: a `graph` value that blueprint_query_graph lists or that a call node carries. Omit for the main graph.
 #[tool(category = "blueprint", effect = "writes")]
 pub fn blueprint_add_node(
     definition_id: String,
@@ -1183,10 +1250,11 @@ pub fn blueprint_add_node(
     y: f64,
     title: Option<String>,
     properties: Option<Value>,
+    graph: Option<String>,
 ) -> Result<Value> {
     // Titles are derived from the node's type and are not stored.
     let _ = title;
-    with_session_mut(|session| {
+    with_session_mut(graph.as_deref(), |session| {
         let position = graphy::Position::new(x, y);
         let mut node = if definition_id.starts_with("get_component_ref::") {
             component_getter(&session.file_key, &definition_id, position)?
@@ -1229,6 +1297,7 @@ pub fn blueprint_add_node(
 /// * `y` - New vertical position. Omit to keep it.
 /// * `properties_merge` - JSON object of property names and values to set on the node.
 /// * `replace_properties` - True to drop the node's other properties when `properties_merge` is given (default false).
+/// * `graph` - A macro or collapsed node of the Blueprint to work in: a `graph` value that blueprint_query_graph lists or that a call node carries. Omit for the main graph.
 #[tool(category = "blueprint", effect = "writes")]
 pub fn blueprint_update_node(
     id: String,
@@ -1237,10 +1306,11 @@ pub fn blueprint_update_node(
     y: Option<f64>,
     properties_merge: Option<Value>,
     replace_properties: Option<bool>,
+    graph: Option<String>,
 ) -> Result<Value> {
     // Titles are derived from the node's type and are not stored.
     let _ = title;
-    with_session_mut(|session| {
+    with_session_mut(graph.as_deref(), |session| {
         {
             let node = session
                 .graph
@@ -1281,9 +1351,10 @@ pub fn blueprint_update_node(
 ///
 /// # Arguments
 /// * `id` - Id of the node.
+/// * `graph` - A macro or collapsed node of the Blueprint to work in: a `graph` value that blueprint_query_graph lists or that a call node carries. Omit for the main graph.
 #[tool(category = "blueprint", effect = "destructive")]
-pub fn blueprint_remove_node(id: String) -> Result<Value> {
-    with_session_mut(|session| {
+pub fn blueprint_remove_node(id: String, graph: Option<String>) -> Result<Value> {
+    with_session_mut(graph.as_deref(), |session| {
         // Macro entry/exit nodes are structural — never allow deletion.
         if let Some(node) = session.graph.nodes.get(&id) {
             if matches!(
@@ -1319,9 +1390,12 @@ pub fn blueprint_remove_node(id: String) -> Result<Value> {
 }
 
 /// List comments and their contained node counts.
+///
+/// # Arguments
+/// * `graph` - A macro or collapsed node of the Blueprint to work in: a `graph` value that blueprint_query_graph lists or that a call node carries. Omit for the main graph.
 #[tool(category = "blueprint", effect = "read_only")]
-pub fn blueprint_list_comments() -> Result<Value> {
-    with_session(|session| {
+pub fn blueprint_list_comments(graph: Option<String>) -> Result<Value> {
+    with_session(graph.as_deref(), |session| {
         let items = session
             .graph
             .comments
@@ -1346,9 +1420,10 @@ pub fn blueprint_list_comments() -> Result<Value> {
 ///
 /// # Arguments
 /// * `comment_id` - Id of the comment box.
+/// * `graph` - A macro or collapsed node of the Blueprint to work in: a `graph` value that blueprint_query_graph lists or that a call node carries. Omit for the main graph.
 #[tool(category = "blueprint", effect = "read_only")]
-pub fn blueprint_nodes_in_comment(comment_id: String) -> Result<Value> {
-    with_session(|session| {
+pub fn blueprint_nodes_in_comment(comment_id: String, graph: Option<String>) -> Result<Value> {
+    with_session(graph.as_deref(), |session| {
         let comment = session
             .graph
             .comments
@@ -1380,6 +1455,7 @@ pub fn blueprint_nodes_in_comment(comment_id: String) -> Result<Value> {
 /// * `y` - Vertical position on the graph.
 /// * `width` - Width of the box (default 300).
 /// * `height` - Height of the box (default 200).
+/// * `graph` - A macro or collapsed node of the Blueprint to work in: a `graph` value that blueprint_query_graph lists or that a call node carries. Omit for the main graph.
 #[tool(category = "blueprint", effect = "writes")]
 pub fn blueprint_add_comment(
     text: String,
@@ -1387,8 +1463,9 @@ pub fn blueprint_add_comment(
     y: f64,
     width: Option<f64>,
     height: Option<f64>,
+    graph: Option<String>,
 ) -> Result<Value> {
-    with_session_mut(|session| {
+    with_session_mut(graph.as_deref(), |session| {
         let mut comment = GraphComment::new(
             text,
             graphy::Position::new(x, y),
@@ -1411,9 +1488,10 @@ pub fn blueprint_add_comment(
 ///
 /// # Arguments
 /// * `comment_id` - Id of the comment box.
+/// * `graph` - A macro or collapsed node of the Blueprint to work in: a `graph` value that blueprint_query_graph lists or that a call node carries. Omit for the main graph.
 #[tool(category = "blueprint", effect = "destructive")]
-pub fn blueprint_remove_comment(comment_id: String) -> Result<Value> {
-    with_session_mut(|session| {
+pub fn blueprint_remove_comment(comment_id: String, graph: Option<String>) -> Result<Value> {
+    with_session_mut(graph.as_deref(), |session| {
         let before = session.graph.comments.len();
         session.graph.comments.retain(|c| c.id != comment_id);
         let removed = before != session.graph.comments.len();
@@ -1433,9 +1511,10 @@ pub fn blueprint_remove_comment(comment_id: String) -> Result<Value> {
 ///
 /// # Arguments
 /// * `node_id` - Only the connections of this node. Omit for all.
+/// * `graph` - A macro or collapsed node of the Blueprint to work in: a `graph` value that blueprint_query_graph lists or that a call node carries. Omit for the main graph.
 #[tool(category = "blueprint", effect = "read_only")]
-pub fn blueprint_list_connections(node_id: Option<String>) -> Result<Value> {
-    with_session(|session| {
+pub fn blueprint_list_connections(node_id: Option<String>, graph: Option<String>) -> Result<Value> {
+    with_session(graph.as_deref(), |session| {
         let items = session
             .graph
             .connections
@@ -1462,6 +1541,7 @@ pub fn blueprint_list_connections(node_id: Option<String>) -> Result<Value> {
 /// * `target_node` - Id of the node the connection ends at.
 /// * `target_pin` - Id of the input pin on the target node.
 /// * `connection_type` - `data` or `execution`. Omit to take it from the pins.
+/// * `graph` - A macro or collapsed node of the Blueprint to work in: a `graph` value that blueprint_query_graph lists or that a call node carries. Omit for the main graph.
 #[tool(category = "blueprint", effect = "writes")]
 pub fn blueprint_add_connection(
     source_node: String,
@@ -1469,8 +1549,9 @@ pub fn blueprint_add_connection(
     target_node: String,
     target_pin: String,
     connection_type: Option<String>,
+    graph: Option<String>,
 ) -> Result<Value> {
-    with_session_mut(|session| {
+    with_session_mut(graph.as_deref(), |session| {
         let source_type = session
             .graph
             .nodes
@@ -1579,9 +1660,10 @@ pub fn blueprint_add_connection(
 ///
 /// # Arguments
 /// * `connection_id` - Id of the connection.
+/// * `graph` - A macro or collapsed node of the Blueprint to work in: a `graph` value that blueprint_query_graph lists or that a call node carries. Omit for the main graph.
 #[tool(category = "blueprint", effect = "destructive")]
-pub fn blueprint_remove_connection(connection_id: String) -> Result<Value> {
-    with_session_mut(|session| {
+pub fn blueprint_remove_connection(connection_id: String, graph: Option<String>) -> Result<Value> {
+    with_session_mut(graph.as_deref(), |session| {
         let before = session.graph.connections.len();
         session
             .graph
@@ -1605,12 +1687,14 @@ pub fn blueprint_remove_connection(connection_id: String) -> Result<Value> {
 /// # Arguments
 /// * `node_ids` - Ids of the nodes to include.
 /// * `include_comments` - Whether to include comment boxes that hold any of the nodes (default true).
+/// * `graph` - A macro or collapsed node of the Blueprint to work in: a `graph` value that blueprint_query_graph lists or that a call node carries. Omit for the main graph.
 #[tool(category = "blueprint", effect = "read_only")]
 pub fn blueprint_get_subgraph(
     node_ids: Vec<String>,
     include_comments: Option<bool>,
+    graph: Option<String>,
 ) -> Result<Value> {
-    with_session(|session| {
+    with_session(graph.as_deref(), |session| {
         let node_set = node_ids.into_iter().collect::<HashSet<_>>();
         let scene = laid_out(&session.graph);
 
@@ -1742,13 +1826,17 @@ pub(crate) mod fake {
     }
 
     impl LiveCanvas for FakeCanvas {
-        fn read(&mut self) -> Result<GraphDescription, String> {
+        fn read(&mut self, _graph: Option<&str>, _edit: bool) -> Result<CanvasRead, String> {
             self.asked.fetch_add(1, Ordering::SeqCst);
-            Ok(GraphDescription::new("EventGraph"))
+            Ok(CanvasRead {
+                graph: GraphDescription::new("EventGraph"),
+                graphs: Vec::new(),
+            })
         }
 
         fn apply(
             &mut self,
+            _graph: Option<&str>,
             _before: &GraphDescription,
             after: &GraphDescription,
         ) -> Result<AiGraphUpdateAck, String> {

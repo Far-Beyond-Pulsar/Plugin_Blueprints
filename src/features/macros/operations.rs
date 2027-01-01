@@ -238,6 +238,20 @@ impl BlueprintEditorPanel {
 
     // ─── Opening macros ───────────────────────────────────────────────────────
 
+    /// The graph of a macro or collapsed node as its tab shows it when opened.
+    pub(crate) fn subgraph_doc(definition: &graphy_blueprint::SubGraph) -> TabDoc {
+        let mut doc = Self::tab_doc_from_authored(&definition.graph);
+        normalize_subgraph_boundary(&mut doc.graph, "macro_entry");
+        normalize_subgraph_boundary(&mut doc.graph, "macro_exit");
+        // Seed entry/exit nodes from the interface (macros only; collapsed
+        // graphs keep the sentinels they were created with).
+        if definition.kind == graphy_blueprint::SubGraphKind::Macro {
+            let commands = boundary_sync_commands(&doc.graph, definition);
+            apply_to_doc(&mut doc, &commands);
+        }
+        doc
+    }
+
     /// Open a local macro for editing in a new tab (or switch to it if already open).
     pub fn open_local_macro(
         &mut self,
@@ -268,15 +282,7 @@ impl BlueprintEditorPanel {
             );
             return;
         };
-        let mut doc = Self::tab_doc_from_authored(&definition.graph);
-        normalize_subgraph_boundary(&mut doc.graph, "macro_entry");
-        normalize_subgraph_boundary(&mut doc.graph, "macro_exit");
-        // Seed entry/exit nodes from the interface (macros only; collapsed
-        // graphs keep the sentinels they were created with).
-        if definition.kind == graphy_blueprint::SubGraphKind::Macro {
-            let commands = boundary_sync_commands(&doc.graph, &definition);
-            apply_to_doc(&mut doc, &commands);
-        }
+        let doc = Self::subgraph_doc(&definition);
 
         self.open_tabs
             .push(GraphTab::new_local_macro(macro_id, macro_name, doc));
