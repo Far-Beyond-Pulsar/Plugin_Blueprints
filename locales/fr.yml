@@ -91,6 +91,8 @@ Blueprint.Viewport.Snap: Magnétisme 0,25 m
 Blueprint.Undo.MoveComponent: Déplacer le composant
 Blueprint.Undo.EditComponent: Modifier le composant
 Blueprint.Undo.AiEdit: Modification par IA
+Blueprint.Undo.AddTrait: "Ajouter un trait"
+Blueprint.Undo.RemoveTrait: "Retirer un trait"
 Blueprint.Undo.AddComponent: Ajouter un composant
 Blueprint.Undo.RemoveComponent: Supprimer le composant
 Blueprint.Undo.EnableComponent: Activer le composant
@@ -218,9 +220,6 @@ Blueprint.Traits.NoneImplemented: Aucun trait implémenté pour le moment.
 Blueprint.Traits.Missing: "Trait manquant : %{reference}"
 Blueprint.Traits.NotAvailable: Le trait '%{id}' n'est pas disponible dans ce projet
 Blueprint.Traits.Orphaned: Trait retiré. %{count} nœud(s) d'événement placés qu'il fournissait sont orphelins et ne compileront pas tant qu'ils ne sont pas supprimés ou que le trait n'est pas rajouté.
-Blueprint.Traits.NoFilePath: Impossible d'enregistrer la sélection de traits sans chemin de fichier Blueprint
-Blueprint.Traits.SavedNext: Sélection de traits modifiée ; elle sera enregistrée au prochain enregistrement
-Blueprint.Traits.Saving: Enregistrement de la sélection de traits…
 Blueprint.Traits.NoProjectRoot: La racine du projet n'est pas disponible pour la recherche de traits
 Blueprint.Traits.ScanFailed: "Impossible d'analyser les traits du projet : %{error}"
 Blueprint.Orphan.ActionGone: "`%{name}` a disparu"

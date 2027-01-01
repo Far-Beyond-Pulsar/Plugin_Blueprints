@@ -91,6 +91,8 @@ Blueprint.Viewport.Snap: Ajuste 0,25 m
 Blueprint.Undo.MoveComponent: Mover componente
 Blueprint.Undo.EditComponent: Editar componente
 Blueprint.Undo.AiEdit: Edição da IA
+Blueprint.Undo.AddTrait: "Adicionar trait"
+Blueprint.Undo.RemoveTrait: "Remover trait"
 Blueprint.Undo.AddComponent: Adicionar componente
 Blueprint.Undo.RemoveComponent: Remover componente
 Blueprint.Undo.EnableComponent: Ativar componente
@@ -218,9 +220,6 @@ Blueprint.Traits.NoneImplemented: Nenhum trait implementado ainda.
 Blueprint.Traits.Missing: "Trait ausente: %{reference}"
 Blueprint.Traits.NotAvailable: O trait '%{id}' não está disponível neste projeto
 Blueprint.Traits.Orphaned: Trait removido. %{count} nós de evento posicionados que ele fornecia ficaram órfãos e não compilarão até serem excluídos ou o trait ser adicionado de volta.
-Blueprint.Traits.NoFilePath: Não é possível salvar a seleção de traits sem um caminho de arquivo do Blueprint
-Blueprint.Traits.SavedNext: A seleção de traits mudou; será salva no próximo salvamento
-Blueprint.Traits.Saving: Salvando a seleção de traits…
 Blueprint.Traits.NoProjectRoot: A raiz do projeto não está disponível para descobrir traits
 Blueprint.Traits.ScanFailed: "Não foi possível examinar os traits do projeto: %{error}"
 Blueprint.Orphan.ActionGone: "`%{name}` não existe mais"

@@ -91,6 +91,8 @@ Blueprint.Viewport.Snap: スナップ 0.25 m
 Blueprint.Undo.MoveComponent: コンポーネントを移動
 Blueprint.Undo.EditComponent: コンポーネントを編集
 Blueprint.Undo.AiEdit: AIによる編集
+Blueprint.Undo.AddTrait: "トレイトを追加"
+Blueprint.Undo.RemoveTrait: "トレイトを削除"
 Blueprint.Undo.AddComponent: コンポーネントを追加
 Blueprint.Undo.RemoveComponent: コンポーネントを削除
 Blueprint.Undo.EnableComponent: コンポーネントを有効化
@@ -218,9 +220,6 @@ Blueprint.Traits.NoneImplemented: 実装されたトレイトはまだありま�
 Blueprint.Traits.Missing: "トレイトが見つかりません: %{reference}"
 Blueprint.Traits.NotAvailable: トレイト '%{id}' はこのプロジェクトで使用できません
 Blueprint.Traits.Orphaned: トレイトを削除しました。このトレイトが提供していた配置済みのイベントノード %{count} 個が孤立し、削除するかトレイトを追加し直すまでコンパイルできません。
-Blueprint.Traits.NoFilePath: Blueprint のファイルパスがないため、トレイトの選択を保存できません
-Blueprint.Traits.SavedNext: トレイトの選択を変更しました。次回の保存時に保存されます
-Blueprint.Traits.Saving: トレイトの選択を保存中…
 Blueprint.Traits.NoProjectRoot: トレイトの検索に使うプロジェクトルートがありません
 Blueprint.Traits.ScanFailed: "プロジェクトのトレイトをスキャンできませんでした: %{error}"
 Blueprint.Orphan.ActionGone: "`%{name}` はなくなりました"

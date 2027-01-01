@@ -91,6 +91,8 @@ Blueprint.Viewport.Snap: Ajuste 0,25 m
 Blueprint.Undo.MoveComponent: Mover componente
 Blueprint.Undo.EditComponent: Editar componente
 Blueprint.Undo.AiEdit: Edición de IA
+Blueprint.Undo.AddTrait: "Añadir rasgo"
+Blueprint.Undo.RemoveTrait: "Quitar rasgo"
 Blueprint.Undo.AddComponent: Añadir componente
 Blueprint.Undo.RemoveComponent: Quitar componente
 Blueprint.Undo.EnableComponent: Activar componente
@@ -218,9 +220,6 @@ Blueprint.Traits.NoneImplemented: Aún no se ha implementado ningún rasgo.
 Blueprint.Traits.Missing: "Falta el rasgo: %{reference}"
 Blueprint.Traits.NotAvailable: El rasgo '%{id}' no está disponible en este proyecto
 Blueprint.Traits.Orphaned: Rasgo quitado. %{count} nodos de evento colocados que aportaba quedan huérfanos y no compilarán hasta que se eliminen o se vuelva a añadir el rasgo.
-Blueprint.Traits.NoFilePath: No se puede guardar la selección de rasgos sin una ruta de archivo de Blueprint
-Blueprint.Traits.SavedNext: La selección de rasgos cambió; se guardará en el próximo guardado
-Blueprint.Traits.Saving: Guardando la selección de rasgos…
 Blueprint.Traits.NoProjectRoot: La raíz del proyecto no está disponible para buscar rasgos
 Blueprint.Traits.ScanFailed: "No se pudieron analizar los rasgos del proyecto: %{error}"
 Blueprint.Orphan.ActionGone: "`%{name}` ya no existe"

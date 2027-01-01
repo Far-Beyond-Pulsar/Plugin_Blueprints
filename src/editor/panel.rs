@@ -515,10 +515,10 @@ impl BlueprintEditorPanel {
             |editor,
              _picker,
              event: &SearchableListEvent<crate::features::traits::TraitAssetSummary>,
-             window,
+             _window,
              cx| {
                 if let SearchableListEvent::Select(asset) = event {
-                    editor.add_implemented_trait(&asset.id, window, cx);
+                    editor.add_implemented_trait(&asset.id, cx);
                 }
             },
         )

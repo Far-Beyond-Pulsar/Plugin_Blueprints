@@ -91,6 +91,8 @@ Blueprint.Viewport.Snap: Raster 0,25 m
 Blueprint.Undo.MoveComponent: Komponente verschieben
 Blueprint.Undo.EditComponent: Komponente bearbeiten
 Blueprint.Undo.AiEdit: KI-Änderung
+Blueprint.Undo.AddTrait: "Trait hinzufügen"
+Blueprint.Undo.RemoveTrait: "Trait entfernen"
 Blueprint.Undo.AddComponent: Komponente hinzufügen
 Blueprint.Undo.RemoveComponent: Komponente entfernen
 Blueprint.Undo.EnableComponent: Komponente einschalten
@@ -218,9 +220,6 @@ Blueprint.Traits.NoneImplemented: Noch keine Traits implementiert.
 Blueprint.Traits.Missing: "Fehlender Trait: %{reference}"
 Blueprint.Traits.NotAvailable: Der Trait '%{id}' ist in diesem Projekt nicht verfügbar
 Blueprint.Traits.Orphaned: Trait entfernt. %{count} damit platzierte Ereignisknoten sind verwaist und lassen sich erst kompilieren, wenn sie gelöscht werden oder der Trait wieder hinzugefügt wird.
-Blueprint.Traits.NoFilePath: Die Trait-Auswahl kann ohne Blueprint-Dateipfad nicht gespeichert werden
-Blueprint.Traits.SavedNext: Trait-Auswahl geändert; sie wird beim nächsten Speichern mitgespeichert
-Blueprint.Traits.Saving: Trait-Auswahl wird gespeichert…
 Blueprint.Traits.NoProjectRoot: Das Projektstammverzeichnis steht für die Trait-Suche nicht zur Verfügung
 Blueprint.Traits.ScanFailed: "Die Projekt-Traits konnten nicht durchsucht werden: %{error}"
 Blueprint.Orphan.ActionGone: "`%{name}` ist nicht mehr vorhanden"

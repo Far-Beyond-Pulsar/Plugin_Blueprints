@@ -7,6 +7,7 @@ use serde_json::{json, Map, Value};
 use tool_registry_macros::tool;
 
 use super::class_steps::{self, Class};
+use super::trait_steps::{self, Traits};
 use super::{ask, limits, live_route, LiveCanvas, EDITS};
 use crate::editor::panel::BlueprintEditorPanel;
 use crate::features::prefabs;
@@ -14,13 +15,14 @@ use crate::features::undo::class::Part;
 
 /// Work on the editor itself, done on the UI thread.
 pub(crate) type EditorWork = Box<
-    dyn FnOnce(&mut BlueprintEditorPanel, &mut Context<BlueprintEditorPanel>) -> EditorAnswer + Send,
+    dyn FnOnce(&mut BlueprintEditorPanel, &mut Context<BlueprintEditorPanel>) -> EditorAnswer
+        + Send,
 >;
 
 pub(crate) type EditorAnswer = Result<Value, String>;
 
 /// Have the editor of the call's Blueprint do `work`.
-fn on_editor(
+pub(super) fn on_editor(
     work: impl FnOnce(&mut BlueprintEditorPanel, &mut Context<BlueprintEditorPanel>) -> EditorAnswer
         + Send
         + 'static,
@@ -34,20 +36,33 @@ fn on_editor(
 }
 
 /// Read a Blueprint class beside its graph: its variables, its components with
-/// their values, and its custom events. For the graph use blueprint_query_graph.
+/// their values, its custom events, and its traits with their methods and which
+/// of them the class handles, plus the traits there are to add. For the graph
+/// use blueprint_query_graph.
 ///
 /// # Arguments
 /// * `component` - Id (or class, if the class has one of it) of one component: its properties are then listed with their types. Omit to list every component with its values.
 #[tool(category = "blueprint", effect = "read_only")]
 pub fn blueprint_inspect(component: Option<String>) -> Result<Value> {
-    on_editor(move |panel, cx| panel.inspect_class(component.as_deref(), cx))
+    // One component has no traits; else they are read before the editor is asked.
+    let index = match component {
+        Some(_) => Ok(None),
+        None => trait_steps::project_index().map_err(|error| error.to_string()),
+    };
+    on_editor(move |panel, cx| {
+        let mut answer = panel.inspect_class(component.as_deref(), cx)?;
+        if component.is_none() {
+            answer["traits"] = panel.inspect_traits(index, cx);
+        }
+        Ok(answer)
+    })
 }
 
-/// Change the variables and components of an open Blueprint class. All steps
+/// Change the variables, components and traits of an open Blueprint class. All steps
 /// are checked first: a wrong one changes nothing and is named. The steps of
 /// one call are one undo step. A changed variable is written to the class's
 /// vars_save.json at once, before the class is saved; undo writes it back.
-/// Components and the rest of the class are written by blueprint_save.
+/// Components, traits and the rest of the class are written by blueprint_save.
 ///
 /// # Arguments
 /// * `steps` - Changes done in order, each an object with one key:
@@ -56,7 +71,9 @@ pub fn blueprint_inspect(component: Option<String>) -> Result<Value> {
 ///   {"remove_variable": {"name"}},
 ///   {"add_component": {"class", "properties"?: {name: value}, "enabled"?, "parent"?: component}},
 ///   {"set_component": {"component", "properties"?, "enabled"?, "parent"?: component or null}},
-///   {"remove_component": {"component"}}.
+///   {"remove_component": {"component"}},
+///   {"add_trait": {"trait": id, path or name}},
+///   {"remove_trait": {"trait"}}; its answer names the event nodes, custom events and macros that used it.
 ///   A component is named by its id, or by its class if the class has one of it. blueprint_inspect gives the ids, property names and variable types.
 #[tool(category = "blueprint", effect = "destructive")]
 pub fn blueprint_edit(steps: Vec<Value>) -> Result<Value> {
@@ -65,11 +82,16 @@ pub fn blueprint_edit(steps: Vec<Value>) -> Result<Value> {
             "Another edit of a Blueprint is still running. Nothing was changed; retry the call."
         )
     })?;
-    on_editor(move |panel, cx| panel.edit_class_steps(&steps, cx))
+    let index = if trait_steps::changes_traits(&steps) {
+        trait_steps::project_index()?
+    } else {
+        None
+    };
+    on_editor(move |panel, cx| panel.edit_class_steps(&steps, index, cx))
 }
 
 impl BlueprintEditorPanel {
-    fn class_copy(&self) -> Class {
+    fn class_copy(&self, traits: Traits) -> Class {
         let types_loading = self
             .profile_data
             .read()
@@ -82,6 +104,7 @@ impl BlueprintEditorPanel {
             types: self.variable_types(),
             types_loading,
             parent_class: self.blueprint_metadata.parent_class.clone(),
+            traits,
         }
     }
 
@@ -89,6 +112,7 @@ impl BlueprintEditorPanel {
     pub(crate) fn edit_class_steps(
         &mut self,
         steps: &[Value],
+        index: Option<pulsar_traits::TraitIndex>,
         cx: &mut Context<Self>,
     ) -> EditorAnswer {
         if let Some(error) = &self.load_error {
@@ -96,7 +120,10 @@ impl BlueprintEditorPanel {
                 "The class could not be loaded, so nothing was changed: {error}"
             ));
         }
-        let mut class = self.class_copy();
+        let traits = self
+            .trait_copy(index, cx)
+            .map_err(|error| format!("{error}. Nothing was changed."))?;
+        let mut class = self.class_copy(traits);
         let done = class_steps::apply(&mut class, steps)
             .map_err(|error| format!("{error} Nothing was changed."))?;
 
@@ -106,15 +133,25 @@ impl BlueprintEditorPanel {
             self.write_variables(&class.variables)
                 .map_err(|error| format!("{error}. Nothing was changed."))?;
         }
+        let traits = class.traits.metadata;
+        let traits_changed = traits.implemented_trait_ids
+            != self.blueprint_metadata.implemented_trait_ids
+            || traits.implemented_traits != self.blueprint_metadata.implemented_traits;
+        // Before the edit: its undo pairs each id with its path from here.
+        if let Some(project) = class.traits.project.filter(|_| traits_changed) {
+            self.show_trait_index(&project.index);
+        }
         let selected = self.selected_items();
         let edit = self.edit_class(
             "Blueprint.Undo.AiEdit",
             None,
-            &[Part::Variables, Part::Components],
+            &[Part::Variables, Part::Components, Part::Traits],
             cx,
             |panel| {
                 panel.class_variables = class.variables;
                 panel.prefab_asset.components = class.prefab.components;
+                panel.blueprint_metadata.implemented_trait_ids = traits.implemented_trait_ids;
+                panel.blueprint_metadata.implemented_traits = traits.implemented_traits;
             },
         );
         if edit.is_some() {
@@ -123,6 +160,9 @@ impl BlueprintEditorPanel {
             self.prefab_property_state.clear();
             self.variable_default_of = None;
             self.refresh_catalog(cx);
+            if traits_changed {
+                self.trait_assignments_changed(cx);
+            }
             cx.notify();
         }
         Ok(json!({

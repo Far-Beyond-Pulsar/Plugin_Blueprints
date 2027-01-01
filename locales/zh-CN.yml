@@ -91,6 +91,8 @@ Blueprint.Viewport.Snap: 吸附 0.25 m
 Blueprint.Undo.MoveComponent: 移动组件
 Blueprint.Undo.EditComponent: 编辑组件
 Blueprint.Undo.AiEdit: AI 编辑
+Blueprint.Undo.AddTrait: "添加特征"
+Blueprint.Undo.RemoveTrait: "移除特征"
 Blueprint.Undo.AddComponent: 添加组件
 Blueprint.Undo.RemoveComponent: 移除组件
 Blueprint.Undo.EnableComponent: 启用组件
@@ -218,9 +220,6 @@ Blueprint.Traits.NoneImplemented: 尚未实现任何特征。
 Blueprint.Traits.Missing: 缺少特征：%{reference}
 Blueprint.Traits.NotAvailable: 此项目中没有特征 '%{id}'
 Blueprint.Traits.Orphaned: 已移除特征。它提供的 %{count} 个已放置事件节点成为孤立节点，删除它们或重新添加该特征之前无法编译。
-Blueprint.Traits.NoFilePath: 没有 Blueprint 文件路径，无法保存特征选择
-Blueprint.Traits.SavedNext: 特征选择已更改，将在下次保存时保存
-Blueprint.Traits.Saving: 正在保存特征选择…
 Blueprint.Traits.NoProjectRoot: 无法获取项目根目录来查找特征
 Blueprint.Traits.ScanFailed: 无法扫描项目特征：%{error}
 Blueprint.Orphan.ActionGone: "`%{name}` 已不存在"

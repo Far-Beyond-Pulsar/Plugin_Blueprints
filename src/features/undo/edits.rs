@@ -9,6 +9,7 @@ use serde::{de::DeserializeOwned, Serialize};
 
 use super::class::{ClassEdit, EditedValue, GraphStep, Items, Part};
 use crate::editor::panel::BlueprintEditorPanel;
+use crate::features::traits;
 
 /// The ids of the selected variable, event, macro and component.
 type Selected = [Option<String>; 4];
@@ -43,6 +44,11 @@ impl BlueprintEditorPanel {
             Part::Variables => values(&self.class_variables, |v| &v.id),
             Part::Events => values(&self.local_event_defs, |d| &d.uid),
             Part::Macros => values(&self.subgraphs, |s| &s.id),
+            Part::Traits => traits::undo::items(&self.blueprint_metadata, |id| {
+                let catalog = &self.implemented_trait_catalog;
+                let found = catalog.iter().find(|asset| asset.id == id);
+                found.map(|asset| asset.path.clone())
+            }),
         }
     }
 
@@ -53,6 +59,7 @@ impl BlueprintEditorPanel {
             Part::Variables => put(&mut self.class_variables, &now, made),
             Part::Events => put(&mut self.local_event_defs, &now, made),
             Part::Macros => put(&mut self.subgraphs, &now, made),
+            Part::Traits => traits::undo::put(&mut self.blueprint_metadata, made),
         }
     }
 
@@ -126,6 +133,7 @@ impl BlueprintEditorPanel {
     ) {
         let (old_events, old_subgraphs) = (self.local_event_defs.clone(), self.subgraphs.clone());
         let old_variables = self.class_variables.clone();
+        let old_traits = self.items(Part::Traits);
         let selected = self.selected_items();
         // A macro that goes keeps what was drawn in its open tab.
         for id in old_subgraphs.iter().map(|s| &s.id) {
@@ -168,6 +176,9 @@ impl BlueprintEditorPanel {
         self.refresh_canvases(cx);
         self.refresh_graph_workspace_tabs(window, cx);
         self.step_graphs(graphs, forward, cx);
+        if self.items(Part::Traits) != old_traits {
+            self.trait_assignments_changed(cx);
+        }
         self.is_dirty = true;
         cx.notify();
     }

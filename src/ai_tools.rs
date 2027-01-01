@@ -23,9 +23,12 @@ use crate::features::prefabs::{component_getter_node, component_getter_type};
 use crate::io::canvas_doc::{connection_id as edge_id, property_string, property_value};
 
 mod class_steps;
-mod class_tools;
 #[cfg(test)]
 mod class_tests;
+mod class_tools;
+mod trait_steps;
+#[cfg(test)]
+mod trait_tests;
 pub(crate) use class_tools::{EditorAnswer, EditorWork};
 
 #[derive(Clone)]
