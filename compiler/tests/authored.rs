@@ -88,6 +88,38 @@ fn saved_graph_runs_headlessly_and_macro_state_is_stable_and_independent() {
     assert_eq!(program.var(&second, count), Some(&Value::Int(42)));
 }
 
+/// A graph nobody has opened keeps the editor's spelling of its calls, such as
+/// the body of nodes that were just collapsed.
+#[test]
+fn a_call_is_found_however_the_editor_spells_it() {
+    let asset = deserialize_blueprint(FIXTURE).unwrap();
+    let library = || {
+        asset
+            .subgraphs
+            .iter()
+            .map(|m| (m.id.clone(), m.graph.clone()))
+    };
+    let expected = expand_graph(&asset.main_graph, library()).unwrap();
+    for kind in ["macro", "collapsed"] {
+        let mut graph = asset.main_graph.clone();
+        let mut calls = 0;
+        for node in graph.nodes.values_mut() {
+            if let Some(id) = node.node_type.strip_prefix("macro:") {
+                node.node_type = format!("subgraph:{kind}:{id}");
+                calls += 1;
+            }
+        }
+        assert!(calls > 0);
+        let expanded = expand_graph(&graph, library()).unwrap();
+        let ids = |graph: &graphy::GraphDescription| {
+            let mut ids: Vec<_> = graph.nodes.keys().cloned().collect();
+            ids.sort();
+            ids
+        };
+        assert_eq!(ids(&expanded), ids(&expected), "{kind}");
+    }
+}
+
 #[test]
 fn macro_expansion_cannot_overwrite_an_authored_node() {
     let mut asset = deserialize_blueprint(FIXTURE).unwrap();
