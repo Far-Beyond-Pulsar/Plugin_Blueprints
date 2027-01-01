@@ -201,6 +201,8 @@ Blueprint.Variables.Empty: "No variables yet\nClick + to create one"
 Blueprint.Variables.New: New Variable
 Blueprint.Variables.Cancel: Cancel
 Blueprint.Variables.Create: Create
+Blueprint.Variables.GetNode: Get %{name}
+Blueprint.Variables.SetNode: Set %{name}
 Blueprint.Components.Add: Add Component
 Blueprint.Components.Empty: "No components\nClick + to add one"
 Blueprint.Components.Delete: Delete Component
@@ -231,6 +233,9 @@ Blueprint.Orphan.RetargetTo: Retarget to %{target}
 Blueprint.Orphan.RetargetMenu: Retarget `%{name}` to
 Blueprint.Orphan.ActionSubtitle: action gone
 Blueprint.Orphan.ComponentSubtitle: component gone
+Blueprint.Orphan.VariableGone: "`%{name}` is gone"
+Blueprint.Orphan.VariableDetail: A get or set node uses the variable `%{name}`, which the class no longer has (removed or renamed). Add the variable again, or delete the node.
+Blueprint.Orphan.VariableSubtitle: variable gone
 Blueprint.Menu.ToggleBreakpoint: Toggle Breakpoint  ⏹
 Blueprint.Menu.Uncollapse: Uncollapse Node
 Blueprint.Menu.Collapse: Collapse to Node
@@ -365,6 +370,7 @@ Blueprint.Error.DeleteAutosave: "Failed to delete autosave file: %{e}"
 Blueprint.Error.Export: "Failed to export blueprint: %{e}"
 Blueprint.Palette.LocalMacros: "Local Macros"
 Blueprint.Palette.CustomEvents: "Custom Events"
+Blueprint.Palette.Variables: "Variables"
 
 # Add-menu category names (keyed by the English text)
 "Array": "Array"

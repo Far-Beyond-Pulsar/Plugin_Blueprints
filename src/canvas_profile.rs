@@ -28,6 +28,7 @@ use graphy_render::{NodeShape, PinSide};
 use crate::core::definitions::{NodeDefinition, NodeDefinitions};
 use crate::core::subgraph_ref::SubGraphReference;
 use crate::core::types::PinDataType;
+use crate::features::variables::nodes as variable_nodes;
 
 /// Menu item ids this profile adds.
 pub const MENU_OPEN_GRAPH: &str = "blueprint.open_graph";
@@ -81,6 +82,10 @@ pub struct ProfileData {
     pub class_dir: Option<std::path::PathBuf>,
     /// Bumped whenever [`Self::extra_catalog`] is replaced.
     pub catalog_version: u64,
+    /// The class's variables, which the picker offers get and set nodes of.
+    /// `None` until the class is read: until then no variable node is judged
+    /// orphaned.
+    pub variables: Option<variable_nodes::PublishedVariables>,
 }
 
 pub type SharedProfileData = Arc<RwLock<ProfileData>>;
@@ -232,6 +237,21 @@ impl Presenter for BlueprintPresenter {
             };
             let mut p = NodePresentation::card(title, rgba(0x7c, 0x3a, 0xed, 1.0));
             p.icon = Some(if ty == "macro_entry" { '▶' } else { '◀' });
+            p
+        } else if let Some(title) = variable_nodes::title(node) {
+            let accent = if ty.starts_with("set_") {
+                rgba(0xe6, 0x7e, 0x22, 1.0)
+            } else {
+                rgba(0x2e, 0xcc, 0x71, 1.0)
+            };
+            let mut p = NodePresentation::card(title, accent);
+            let data = self.data.read().unwrap_or_else(|e| e.into_inner());
+            if variable_nodes::gone(&data, node).is_some() {
+                p.accent = rgba(0xf5, 0x9e, 0x0b, 1.0);
+                p.icon = Some('⚠');
+                p.subtitle = Some(rust_i18n::t!("Blueprint.Orphan.VariableSubtitle").to_string());
+                p.min_width = 240.0;
+            }
             p
         } else if let Some(uid) = ty.strip_prefix("custom_event_dispatch:") {
             let mut p = NodePresentation::card(
@@ -566,6 +586,11 @@ impl GraphProfile for BlueprintProfile {
                 .filter(|e| own.as_deref() != Some(e.definition.as_str()))
                 .cloned(),
         );
+        // A variable's nodes stand in for library nodes of the same id, as the
+        // compiler takes them.
+        let variables = variable_nodes::entries(&data);
+        entries.retain(|e| !variables.iter().any(|v| v.definition == e.definition));
+        entries.extend(variables);
         show_categories(&mut entries);
         entries
     }
@@ -596,6 +621,17 @@ impl GraphProfile for BlueprintProfile {
             });
             node.set_property("conversion_id", conversion.id);
             return Some(node);
+        }
+        let variable = {
+            let data = self
+                .presenter
+                .data
+                .read()
+                .unwrap_or_else(|e| e.into_inner());
+            variable_nodes::definition(&data, definition)
+        };
+        if let Some(def) = variable {
+            return Some(self.instantiate(&def, id, pos));
         }
         if let Some(def) = self.presenter.definitions.get_node_definition(definition) {
             return Some(self.instantiate(def, id, pos));
@@ -661,6 +697,17 @@ impl GraphProfile for BlueprintProfile {
         let Some(family_id) =
             crate::features::events::asset_events::family_of_node_type(&instance.node_type)
         else {
+            if instance
+                .properties
+                .contains_key(variable_nodes::VARIABLE_PROPERTY)
+            {
+                let data = self
+                    .presenter
+                    .data
+                    .read()
+                    .unwrap_or_else(|e| e.into_inner());
+                return variable_nodes::pin_commands(&data, instance);
+            }
             return set_pins(self.refresh_pins(graph, node), graph, node);
         };
         let family = self
