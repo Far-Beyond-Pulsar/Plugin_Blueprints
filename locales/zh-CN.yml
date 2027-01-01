@@ -204,6 +204,8 @@ Blueprint.Variables.Empty: "还没有变量\n点击 + 创建"
 Blueprint.Variables.New: 新建变量
 Blueprint.Variables.Cancel: 取消
 Blueprint.Variables.Create: 创建
+Blueprint.Variables.GetNode: 获取 %{name}
+Blueprint.Variables.SetNode: 设置 %{name}
 Blueprint.Components.Add: 添加组件
 Blueprint.Components.Empty: "没有组件\n点击 + 添加"
 Blueprint.Components.Delete: 删除组件
@@ -234,6 +236,9 @@ Blueprint.Orphan.ComponentSubtitle: 组件已丢失
 Blueprint.Event.Gone: "此节点发送的事件已不存在"
 Blueprint.Event.GoneDetail: "Dispatch 节点发送的自定义事件在该类中已不存在。请删除该节点，或撤销事件的删除。"
 Blueprint.Event.GoneSubtitle: "事件缺失"
+Blueprint.Orphan.VariableGone: "`%{name}` 已不存在"
+Blueprint.Orphan.VariableDetail: "某个读取或写入节点使用变量 `%{name}`，但该类已没有它（已删除或重命名）。请重新添加该变量，或删除该节点。"
+Blueprint.Orphan.VariableSubtitle: 变量已丢失
 Blueprint.Menu.ToggleBreakpoint: 切换断点  ⏹
 Blueprint.Menu.Uncollapse: 展开节点
 Blueprint.Menu.Collapse: 折叠为节点
@@ -367,6 +372,7 @@ Blueprint.Error.DeleteAutosave: "无法删除自动保存文件：%{e}"
 Blueprint.Error.Export: "无法导出蓝图：%{e}"
 Blueprint.Palette.LocalMacros: "本地宏"
 Blueprint.Palette.CustomEvents: "自定义事件"
+Blueprint.Palette.Variables: "变量"
 
 # Add-menu category names (keyed by the English text)
 "Array": "数组"

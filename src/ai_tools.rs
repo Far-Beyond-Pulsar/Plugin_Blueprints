@@ -18,12 +18,14 @@ use ui_common::ui_call::Job;
 mod compile;
 mod debug;
 
+mod node_tools;
+pub(crate) use node_tools::NodeWork;
+
 use crate::canvas_profile::{BlueprintProfile, SharedProfileData};
 use crate::core::definitions::NodeDefinitions;
 use crate::core::subgraph_ref::SubGraphReference;
 use crate::core::types::NodeType;
 use crate::features::macros::operations::type_string;
-use crate::features::prefabs::{component_getter_node, component_getter_type};
 use crate::io::canvas_doc::{connection_id as edge_id, property_string, property_value};
 
 mod graphs;
@@ -104,6 +106,11 @@ pub(crate) trait LiveCanvas {
     ) -> Result<crate::features::compilation::compiler::CompileAsk, String>;
     /// Run `work` on the editor itself, as a person's click does.
     fn with_panel(&mut self, work: PanelWork) -> Result<(), String>;
+    /// Do `work` on the canvas itself, as the node picker does: the main
+    /// graph's, or that of the macro or collapsed node `graph` names.
+    fn on_canvas(&mut self, _graph: Option<&str>, _work: NodeWork) -> Result<Value, String> {
+        Err("This editor places no nodes.".to_owned())
+    }
 }
 
 /// Work on the editor, on the UI thread.
@@ -667,8 +674,11 @@ fn blueprint_profile() -> BlueprintProfile {
 /// The title a node shows: an event's, its catalogue name, or the title of a
 /// node the catalogue does not list.
 fn node_title(node: &NodeInstance) -> String {
-    crate::features::events::engine_events::describe_node_type(&node.node_type)
-        .map(|(title, _)| title)
+    crate::features::variables::nodes::title(node)
+        .or_else(|| {
+            crate::features::events::engine_events::describe_node_type(&node.node_type)
+                .map(|(title, _)| title)
+        })
         .or_else(|| {
             NodeDefinitions::load()
                 .get_node_definition(&node.node_type)
@@ -753,7 +763,7 @@ fn connection_to_json(connection: &Connection) -> Value {
 }
 
 /// Recomputes which nodes each comment box fully contains.
-fn update_comment_containment(graph: &mut GraphDescription) {
+pub(crate) fn update_comment_containment(graph: &mut GraphDescription) {
     if graph.comments.is_empty() {
         return;
     }
@@ -968,51 +978,6 @@ fn published_data() -> SharedProfileData {
         .unwrap_or_default()
 }
 
-/// The prefab components of the class in folder `class_dir`, as
-/// `(index, class name, slot id)`. Empty without a readable prefab.
-fn prefab_components(class_dir: &Path) -> Vec<(usize, String, String)> {
-    pulsar_class::prefab::PrefabAsset::load_from_dir(class_dir)
-        .map(|prefab| {
-            prefab
-                .components
-                .into_iter()
-                .enumerate()
-                .map(|(index, c)| (index, c.class_name, c.slot_id))
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-/// The getter node `get_component_ref::<Class>::<index>` of the class in
-/// `class_dir`, as dragging the component onto the graph makes it.
-fn component_getter(
-    class_dir: &Path,
-    definition_id: &str,
-    position: graphy::Position,
-) -> Result<NodeInstance> {
-    let components = prefab_components(class_dir);
-    let found = components
-        .iter()
-        .find(|(index, class, _)| component_getter_type(class, *index) == definition_id);
-    let Some((index, class, slot_id)) = found else {
-        let have = components
-            .iter()
-            .map(|(index, class, _)| component_getter_type(class, *index))
-            .collect::<Vec<_>>()
-            .join(", ");
-        return Err(anyhow!(
-            "No such component: {definition_id}. This Blueprint's saved prefab has: {have}"
-        ));
-    };
-    Ok(component_getter_node(
-        uuid::Uuid::new_v4().to_string(),
-        *index,
-        slot_id.clone(),
-        class,
-        position,
-    ))
-}
-
 /// The folder of the Blueprint the call is for.
 fn requested_class_dir() -> Option<PathBuf> {
     let guard = state().lock().ok()?;
@@ -1039,124 +1004,6 @@ pub fn blueprint_find_uses(by: String, query: String) -> Result<Value> {
         .ok_or_else(|| anyhow!("Open a Blueprint of the project first"))?;
     let found = find_in_project(&root, by, &query);
     Ok(json!({ "ok": true, "uses": found.uses, "unreadable": found.unreadable }))
-}
-
-/// Search the node catalogue for definition ids usable with blueprint_add_node.
-/// Every word of the query must appear in the id, name, category or description.
-/// Needs no open Blueprint. With one open and a query, the event nodes its
-/// editor offers (component, input and trait events) are listed first.
-///
-/// # Arguments
-/// * `query` - Words to search for, e.g. "distance vec3". Omit to list all.
-/// * `limit` - Most results to return (default 40, at most 200).
-#[tool(category = "blueprint", effect = "read_only")]
-pub fn blueprint_search_node_definitions(
-    query: Option<String>,
-    limit: Option<i64>,
-) -> Result<Value> {
-    let words: Vec<String> = query
-        .unwrap_or_default()
-        .to_lowercase()
-        .split_whitespace()
-        .map(str::to_owned)
-        .collect();
-    let limit = limit.unwrap_or(40).clamp(1, 200) as usize;
-    let matched: Vec<_> = NodeDefinitions::load()
-        .categories
-        .iter()
-        .flat_map(|category| category.nodes.iter().map(move |node| (category, node)))
-        .filter(|(category, node)| {
-            let haystack = format!(
-                "{} {} {} {}",
-                node.id, node.name, category.name, node.description
-            )
-            .to_lowercase();
-            words.iter().all(|word| haystack.contains(word.as_str()))
-        })
-        .collect();
-    // The nodes only this Blueprint's editor has, after the library's.
-    let published = published_data();
-    let extra = published
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
-        .extra_definitions
-        .values()
-        .filter(|node| {
-            let haystack = format!("{} {} {}", node.id, node.name, node.description).to_lowercase();
-            words.iter().all(|word| haystack.contains(word.as_str()))
-        })
-        .cloned()
-        .collect::<Vec<_>>();
-    let profile = BlueprintProfile::blueprint(published.clone());
-    // The getters of this Blueprint's own components.
-    let getters = requested_class_dir()
-        .map(|dir| prefab_components(&dir))
-        .unwrap_or_default()
-        .into_iter()
-        .map(|(index, class, slot_id)| {
-            let id = component_getter_type(&class, index);
-            (id, index, class, slot_id)
-        })
-        .filter(|(id, ..)| {
-            let haystack = format!("{id} get component").to_lowercase();
-            words.iter().all(|word| haystack.contains(word.as_str()))
-        })
-        .collect::<Vec<_>>();
-    let total = matched.len() + extra.len() + getters.len();
-    let mut extra_items = extra
-        .iter()
-        .map(|node| {
-            let pins = profile
-                .create_node(&node.id, "preview", graphy::Position::new(0.0, 0.0))
-                .map(|instance| pin_summary(&instance));
-            json!({
-                "definition_id": node.id,
-                "name": node.name,
-                "category": "This Blueprint",
-                "description": node.description,
-                "pins": pins,
-            })
-        })
-        .collect::<Vec<_>>();
-    extra_items.extend(getters.into_iter().map(|(id, index, class, slot_id)| {
-        let node = component_getter_node(
-            "preview".into(),
-            index,
-            slot_id,
-            &class,
-            graphy::Position::new(0.0, 0.0),
-        );
-        json!({
-            "definition_id": id,
-            "name": format!("Get {class}"),
-            "category": "This Blueprint",
-            "description": format!("A reference to the prefab's component {index}, a {class}."),
-            "pins": pin_summary(&node),
-        })
-    }));
-    // With words to narrow it, what this Blueprint offers is listed first.
-    if words.is_empty() {
-        extra_items.clear();
-    }
-    let items = matched
-        .iter()
-        .take(limit)
-        .map(|(category, node)| {
-            let pins = profile
-                .create_node(&node.id, "preview", graphy::Position::new(0.0, 0.0))
-                .map(|instance| pin_summary(&instance));
-            json!({
-                "definition_id": node.id,
-                "name": node.name,
-                "category": category.name,
-                "description": node.description,
-                "pins": pins,
-            })
-        })
-        .collect::<Vec<_>>();
-    extra_items.extend(items);
-    extra_items.truncate(limit);
-    Ok(json!({ "ok": true, "total_matches": total, "items": extra_items }))
 }
 
 /// Summarize graph-wide structure and counts, and list the macros and collapsed
@@ -1274,62 +1121,6 @@ pub fn blueprint_get_node(id: String, graph: Option<String>) -> Result<Value> {
     })
 }
 
-/// Add a node from node definitions to the current graph.
-/// `get_component_ref::<Class>::<index>` adds the getter of the prefab's
-/// component at that index (from the saved prefab).
-///
-/// # Arguments
-/// * `definition_id` - Definition id of the node to add.
-/// * `x` - Horizontal position on the graph.
-/// * `y` - Vertical position on the graph.
-/// * `title` - Ignored: a node's title comes from its definition.
-/// * `properties` - JSON object of property names and values to set on the new node.
-/// * `graph` - A macro or collapsed node of the Blueprint to work in: a `graph` value that blueprint_query_graph lists or that a call node carries. Omit for the main graph.
-#[tool(category = "blueprint", effect = "writes")]
-pub fn blueprint_add_node(
-    definition_id: String,
-    x: f64,
-    y: f64,
-    title: Option<String>,
-    properties: Option<Value>,
-    graph: Option<String>,
-) -> Result<Value> {
-    // Titles are derived from the node's type and are not stored.
-    let _ = title;
-    with_session_mut(graph.as_deref(), |session| {
-        let position = graphy::Position::new(x, y);
-        let mut node = if definition_id.starts_with("get_component_ref::") {
-            component_getter(&session.file_key, &definition_id, position)?
-        } else {
-            BlueprintProfile::blueprint(session.published.clone())
-                .create_node(&definition_id, &uuid::Uuid::new_v4().to_string(), position)
-                .ok_or_else(|| anyhow!("Unknown node definition_id: {}", definition_id))?
-        };
-
-        for (key, value) in parse_properties(properties)? {
-            node.properties.insert(key, property_value(&value));
-        }
-
-        let node_id = node.id.clone();
-        session.graph.add_node(node);
-        update_comment_containment(&mut session.graph);
-        session.dirty = true;
-
-        let scene = laid_out(&session.graph);
-        let node = &session.graph.nodes[&node_id];
-        Ok(json!({
-            "ok": true,
-            "node_id": node_id,
-            "node": node_to_json(node, &scene),
-            "counts": {
-                "nodes": session.graph.nodes.len(),
-                "connections": session.graph.connections.len(),
-                "comments": session.graph.comments.len(),
-            }
-        }))
-    })
-}
-
 /// Update node position/properties.
 ///
 /// # Arguments
@@ -1337,7 +1128,7 @@ pub fn blueprint_add_node(
 /// * `title` - Ignored: a node's title comes from its definition.
 /// * `x` - New horizontal position. Omit to keep it.
 /// * `y` - New vertical position. Omit to keep it.
-/// * `properties_merge` - JSON object of property names and values to set on the node.
+/// * `properties_merge` - JSON object of property names and values to set on the node. On an input event node these are its parameters (such as the action and the phases), and its pins follow them.
 /// * `replace_properties` - True to drop the node's other properties when `properties_merge` is given (default false).
 /// * `graph` - A macro or collapsed node of the Blueprint to work in: a `graph` value that blueprint_query_graph lists or that a call node carries. Omit for the main graph.
 #[tool(category = "blueprint", effect = "writes")]
@@ -1352,6 +1143,12 @@ pub fn blueprint_update_node(
 ) -> Result<Value> {
     // Titles are derived from the node's type and are not stored.
     let _ = title;
+    if let Some(properties) = &properties_merge {
+        if node_tools::is_event_node(graph.as_deref(), &id)? {
+            let replace = replace_properties.unwrap_or(false);
+            return node_tools::update_event_node(id, x, y, properties.clone(), replace, graph);
+        }
+    }
     with_session_mut(graph.as_deref(), |session| {
         {
             let node = session

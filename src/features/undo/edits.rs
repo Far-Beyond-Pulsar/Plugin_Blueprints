@@ -85,6 +85,9 @@ impl BlueprintEditorPanel {
             .zip(before)
             .map(|(&part, before)| (part, before, self.items(part)));
         let edit = ClassEdit::between(label, value, lists)?;
+        if parts.contains(&Part::Variables) {
+            self.publish_variable_nodes();
+        }
         self.is_dirty = true;
         let history = self.class_history.clone();
         let mut history = lock(&history);

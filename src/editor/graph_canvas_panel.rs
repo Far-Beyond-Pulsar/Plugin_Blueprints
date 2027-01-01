@@ -28,6 +28,7 @@ use crate::features::events::follow;
 use crate::features::events::retarget::{self, NodeRequest};
 use crate::features::undo::class::GraphStep;
 use crate::features::undo::Command;
+use crate::features::variables::nodes as variable_nodes;
 use crate::io::canvas_doc::{self, AuthoredSidecar};
 
 /// A coordinate as the person's grid settings place it.
@@ -718,62 +719,6 @@ impl GraphCanvasPanel {
         let _ = self.apply("Add node", vec![GraphCommand::AddNode(node)], cx);
     }
 
-    /// The node a palette entry `definition` stands for: a catalogue node, a
-    /// macro call, or a custom event dispatch.
-    fn palette_node(&self, definition: &str, pos: Position, cx: &App) -> Option<NodeInstance> {
-        let id = uuid::Uuid::new_v4().to_string();
-        if let Some(uid) = definition.strip_prefix("custom_event_dispatch:") {
-            let inputs = self.panel.upgrade().map_or_else(Vec::new, |panel| {
-                panel.read(cx).find_event_def(uid).map_or_else(
-                    || {
-                        vec![crate::features::macros::operations::pin_instance(
-                            "exec",
-                            "",
-                            graphy::DataType::Exec,
-                            graphy::PinType::Input,
-                        )]
-                    },
-                    BlueprintEditorPanel::event_dispatch_input_pins,
-                )
-            });
-            let mut node = NodeInstance::new(id, definition, pos);
-            node.inputs = inputs;
-            node.set_property("event_uid", uid.to_string());
-            return Some(node);
-        }
-        let reference = {
-            let data = self.profile_data.read().unwrap_or_else(|e| e.into_inner());
-            crate::core::subgraph_ref::SubGraphReference::decode(definition, &data.subgraphs)
-                .and_then(|reference| {
-                    data.subgraphs
-                        .iter()
-                        .find(|s| {
-                            s.id == reference.id && s.kind == graphy_blueprint::SubGraphKind::Macro
-                        })
-                        .cloned()
-                })
-        };
-        if let Some(macro_def) = reference {
-            if self.would_nest_macro(&macro_def.id, cx) {
-                return None;
-            }
-            let (inputs, outputs) = crate::features::macros::operations::call_node_pins(&macro_def);
-            let mut node = NodeInstance::new(
-                id,
-                crate::core::subgraph_ref::SubGraphReference::new(
-                    macro_def.id.clone(),
-                    graphy_blueprint::SubGraphKind::Macro,
-                )
-                .encode(),
-                pos,
-            );
-            node.inputs = inputs;
-            node.outputs = outputs;
-            return Some(node);
-        }
-        self.bp_profile.create_node(definition, &id, pos)
-    }
-
     /// Centre of the visible canvas, in graph units.
     pub fn view_center(&self, cx: &App) -> Vec2 {
         let canvas = self.canvas.read(cx);
@@ -792,25 +737,9 @@ impl GraphCanvasPanel {
         cx: &mut Context<Self>,
     ) -> Option<String> {
         let pos = Position::new(snap(f64::from(at.x)), snap(f64::from(at.y)));
-        let node = self.palette_node(definition, pos, cx)?;
-        let id = node.id.clone();
-        let mut commands = vec![GraphCommand::AddNode(node.clone())];
-        if let Some(source) = source {
-            let mut wiring = graphy_gpui::connect_new_node_commands(
-                &*self.bp_profile,
-                self.graph(cx),
-                &source,
-                &node,
-            );
-            for command in &mut wiring {
-                if let GraphCommand::Connect(conn) = command {
-                    conn.id = Some(uuid::Uuid::new_v4().to_string());
-                }
-            }
-            commands.extend(wiring);
-        }
-        self.apply("Add node", commands, cx).ok()?;
-        Some(id)
+        self.place_node(definition, pos, source, Vec::new(), cx)
+            .map_err(|error| tracing::debug!("node not placed: {error}"))
+            .ok()
     }
 
     /// Sets (or, for `null`, removes) a node property from an editor value.
@@ -842,12 +771,17 @@ impl GraphCanvasPanel {
     /// parameter does. A graph opened from disk has them as an older build, or an
     /// older mapping, left them; this runs once the palette's background load has
     /// finished, and again whenever it reloads. Not an undo step: nothing the user
-    /// did. Nodes whose component is gone, or whose action no longer exists, stay
-    /// exactly as saved.
+    /// did. Variable nodes follow their variable's type the same way. Nodes whose
+    /// component, action or variable no longer exists stay exactly as saved.
     pub fn reconcile_family_nodes(&mut self, cx: &mut Context<Self>) {
         let graph = self.graph(cx).clone();
         let mut commands = Vec::new();
         for node in graph.nodes.values() {
+            // A library macro's graph is not of this class.
+            if !self.is_library_macro {
+                let data = self.profile_data.read().unwrap_or_else(|e| e.into_inner());
+                commands.extend(variable_nodes::pin_commands(&data, node));
+            }
             let Some(family) =
                 crate::features::events::asset_events::family_of_node_type(&node.node_type)
                     .and_then(|id| self.bp_profile.event_family(id))
@@ -897,18 +831,8 @@ impl GraphCanvasPanel {
         else {
             return;
         };
-        let mut commands = vec![GraphCommand::SetProperty {
-            node: node_id.to_owned(),
-            key: key.to_owned(),
-            value: Some(serde_json::Value::String(value)),
-        }];
-        // The node sees its parameters as they will be after the edit.
-        let mut after = self.graph(cx).clone();
-        if commands[0].apply(&mut after).is_ok() {
-            if let Some(edited) = after.nodes.get(node_id) {
-                commands.extend(crate::canvas_profile::family_commands(&family, edited));
-            }
-        }
+        let change = (key.to_owned(), serde_json::Value::String(value));
+        let commands = self.event_param_commands(&family, &node, vec![change], cx);
         let _ = self.apply("Blueprint.Undo.EditEvent", commands, cx);
     }
 
@@ -933,17 +857,12 @@ impl GraphCanvasPanel {
     fn publish_node_problems(&mut self, cx: &mut Context<Self>) {
         let found = {
             let data = self.profile_data.read().unwrap_or_else(|e| e.into_inner());
-            match &data.class_dir {
-                Some(class_dir) if data.families_loaded => {
-                    let graph = self.graph(cx);
-                    let send = &self.node_problems.send;
-                    let mut found = retarget::findings(
-                        graph,
-                        &data.event_families,
-                        class_dir,
-                        &self.id,
-                        send,
-                    );
+            let mut found = Vec::new();
+            if let Some(class_dir) = &data.class_dir {
+                let (graph, send) = (self.graph(cx), &self.node_problems.send);
+                if data.families_loaded {
+                    let families = &data.event_families;
+                    found = retarget::findings(graph, families, class_dir, &self.id, send);
                     found.extend(follow::findings(
                         graph,
                         &data.event_names,
@@ -951,10 +870,14 @@ impl GraphCanvasPanel {
                         &self.id,
                         send,
                     ));
-                    found
                 }
-                _ => Vec::new(),
+                if !self.is_library_macro {
+                    found.extend(variable_nodes::findings(
+                        &data, graph, class_dir, &self.id, send,
+                    ));
+                }
             }
+            found
         };
         pulsar_findings::publish(&self.node_problems.source, found);
     }

@@ -204,6 +204,8 @@ Blueprint.Variables.Empty: "変数はまだありません\n+ をクリックし
 Blueprint.Variables.New: 新しい変数
 Blueprint.Variables.Cancel: キャンセル
 Blueprint.Variables.Create: 作成
+Blueprint.Variables.GetNode: %{name} を取得
+Blueprint.Variables.SetNode: %{name} を設定
 Blueprint.Components.Add: コンポーネントを追加
 Blueprint.Components.Empty: "コンポーネントはありません\n+ をクリックして追加します"
 Blueprint.Components.Delete: コンポーネントを削除
@@ -234,6 +236,9 @@ Blueprint.Orphan.ComponentSubtitle: コンポーネントがありません
 Blueprint.Event.Gone: "このノードが送信するイベントはもうありません"
 Blueprint.Event.GoneDetail: "Dispatch ノードが、クラスに存在しないカスタムイベントを送信しています。ノードを削除するか、イベントの削除を元に戻してください。"
 Blueprint.Event.GoneSubtitle: "イベントなし"
+Blueprint.Orphan.VariableGone: "`%{name}` がありません"
+Blueprint.Orphan.VariableDetail: "取得または設定ノードが、クラスに存在しない変数 `%{name}` を使っています（削除または名前変更）。変数を追加し直すか、ノードを削除してください。"
+Blueprint.Orphan.VariableSubtitle: 変数がありません
 Blueprint.Menu.ToggleBreakpoint: ブレークポイントの切り替え  ⏹
 Blueprint.Menu.Uncollapse: ノードを展開
 Blueprint.Menu.Collapse: ノードに折りたたむ
@@ -367,6 +372,7 @@ Blueprint.Error.DeleteAutosave: "自動保存ファイルを削除できませ�
 Blueprint.Error.Export: "Blueprint をエクスポートできませんでした: %{e}"
 Blueprint.Palette.LocalMacros: "ローカルマクロ"
 Blueprint.Palette.CustomEvents: "カスタムイベント"
+Blueprint.Palette.Variables: "変数"
 
 # Add-menu category names (keyed by the English text)
 "Array": "配列"

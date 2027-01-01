@@ -204,6 +204,8 @@ Blueprint.Variables.Empty: "Aucune variable\nCliquez sur + pour en créer une"
 Blueprint.Variables.New: Nouvelle variable
 Blueprint.Variables.Cancel: Annuler
 Blueprint.Variables.Create: Créer
+Blueprint.Variables.GetNode: Obtenir %{name}
+Blueprint.Variables.SetNode: Définir %{name}
 Blueprint.Components.Add: Ajouter un composant
 Blueprint.Components.Empty: "Aucun composant\nCliquez sur + pour en ajouter un"
 Blueprint.Components.Delete: Supprimer le composant
@@ -234,6 +236,9 @@ Blueprint.Orphan.ComponentSubtitle: composant disparu
 Blueprint.Event.Gone: "L’événement envoyé par ce nœud n’existe plus"
 Blueprint.Event.GoneDetail: "Un nœud Dispatch envoie un événement personnalisé que la classe n’a plus. Supprimez le nœud ou annulez la suppression de l’événement."
 Blueprint.Event.GoneSubtitle: "événement absent"
+Blueprint.Orphan.VariableGone: "`%{name}` a disparu"
+Blueprint.Orphan.VariableDetail: Un nœud de lecture ou d'écriture utilise la variable `%{name}`, que la classe n'a plus (supprimée ou renommée). Ajoutez de nouveau la variable ou supprimez le nœud.
+Blueprint.Orphan.VariableSubtitle: variable disparue
 Blueprint.Menu.ToggleBreakpoint: Activer/désactiver le point d'arrêt  ⏹
 Blueprint.Menu.Uncollapse: Développer le nœud
 Blueprint.Menu.Collapse: Réduire en un nœud
@@ -367,6 +372,7 @@ Blueprint.Error.DeleteAutosave: "Impossible de supprimer la sauvegarde automatiq
 Blueprint.Error.Export: "Impossible d'exporter le Blueprint : %{e}"
 Blueprint.Palette.LocalMacros: "Macros locales"
 Blueprint.Palette.CustomEvents: "Événements personnalisés"
+Blueprint.Palette.Variables: "Variables"
 
 # Add-menu category names (keyed by the English text)
 "Array": "Tableau"

@@ -7,6 +7,7 @@
 //! - HierarchyItem implementation for hierarchical list view
 
 pub mod hierarchy_item;
+pub mod nodes;
 pub mod operations;
 pub mod rendering;
 pub mod types;

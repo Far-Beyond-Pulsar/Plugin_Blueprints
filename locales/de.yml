@@ -204,6 +204,8 @@ Blueprint.Variables.Empty: "Noch keine Variablen\nKlicken Sie auf +, um eine zu 
 Blueprint.Variables.New: Neue Variable
 Blueprint.Variables.Cancel: Abbrechen
 Blueprint.Variables.Create: Erstellen
+Blueprint.Variables.GetNode: %{name} holen
+Blueprint.Variables.SetNode: %{name} setzen
 Blueprint.Components.Add: Komponente hinzufügen
 Blueprint.Components.Empty: "Keine Komponenten\nKlicken Sie auf +, um eine hinzuzufügen"
 Blueprint.Components.Delete: Komponente löschen
@@ -234,6 +236,9 @@ Blueprint.Orphan.ComponentSubtitle: Komponente fehlt
 Blueprint.Event.Gone: "Das gesendete Ereignis ist nicht mehr vorhanden"
 Blueprint.Event.GoneDetail: "Ein Dispatch-Knoten sendet ein eigenes Ereignis, das die Klasse nicht mehr hat. Löschen Sie den Knoten oder machen Sie das Löschen des Ereignisses rückgängig."
 Blueprint.Event.GoneSubtitle: "Ereignis fehlt"
+Blueprint.Orphan.VariableGone: "`%{name}` fehlt"
+Blueprint.Orphan.VariableDetail: Ein Get- oder Set-Knoten verwendet die Variable `%{name}`, die die Klasse nicht mehr hat (entfernt oder umbenannt). Legen Sie die Variable erneut an oder löschen Sie den Knoten.
+Blueprint.Orphan.VariableSubtitle: Variable fehlt
 Blueprint.Menu.ToggleBreakpoint: Haltepunkt umschalten  ⏹
 Blueprint.Menu.Uncollapse: Knoten ausklappen
 Blueprint.Menu.Collapse: Zu Knoten einklappen
@@ -367,6 +372,7 @@ Blueprint.Error.DeleteAutosave: "Die automatische Sicherung konnte nicht gelösc
 Blueprint.Error.Export: "Blueprint konnte nicht exportiert werden: %{e}"
 Blueprint.Palette.LocalMacros: "Lokale Makros"
 Blueprint.Palette.CustomEvents: "Eigene Ereignisse"
+Blueprint.Palette.Variables: "Variablen"
 
 # Add-menu category names (keyed by the English text)
 "Array": "Array"

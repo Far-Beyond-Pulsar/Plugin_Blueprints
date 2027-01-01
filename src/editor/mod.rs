@@ -9,6 +9,7 @@ pub mod graph_canvas_panel;
 mod keys;
 pub mod panel;
 pub mod panel_render;
+pub(crate) mod placing;
 mod sharing;
 pub mod tabs;
 pub mod toolbar;

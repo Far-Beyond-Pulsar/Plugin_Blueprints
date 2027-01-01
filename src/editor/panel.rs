@@ -347,6 +347,27 @@ impl crate::ai_tools::LiveCanvas for EditorCanvas {
             .map_err(|error| error.to_string())
             .and_then(|result| result)
     }
+
+    fn on_canvas(
+        &mut self,
+        graph: Option<&str>,
+        work: crate::ai_tools::NodeWork,
+    ) -> Result<serde_json::Value, String> {
+        let registered = self.registered.clone();
+        let canvas = self.with_editor(|editor, window, cx| {
+            if editor.current_class_path != registered {
+                return Err(rust_i18n::t!("Blueprint.Error.NotLoaded").into_owned());
+            }
+            editor.tool_canvas(graph, window, cx)
+        })?;
+        // Not inside the editor's update: the canvas reads the editor.
+        self.cx
+            .update_window(self.window, |_, _, cx| {
+                canvas.update(cx, |canvas, cx| work.run(canvas, cx))
+            })
+            .map_err(|error| error.to_string())
+            .and_then(|result| result)
+    }
 }
 
 impl BlueprintEditorPanel {
@@ -1125,6 +1146,7 @@ impl BlueprintEditorPanel {
 
     /// Publishes subgraph, library and event data to the canvas profile.
     pub fn sync_profile_data(&self) {
+        self.publish_variable_nodes();
         let mut data = self.profile_data.write().unwrap_or_else(|e| e.into_inner());
         data.subgraphs = self.subgraphs.clone();
         data.library = self.library_manager.clone();
