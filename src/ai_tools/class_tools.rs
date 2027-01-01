@@ -42,9 +42,9 @@ pub(super) fn on_editor(
     Ok(answer)
 }
 
-/// A change of a class goes to the class the call names, not to whichever was
-/// used last: with none named, only one may be open.
-fn check_edit_target() -> Result<()> {
+/// A change goes to the class the call names, not to whichever was used last:
+/// with none named, only one may be open. Checked for every tool that writes.
+pub(super) fn check_edit_target() -> Result<()> {
     let guard = state()
         .lock()
         .map_err(|_| anyhow::anyhow!("AI session state lock poisoned"))?;
@@ -152,7 +152,6 @@ pub fn blueprint_edit(steps: Vec<Value>) -> Result<Value> {
             "Another edit of a Blueprint is still running. Nothing was changed; retry the call."
         )
     })?;
-    check_edit_target()?;
     if super::macro_steps::are_macro_steps(&steps) {
         return super::macro_steps::run(&steps);
     }

@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
-use tool_registry::{PluginToolRegistry, ToolContext, ToolRegistry};
+use tool_registry::{PluginToolRegistry, ToolContext, ToolEffect, ToolRegistry};
 use tool_registry_macros::tool;
 use tracing::debug;
 use ui_common::ui_call::Job;
@@ -1611,6 +1611,14 @@ pub fn capabilities_for_file(file_path: &Path) -> Vec<String> {
         .collect()
 }
 
+/// Whether the tool `name` declares that it changes something.
+fn changes_something(name: &str) -> bool {
+    tool_registry()
+        .definitions()
+        .iter()
+        .any(|tool| tool.name == name && tool.effect != Some(ToolEffect::ReadOnly))
+}
+
 pub fn execute_compiled_tool(
     file_path: &Path,
     tool_name: &str,
@@ -1620,6 +1628,11 @@ pub fn execute_compiled_tool(
     debug!(tool = tool_name, file = %file_path.display(), "blueprint execute_compiled_tool start");
     set_active_file(file_path);
     let _requested_file_scope = RequestedFileScope::enter(file_path);
+    if changes_something(tool_name) {
+        class_tools::check_edit_target().map_err(|error| PluginError::Other {
+            message: error.to_string(),
+        })?;
+    }
     let ctx = ToolContext::new()
         .with_current_file(file_path)
         .with_workspace(file_path.parent().unwrap_or(file_path).to_path_buf());
@@ -1806,6 +1819,42 @@ mod tests {
         let answer = call(&class, "blueprint_save", json!({}));
         ui.join().expect("the editor thread");
         answer
+    }
+
+    #[test]
+    fn a_change_that_names_no_blueprint_is_refused_when_several_are_open() {
+        let (_, first) = editor("bp_which_first");
+        let (_, second) = editor("bp_which_second");
+        let unnamed = std::env::temp_dir().join(".pulsar").join("mcp-call");
+        let tools: Vec<String> = tool_registry()
+            .definitions()
+            .into_iter()
+            .map(|tool| tool.name)
+            .filter(|name| changes_something(name))
+            .collect();
+        assert_eq!(
+            tools,
+            [
+                "blueprint_add_comment",
+                "blueprint_add_connection",
+                "blueprint_add_node",
+                "blueprint_breakpoints",
+                "blueprint_compile",
+                "blueprint_debug_step",
+                "blueprint_edit",
+                "blueprint_remove_comment",
+                "blueprint_remove_connection",
+                "blueprint_remove_node",
+                "blueprint_save",
+                "blueprint_update_comment",
+                "blueprint_update_node",
+            ]
+        );
+        for tool in &tools {
+            let error = call(&unnamed, tool, json!({})).expect_err("two are open");
+            assert!(error.contains("Name the Blueprint"), "{tool}: {error}");
+        }
+        assert!(first.is_empty() && second.is_empty(), "no editor was asked");
     }
 
     #[test]

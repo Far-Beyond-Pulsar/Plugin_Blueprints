@@ -16,7 +16,7 @@ use crate::features::compilation::report::{CompileProblem, CompileReport};
 /// The longest one call waits: a client has limits of its own.
 const LONGEST_WAIT: u64 = 60;
 const DEFAULT_WAIT: u64 = 30;
-/// The most errors one answer holds.
+/// The most errors, and the most warnings, one answer holds.
 const PAGE: usize = 50;
 
 /// Compile the open Blueprint class with the editor's Compile button and the
@@ -34,7 +34,7 @@ const PAGE: usize = 50;
 /// # Arguments
 /// * `wait_seconds` - How long to wait for the compile to end (default 30, at most 60; 0 does not wait).
 /// * `last_result` - True starts no compile: report the one running, or the last one of this editor.
-/// * `offset` - Errors to skip, when there are more than one answer holds.
+/// * `offset` - Errors and warnings to skip, when there are more than one answer holds.
 #[tool(category = "blueprint", effect = "destructive")]
 pub fn blueprint_compile(
     wait_seconds: Option<i64>,
@@ -124,19 +124,20 @@ fn problem_json(problem: &CompileProblem) -> Value {
 }
 
 fn answer(file: &str, report: &CompileReport, offset: usize) -> Value {
-    let errors: Vec<Value> = report
-        .errors
-        .iter()
-        .skip(offset)
-        .take(PAGE)
-        .map(problem_json)
-        .collect();
+    let page = |problems: &[CompileProblem]| -> Vec<Value> {
+        problems
+            .iter()
+            .skip(offset)
+            .take(PAGE)
+            .map(problem_json)
+            .collect()
+    };
     let rust = report.target == CompileMode::DirectRust;
     let mut notes = Vec::new();
-    if offset + errors.len() < report.errors.len() {
+    let next = offset.saturating_add(PAGE);
+    if next < report.errors.len().max(report.warnings.len()) {
         notes.push(format!(
-            "More errors: call with last_result true and offset {}.",
-            offset + errors.len()
+            "More errors or warnings: call with last_result true and offset {next}."
         ));
     }
     if report.unsaved_changes {
@@ -154,8 +155,9 @@ fn answer(file: &str, report: &CompileReport, offset: usize) -> Value {
         "target": if rust { "rust" } else { "script" },
         "file": file,
         "error_count": report.errors.len(),
-        "errors": errors,
-        "warnings": report.warnings.iter().map(problem_json).collect::<Vec<_>>(),
+        "errors": page(&report.errors),
+        "warning_count": report.warnings.len(),
+        "warnings": page(&report.warnings),
         "files": report.files.iter().map(|path| path.display().to_string()).collect::<Vec<_>>(),
         "module_removed": report.module_removed,
         "unsaved_changes": report.unsaved_changes,
@@ -277,5 +279,26 @@ mod tests {
         assert_eq!(answer["errors"][0]["graph"], "m1");
         assert_eq!(answer["errors"][0]["macro"], "Open");
         assert_eq!(answer["errors"][0]["call_nodes"][0], "c");
+    }
+
+    #[test]
+    fn warnings_are_paged() {
+        let mut report = report(true, Vec::new());
+        report.warnings = (0..PAGE + 1)
+            .map(|i| CompileProblem {
+                message: format!("odd {i}"),
+                at: None,
+            })
+            .collect();
+        let answer = super::answer("f", &report, 0);
+        assert_eq!(answer["warning_count"], PAGE + 1);
+        assert_eq!(answer["warnings"].as_array().unwrap().len(), PAGE);
+        let message = answer["message"].as_str().unwrap();
+        assert!(message.contains(&format!("offset {PAGE}")), "{message}");
+
+        let answer = super::answer("f", &report, PAGE);
+        assert_eq!(answer["warnings"].as_array().unwrap().len(), 1);
+        assert_eq!(answer["warnings"][0]["message"], format!("odd {PAGE}"));
+        assert_eq!(answer["message"], "");
     }
 }
