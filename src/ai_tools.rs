@@ -5,14 +5,15 @@ use graphy_gpui::GraphProfile as _;
 use graphy_render::{FixedAdvance, LayoutMetrics, Scene};
 use plugin_editor_api::{AiToolDefinition, PluginError};
 use serde_json::{json, Value};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
-use std::time::Instant;
+use std::sync::{mpsc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 use tool_registry::{PluginToolRegistry, ToolContext, ToolRegistry};
 use tool_registry_macros::tool;
 use tracing::debug;
+use ui_common::ui_call::Job;
 
 use crate::canvas_profile::{BlueprintProfile, SharedProfileData};
 use crate::core::definitions::NodeDefinitions;
@@ -32,32 +33,92 @@ struct BlueprintAiSession {
     published: SharedProfileData,
 }
 
-pub(crate) struct AiGraphUpdate {
-    /// Save the open Blueprint instead of applying a graph change.
-    pub save: bool,
-    /// Only report the live canvas graph.
-    pub read: bool,
-    pub before: GraphDescription,
-    pub after: GraphDescription,
-    response: smol::channel::Sender<Result<AiGraphUpdateAck, String>>,
-}
-
 pub(crate) struct AiGraphUpdateAck {
     pub graph: GraphDescription,
     pub applied: bool,
 }
 
-impl AiGraphUpdate {
-    pub(crate) async fn respond(self, result: Result<AiGraphUpdateAck, String>) {
-        let _ = self.response.send(result).await;
-    }
+/// What a finished save left: the file holds the graph, and `unsaved_changes`
+/// says whether the editor holds changes that the file does not.
+#[derive(Clone, Debug)]
+pub(crate) struct Saved {
+    pub unsaved_changes: bool,
+}
+
+/// How a save ended, or why it did not save.
+pub(crate) type SaveOutcome = Result<Saved, String>;
+
+/// Where the outcome of a save that has begun arrives.
+pub(crate) type SaveWait = mpsc::Receiver<SaveOutcome>;
+
+/// What a tool asks of the editor showing a Blueprint. Called on the UI thread.
+pub(crate) trait LiveCanvas {
+    /// The graph the canvas shows.
+    fn read(&mut self) -> Result<GraphDescription, String>;
+    /// Make the canvas's graph `after`, as one undo step, if it still shows
+    /// `before`, the graph the edit was made on.
+    fn apply(
+        &mut self,
+        before: &GraphDescription,
+        after: &GraphDescription,
+    ) -> Result<AiGraphUpdateAck, String>;
+    /// Start the editor's own Save.
+    fn save(&mut self) -> Result<SaveWait, String>;
+}
+
+/// A tool's request in the editor's queue. A call that gives up takes it back,
+/// so that it does nothing later ([`ui_common::ui_call::request`]).
+pub(crate) type LiveJob = Job<Box<dyn LiveCanvas>>;
+
+/// How long a tool waits: for the editor to take and answer a request (or for
+/// the edit before it), and for a save to end.
+#[derive(Clone, Copy)]
+pub(crate) struct Limits {
+    pub editor: Duration,
+    pub save: Duration,
+}
+
+thread_local! {
+    static LIMITS: Cell<Limits> = const {
+        Cell::new(Limits {
+            editor: Duration::from_secs(10),
+            save: Duration::from_secs(60),
+        })
+    };
+}
+
+fn limits() -> Limits {
+    LIMITS.with(Cell::get)
+}
+
+/// Shorter limits for the calls made on this thread.
+#[cfg(test)]
+pub(crate) fn set_limits(limits: Limits) {
+    LIMITS.with(|slot| slot.set(limits));
+}
+
+/// Have the editor behind `route` do `work`, within the editor limit.
+fn ask<R: Send + 'static>(
+    route: &smol::channel::Sender<LiveJob>,
+    work: impl FnOnce(&mut dyn LiveCanvas) -> Result<R, String> + Send + 'static,
+) -> Result<R> {
+    let (job, request) =
+        ui_common::ui_call::request(move |canvas: &mut Box<dyn LiveCanvas>| work(canvas.as_mut()));
+    // Unbounded, so this never waits.
+    route
+        .send_blocking(job)
+        .map_err(|_| anyhow!("Live Blueprint editor is no longer available"))?;
+    request
+        .wait(limits().editor)
+        .map_err(|error| anyhow!("The Blueprint editor did not answer: {error}"))?
+        .map_err(|error| anyhow!("{error}"))
 }
 
 #[derive(Default)]
 struct RuntimeState {
     active_file: Option<PathBuf>,
     sessions: HashMap<PathBuf, BlueprintAiSession>,
-    live_editors: HashMap<PathBuf, smol::channel::Sender<AiGraphUpdate>>,
+    live_editors: HashMap<PathBuf, smol::channel::Sender<LiveJob>>,
 }
 
 static STATE: OnceLock<Mutex<RuntimeState>> = OnceLock::new();
@@ -124,7 +185,7 @@ pub(crate) fn register_live_editor(
     key: PathBuf,
     graph: GraphDescription,
     published: SharedProfileData,
-) -> smol::channel::Receiver<AiGraphUpdate> {
+) -> smol::channel::Receiver<LiveJob> {
     let (sender, receiver) = smol::channel::unbounded();
     if let Ok(mut guard) = state().lock() {
         guard.active_file = Some(key.clone());
@@ -325,26 +386,12 @@ fn refresh_session() -> Result<()> {
         }
     };
     // The lock is not held while the UI thread answers.
-    let (response, receiver) = smol::channel::bounded(1);
-    let empty = GraphDescription::new("EventGraph");
-    route
-        .send_blocking(AiGraphUpdate {
-            save: false,
-            read: true,
-            before: empty.clone(),
-            after: empty,
-            response,
-        })
-        .map_err(|_| anyhow!("Live Blueprint editor is no longer available"))?;
-    let ack = receiver
-        .recv_blocking()
-        .map_err(|_| anyhow!("Live Blueprint editor did not answer"))?
-        .map_err(|error| anyhow!("{error}"))?;
+    let graph = ask(&route, |canvas| canvas.read())?;
     let mut guard = state()
         .lock()
         .map_err(|_| anyhow!("AI session state lock poisoned"))?;
     if let Some(session) = guard.sessions.get_mut(&key) {
-        session.graph = ack.graph;
+        session.graph = graph;
     }
     Ok(())
 }
@@ -367,12 +414,14 @@ fn with_session<R>(f: impl FnOnce(&BlueprintAiSession) -> Result<R>) -> Result<R
 /// One editing call at a time, from its read of the canvas to the editor's
 /// answer: two at once would start from the same graph. The UI thread never
 /// takes this, so waiting for it under this lock cannot stop both.
-static EDITS: Mutex<()> = Mutex::new(());
+static EDITS: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
 fn with_session_mut<R>(f: impl FnOnce(&mut BlueprintAiSession) -> Result<R>) -> Result<R> {
-    let _edit = EDITS
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _edit = EDITS.try_lock_for(limits().editor).ok_or_else(|| {
+        anyhow!(
+            "Another edit of a Blueprint is still running. Nothing was changed; retry the call."
+        )
+    })?;
     refresh_session()?;
     // The edit is made on a copy and the state lock released: the UI thread
     // takes it too (an editor opening or reloading), so waiting for that thread
@@ -402,20 +451,12 @@ fn with_session_mut<R>(f: impl FnOnce(&mut BlueprintAiSession) -> Result<R>) -> 
         store_session(&key, session.graph, session.dirty)?;
         return Ok(result);
     }
-    let (response, receiver) = smol::channel::bounded(1);
-    route
-        .send_blocking(AiGraphUpdate {
-            save: false,
-            read: false,
-            before,
-            after: session.graph,
-            response,
-        })
-        .map_err(|_| anyhow!("Live Blueprint editor is no longer available"))?;
-    let ack = receiver
-        .recv_blocking()
-        .map_err(|_| anyhow!("Live Blueprint editor did not acknowledge the AI edit"))?
-        .map_err(|error| anyhow!("Could not apply AI edit to live Blueprint: {error}"))?;
+    let after = session.graph;
+    let ack = ask(&route, move |canvas| {
+        canvas
+            .apply(&before, &after)
+            .map_err(|error| format!("Could not apply AI edit to live Blueprint: {error}"))
+    })?;
     if ack.applied {
         store_session(&key, ack.graph, session.dirty)?;
         Ok(result)
@@ -750,8 +791,9 @@ fn sorted_nodes(graph: &GraphDescription) -> Vec<&NodeInstance> {
     nodes
 }
 
-/// Save the open Blueprint to its class folder, like the editor's Save button.
-/// The write runs as an editor task; follow it with logs_query.
+/// Save the open Blueprint to its class folder, like the editor's Save button,
+/// and wait for the result. `saved` is true only if the file holds what the
+/// editor holds; otherwise `message` says why, or the call fails with the reason.
 #[tool(category = "blueprint")]
 pub fn blueprint_save() -> Result<Value> {
     let requested = {
@@ -762,7 +804,7 @@ pub fn blueprint_save() -> Result<Value> {
     };
     refuse_while_loading(&requested)?;
     // The state lock is released before waiting for the UI thread.
-    let (key, route, graph) = {
+    let (key, route) = {
         let guard = state()
             .lock()
             .map_err(|_| anyhow!("AI session state lock poisoned"))?;
@@ -772,24 +814,41 @@ pub fn blueprint_save() -> Result<Value> {
             guard.live_editors.get(&key).cloned().ok_or_else(|| {
                 anyhow!("No live Blueprint editor is attached to {}", key.display())
             })?;
-        let graph = guard.sessions[&key].graph.clone();
-        (key, route, graph)
+        (key, route)
     };
-    let (response, receiver) = smol::channel::bounded(1);
-    route
-        .send_blocking(AiGraphUpdate {
-            save: true,
-            read: false,
-            before: graph.clone(),
-            after: graph,
-            response,
-        })
-        .map_err(|_| anyhow!("Live Blueprint editor is no longer available"))?;
-    receiver
-        .recv_blocking()
-        .map_err(|_| anyhow!("Live Blueprint editor did not answer the save"))?
-        .map_err(|error| anyhow!("Save failed: {error}"))?;
-    Ok(json!({ "ok": true, "save_started": true, "file": key.display().to_string() }))
+    let saving = ask(&route, |canvas| canvas.save())?;
+    let file = key.display().to_string();
+    match saving.recv_timeout(limits().save) {
+        Ok(Ok(Saved {
+            unsaved_changes: false,
+        })) => Ok(json!({ "ok": true, "saved": true, "file": file })),
+        Ok(Ok(Saved {
+            unsaved_changes: true,
+        })) => Ok(json!({
+            "ok": false,
+            "saved": false,
+            "unsaved_changes": true,
+            "file": file,
+            "message": "The file was written with what the Blueprint held when the save began. \
+                        Changes made since are not in it: call blueprint_save again.",
+        })),
+        Ok(Err(error)) => Err(anyhow!("Save failed: {error}")),
+        Err(mpsc::RecvTimeoutError::Timeout) => Ok(json!({
+            "ok": false,
+            "saved": false,
+            "still_saving": true,
+            "file": file,
+            "message": format!(
+                "The save had not ended after {:?}. It may still finish: follow it with \
+                 tasks_list and logs_query, then call blueprint_save again to confirm.",
+                limits().save
+            ),
+        })),
+        Err(mpsc::RecvTimeoutError::Disconnected) => Err(anyhow!(
+            "The Blueprint editor closed before the save reported its result. It may still \
+             finish: check the file."
+        )),
+    }
 }
 
 fn pin_summary(instance: &NodeInstance) -> Value {
@@ -1597,4 +1656,159 @@ pub fn execute_ai_tool(
     tool_args: Value,
 ) -> Result<Value, PluginError> {
     execute_compiled_tool(file_path, tool_name, tool_args)
+}
+
+/// An editor for tests, which run the tools' requests against it.
+#[cfg(test)]
+pub(crate) mod fake {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    pub(crate) struct FakeCanvas {
+        /// How often it was asked anything.
+        pub asked: Arc<AtomicUsize>,
+        /// What the next save reports to.
+        pub saving: Option<SaveWait>,
+    }
+
+    impl FakeCanvas {
+        pub(crate) fn boxed(saving: Option<SaveWait>) -> Box<dyn LiveCanvas> {
+            Box::new(Self {
+                asked: Default::default(),
+                saving,
+            })
+        }
+    }
+
+    impl LiveCanvas for FakeCanvas {
+        fn read(&mut self) -> Result<GraphDescription, String> {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            Ok(GraphDescription::new("EventGraph"))
+        }
+
+        fn apply(
+            &mut self,
+            _before: &GraphDescription,
+            after: &GraphDescription,
+        ) -> Result<AiGraphUpdateAck, String> {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            Ok(AiGraphUpdateAck {
+                graph: after.clone(),
+                applied: true,
+            })
+        }
+
+        fn save(&mut self) -> Result<SaveWait, String> {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            self.saving
+                .take()
+                .ok_or_else(|| "no save was expected".to_owned())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fake::FakeCanvas;
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    const SHORT: Duration = Duration::from_millis(100);
+    const LONG: Duration = Duration::from_secs(60);
+
+    fn editor(name: &str) -> (PathBuf, smol::channel::Receiver<LiveJob>) {
+        let class = std::env::temp_dir().join(format!("{name}_{}.class", std::process::id()));
+        let receiver = register_live_editor(
+            class.clone(),
+            GraphDescription::new("EventGraph"),
+            Default::default(),
+        );
+        (class, receiver)
+    }
+
+    fn call(class: &Path, tool: &str, args: Value) -> Result<Value, String> {
+        execute_compiled_tool(class, tool, args).map_err(|error| error.to_string())
+    }
+
+    #[test]
+    fn a_busy_editor_ends_the_call_and_nothing_happens_later() {
+        let (class, requests) = editor("bp_busy");
+        set_limits(Limits {
+            editor: SHORT,
+            save: SHORT,
+        });
+        for tool in ["blueprint_list_nodes", "blueprint_save"] {
+            let error = call(&class, tool, json!({})).expect_err("nobody answered");
+            assert!(error.contains("will not run"), "{error}");
+        }
+        let asked = Arc::new(AtomicUsize::new(0));
+        let mut canvas: Box<dyn LiveCanvas> = Box::new(FakeCanvas {
+            asked: asked.clone(),
+            saving: None,
+        });
+        while let Ok(job) = requests.try_recv() {
+            job(&mut canvas);
+        }
+        assert_eq!(asked.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn an_edit_does_not_wait_for_ever_behind_another() {
+        let (class, requests) = editor("bp_behind");
+        set_limits(Limits {
+            editor: SHORT,
+            save: SHORT,
+        });
+        let _other = EDITS.lock();
+        let error = call(
+            &class,
+            "blueprint_add_comment",
+            json!({ "text": "late", "x": 0.0, "y": 0.0 }),
+        )
+        .expect_err("edited beside another edit");
+        assert!(error.contains("Nothing was changed"), "{error}");
+        assert!(requests.try_recv().is_err());
+    }
+
+    /// `blueprint_save` against an editor whose save ends as `outcome` says,
+    /// or does not end.
+    fn save_ending(name: &str, outcome: Option<SaveOutcome>) -> Result<Value, String> {
+        let (class, requests) = editor(name);
+        let (report, saving) = mpsc::channel();
+        let ui = std::thread::spawn(move || {
+            let job = requests.recv_blocking().expect("a save request");
+            job(&mut FakeCanvas::boxed(Some(saving)));
+        });
+        let ends = outcome.is_some();
+        if let Some(outcome) = outcome {
+            report.send(outcome).expect("the waiter is there");
+        }
+        set_limits(Limits {
+            editor: LONG,
+            save: if ends { LONG } else { SHORT },
+        });
+        let answer = call(&class, "blueprint_save", json!({}));
+        ui.join().expect("the editor thread");
+        answer
+    }
+
+    #[test]
+    fn a_save_says_whether_it_saved() {
+        let saved = |unsaved_changes| Some(Ok(Saved { unsaved_changes }));
+        let answer = save_ending("bp_saved", saved(false)).unwrap();
+        assert_eq!(answer["saved"], true);
+
+        let answer = save_ending("bp_edited", saved(true)).unwrap();
+        assert_eq!(answer["saved"], false);
+        assert_eq!(answer["unsaved_changes"], true);
+
+        let error = save_ending("bp_failed", Some(Err("disk full".into()))).unwrap_err();
+        assert!(error.contains("disk full"), "{error}");
+
+        let answer = save_ending("bp_slow", None).unwrap();
+        assert_eq!(answer["saved"], false);
+        assert_eq!(answer["still_saving"], true);
+    }
 }
