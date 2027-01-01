@@ -617,7 +617,8 @@ impl Render for TypeEditor {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    // Named, not a glob: `super` imports `gpui::*`, whose `test` would shadow the built-in.
+    use super::{write_document, Document, Path, TypeKind, UserTypes};
 
     #[test]
     fn a_default_that_does_not_fit_is_not_saved() {
