@@ -43,11 +43,15 @@ pub fn blueprint_inspect(component: Option<String>) -> Result<Value> {
     on_editor(move |panel, cx| panel.inspect_class(component.as_deref(), cx))
 }
 
-/// Change the variables and components of an open Blueprint class. All steps
+/// Change the variables, components and custom events of an open Blueprint class. All steps
 /// are checked first: a wrong one changes nothing and is named. The steps of
 /// one call are one undo step. A changed variable is written to the class's
 /// vars_save.json at once, before the class is saved; undo writes it back.
 /// Components and the rest of the class are written by blueprint_save.
+/// A new event gets its On node in the main graph. A changed event is followed
+/// by its nodes in every graph of the class; a wire on a field that is renamed,
+/// retyped or removed is removed. The Dispatch and Send nodes of a deleted event
+/// stay, broken, and the answer names them.
 ///
 /// # Arguments
 /// * `steps` - Changes done in order, each an object with one key:
@@ -56,7 +60,17 @@ pub fn blueprint_inspect(component: Option<String>) -> Result<Value> {
 ///   {"remove_variable": {"name"}},
 ///   {"add_component": {"class", "properties"?: {name: value}, "enabled"?, "parent"?: component}},
 ///   {"set_component": {"component", "properties"?, "enabled"?, "parent"?: component or null}},
-///   {"remove_component": {"component"}}.
+///   {"remove_component": {"component"}},
+///   {"create_event": {"name", "fields"?: [{"name", "type"}], "runs_on"?: "here"|"server"|"owner"|"everyone", "unreliable"?: bool}},
+///   {"rename_event": {"event", "name"}},
+///   {"set_event": {"event", "runs_on"?, "unreliable"?: bool}} (where it runs in a multiplayer game, and whether it may be lost on the way; unreliable needs a runs_on other than "here"),
+///   {"remove_event": {"event"}},
+///   {"add_field": {"event", "name", "type": "bool"|"i32"|"f32"|"String"|"Entity"|another integer or float type, "at"?: position from 0}},
+///   {"rename_field": {"event", "field", "name"}},
+///   {"set_field": {"event", "field", "type"}},
+///   {"move_field": {"event", "field", "to": position from 0}},
+///   {"remove_field": {"event", "field"}}.
+///   An event is named by its name or id.
 ///   A component is named by its id, or by its class if the class has one of it. blueprint_inspect gives the ids, property names and variable types.
 #[tool(category = "blueprint", effect = "destructive")]
 pub fn blueprint_edit(steps: Vec<Value>) -> Result<Value> {
@@ -101,6 +115,8 @@ impl BlueprintEditorPanel {
             .map_err(|error| format!("{error} Nothing was changed."))?;
 
         let variables_changed = class.variables != self.class_variables;
+        let events = self.event_changes(&class, cx);
+        let events_changed = events.any();
         // Written first: a write that fails leaves the class as it was.
         if variables_changed {
             self.write_variables(&class.variables)
@@ -110,14 +126,24 @@ impl BlueprintEditorPanel {
         let edit = self.edit_class(
             "Blueprint.Undo.AiEdit",
             None,
-            &[Part::Variables, Part::Components],
+            &[
+                Part::Variables,
+                Part::Components,
+                Part::Events,
+                Part::Macros,
+            ],
             cx,
             |panel| {
                 panel.class_variables = class.variables;
                 panel.prefab_asset.components = class.prefab.components;
+                let before = std::mem::replace(&mut panel.local_event_defs, class.events);
+                if events_changed {
+                    panel.follow_events_in_closed_graphs(&before);
+                }
             },
         );
         if edit.is_some() {
+            self.follow_event_changes(&events, edit, cx);
             self.select_items(selected);
             // The property editors are addressed by position.
             self.prefab_property_state.clear();
@@ -125,7 +151,7 @@ impl BlueprintEditorPanel {
             self.refresh_catalog(cx);
             cx.notify();
         }
-        Ok(json!({
+        let mut answer = json!({
             "ok": true,
             "steps": done,
             "undo_steps": usize::from(edit.is_some()),
@@ -137,7 +163,9 @@ impl BlueprintEditorPanel {
             } else {
                 "Call blueprint_save to save the class."
             },
-        }))
+        });
+        events.report(&mut answer);
+        Ok(answer)
     }
 
     /// What `blueprint_inspect` answers.

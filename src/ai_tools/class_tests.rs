@@ -13,7 +13,7 @@ use crate::ai_tools::execute_compiled_tool;
 use crate::editor::panel::BlueprintEditorPanel;
 use crate::io::formats::{serialize_blueprint_asset, BlueprintAsset};
 
-struct Open {
+pub(super) struct Open {
     class: PathBuf,
     window: WindowHandle<gpui::Empty>,
     panel: Entity<BlueprintEditorPanel>,
@@ -21,7 +21,7 @@ struct Open {
 
 impl Open {
     /// An editor that has read an empty class.
-    fn new(cx: &mut TestAppContext, name: &str) -> Self {
+    pub(super) fn new(cx: &mut TestAppContext, name: &str) -> Self {
         cx.executor().allow_parking();
         cx.update(ui::init);
         let class = std::env::temp_dir()
@@ -58,15 +58,15 @@ impl Open {
         call(cx, &self.class, tool, args)
     }
 
-    fn edit(&self, cx: &mut TestAppContext, steps: Value) -> Result<Value, String> {
+    pub(super) fn edit(&self, cx: &mut TestAppContext, steps: Value) -> Result<Value, String> {
         self.call(cx, "blueprint_edit", json!({ "steps": steps }))
     }
 
-    fn inspect(&self, cx: &mut TestAppContext) -> Value {
+    pub(super) fn inspect(&self, cx: &mut TestAppContext) -> Value {
         self.call(cx, "blueprint_inspect", json!({})).unwrap()
     }
 
-    fn step(&self, cx: &mut TestAppContext, forward: bool) {
+    pub(super) fn step(&self, cx: &mut TestAppContext, forward: bool) {
         self.window
             .update(cx, |_, window, cx| {
                 self.panel.update(cx, |panel, cx| {

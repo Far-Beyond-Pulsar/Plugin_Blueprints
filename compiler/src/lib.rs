@@ -333,6 +333,18 @@ pub fn compile_with_types(
     Ok(c.module)
 }
 
+/// The script type of a custom event's field of type `type_name`, when a value
+/// of it can be sent with an event: a bool, an integer, a float, a String or an
+/// Entity.
+pub fn event_field_type(type_name: &str) -> Option<Type> {
+    script_type(type_name).filter(|t| {
+        matches!(
+            t,
+            Type::Bool | Type::Int | Type::Float | Type::Str | Type::Entity
+        )
+    })
+}
+
 /// The script type for a Blueprint pin or variable type name.
 pub fn script_type(type_name: &str) -> Option<Type> {
     let compact: String = type_name.chars().filter(|c| !c.is_whitespace()).collect();
@@ -795,7 +807,7 @@ impl<'a> Compiler<'a> {
             let name = qualified_event_name(self.source.name, &event.name);
             let mut fields = Vec::new();
             for (field, type_name) in &event.fields {
-                match script_type(type_name).filter(|t| matches!(t, Type::Bool | Type::Int | Type::Float | Type::Str | Type::Entity)) {
+                match event_field_type(type_name) {
                     Some(ty) => fields.push(EventField::new(field.clone(), ty)),
                     None => self.error(None, format!("event `{name}` field `{field}`: type `{type_name}` cannot be an event field (bool, integers, floats, String, Entity)")),
                 }

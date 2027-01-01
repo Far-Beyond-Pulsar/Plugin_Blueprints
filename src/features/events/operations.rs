@@ -8,6 +8,7 @@ use crate::core::types::NodeType;
 use crate::editor::panel::BlueprintEditorPanel;
 use crate::features::macros::operations::{apply_to_doc, pin_instance};
 use crate::features::undo::class::Part;
+use crate::features::variables::ClassVariable;
 use gpui::*;
 use graphy::{
     DataType, GraphCommand, GraphDescription, NodeInstance, PinInstance, PinType, Position,
@@ -26,14 +27,8 @@ impl BlueprintEditorPanel {
         return_type: String,
         cx: &mut Context<Self>,
     ) -> (String, Option<u64>) {
-        let uid = Uuid::new_v4().to_string();
-        let def = EventDefinition {
-            uid: uid.clone(),
-            name,
-            fields: Vec::new(),
-            return_type,
-            ..Default::default()
-        };
+        let def = Self::new_event_def(name, return_type);
+        let uid = def.uid.clone();
         let edit = self.edit_class(
             "Blueprint.Undo.AddEvent",
             None,
@@ -45,20 +40,42 @@ impl BlueprintEditorPanel {
         (uid, edit)
     }
 
+    /// An event as it is made: no fields, run where it is sent.
+    pub(crate) fn new_event_def(name: String, return_type: String) -> EventDefinition {
+        EventDefinition {
+            uid: Uuid::new_v4().to_string(),
+            name,
+            fields: Vec::new(),
+            return_type,
+            ..Default::default()
+        }
+    }
+
+    /// Take the event out of `defs`, and off the variables that ran it.
+    pub(crate) fn drop_event(
+        defs: &mut Vec<EventDefinition>,
+        variables: &mut [ClassVariable],
+        uid: &str,
+    ) {
+        defs.retain(|d| d.uid != uid);
+        for variable in variables {
+            if variable.on_change.as_deref() == Some(uid) {
+                variable.on_change = None;
+            }
+        }
+    }
+
     pub fn delete_event_def(&mut self, uid: &str, cx: &mut Context<Self>) -> Option<u64> {
         let selected = self.selected_items();
         let edit = self.edit_class(
             "Blueprint.Undo.RemoveEvent",
             None,
-            &[Part::Events, Part::Variables],
+            &[Part::Events, Part::Variables, Part::Macros],
             cx,
             |panel| {
-                panel.local_event_defs.retain(|d| d.uid != uid);
-                for variable in &mut panel.class_variables {
-                    if variable.on_change.as_deref() == Some(uid) {
-                        variable.on_change = None;
-                    }
-                }
+                let before = panel.local_event_defs.clone();
+                Self::drop_event(&mut panel.local_event_defs, &mut panel.class_variables, uid);
+                panel.follow_events_in_closed_graphs(&before);
             },
         );
         self.select_items(selected);
@@ -82,17 +99,22 @@ impl BlueprintEditorPanel {
         cx: &mut Context<Self>,
     ) -> Option<u64> {
         cx.notify();
-        self.edit_class(
+        let before = self.local_event_defs.clone();
+        let step = self.edit_class(
             "Blueprint.Undo.EditEvent",
             None,
-            &[Part::Events],
+            &[Part::Events, Part::Macros],
             cx,
             |panel| {
+                let before = panel.local_event_defs.clone();
                 if let Some(def) = panel.local_event_defs.iter_mut().find(|d| d.uid == uid) {
                     edit(def);
+                    panel.follow_events_in_closed_graphs(&before);
                 }
             },
-        )
+        );
+        self.follow_event_renames(&before, step, cx);
+        step
     }
 
     pub fn add_event_field(
@@ -267,8 +289,10 @@ impl BlueprintEditorPanel {
             .collect()
     }
 
-    /// All commands that make `graph` agree with the event definitions.
-    fn event_sync_commands(
+    /// All commands that make `graph` agree with the event definitions. An On
+    /// node that is there follows its event; none is added (a new event gets its
+    /// own from [`Self::sync_event_to_tab`]).
+    pub(crate) fn event_sync_commands(
         defs: &[EventDefinition],
         graph: &GraphDescription,
     ) -> Vec<GraphCommand> {
@@ -276,10 +300,13 @@ impl BlueprintEditorPanel {
         let mut working = graph.clone();
         let mut all = Vec::new();
         for def in defs {
-            for commands in [
-                Self::event_on_node_commands(def, &working),
-                Self::event_dispatch_commands(def, &working),
-            ] {
+            let on_type = format!("custom_event:{}", def.uid);
+            let on = if working.nodes.values().any(|n| n.node_type == on_type) {
+                Self::event_on_node_commands(def, &working)
+            } else {
+                Vec::new()
+            };
+            for commands in [on, Self::event_dispatch_commands(def, &working)] {
                 for command in commands {
                     if command.apply(&mut working).is_ok() {
                         all.push(command);

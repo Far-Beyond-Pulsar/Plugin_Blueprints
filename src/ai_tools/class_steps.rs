@@ -9,6 +9,7 @@ use pulsar_class::prefab::{PrefabAsset, PrefabComponent};
 use serde::{Deserialize, Deserializer};
 use serde_json::{json, Map, Value};
 
+use super::event_steps;
 use crate::core::graph::EventDefinition;
 use crate::editor::panel::BlueprintEditorPanel;
 use crate::features::prefabs::{self, is_internal_component};
@@ -17,7 +18,7 @@ use crate::features::variables::{default_problem, ClassVariable};
 /// The most steps of one call.
 pub(super) const MAX_STEPS: usize = 200;
 
-/// One change of the class's variables or components.
+/// One change of the class's variables, components or custom events.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum Step {
@@ -27,6 +28,15 @@ pub(super) enum Step {
     AddComponent(AddComponent),
     SetComponent(SetComponent),
     RemoveComponent(RemoveComponent),
+    CreateEvent(event_steps::CreateEvent),
+    RenameEvent(event_steps::RenameEvent),
+    SetEvent(event_steps::SetEvent),
+    RemoveEvent(event_steps::RemoveEvent),
+    AddField(event_steps::AddField),
+    RenameField(event_steps::RenameField),
+    SetField(event_steps::SetField),
+    MoveField(event_steps::MoveField),
+    RemoveField(event_steps::RemoveField),
 }
 
 #[derive(Debug, Deserialize)]
@@ -154,12 +164,21 @@ impl Class {
                 let removed = self.prefab.remove_component(at);
                 Ok(json!({ "removed_component": removed.slot_id, "class": removed.class_name }))
             }
+            Step::CreateEvent(step) => self.create_event(step),
+            Step::RenameEvent(step) => self.rename_event(step),
+            Step::SetEvent(step) => self.set_event(step),
+            Step::RemoveEvent(step) => self.remove_event(step),
+            Step::AddField(step) => self.add_field(step),
+            Step::RenameField(step) => self.rename_field(step),
+            Step::SetField(step) => self.set_field(step),
+            Step::MoveField(step) => self.move_field(step),
+            Step::RemoveField(step) => self.remove_field(step),
         }
     }
 
     fn add_variable(&mut self, step: AddVariable) -> Result<Value, String> {
         let name = step.name;
-        check_name(&name)?;
+        check_name("variable", &name)?;
         // Without case: the generated Rust names a variable in capitals.
         if let Some(taken) = self
             .variables
@@ -380,13 +399,14 @@ fn describe(component: &PrefabComponent) -> String {
     format!("{} {}", component.class_name, component.slot_id)
 }
 
-/// A variable's name goes into node types (`get_<name>`) and generated code.
-fn check_name(name: &str) -> Result<(), String> {
+/// A name of a variable, an event or a field: it goes into node types
+/// (`get_<name>`) and generated code.
+pub(super) fn check_name(what: &str, name: &str) -> Result<(), String> {
     let mut chars = name.chars();
     let starts = chars.next().is_some_and(|c| c.is_alphabetic() || c == '_');
     if !starts || name == "_" || !chars.all(|c| c.is_alphanumeric() || c == '_') {
         return Err(format!(
-            "`{name}` is not a valid variable name: use a letter or `_`, then letters, \
+            "`{name}` is not a valid {what} name: use a letter or `_`, then letters, \
              digits and `_`."
         ));
     }

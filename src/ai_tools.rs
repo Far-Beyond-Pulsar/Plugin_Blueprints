@@ -31,6 +31,9 @@ mod class_steps;
 mod class_tools;
 #[cfg(test)]
 mod class_tests;
+mod event_steps;
+#[cfg(test)]
+mod event_tests;
 pub(crate) use class_tools::{EditorAnswer, EditorWork};
 
 #[derive(Clone)]

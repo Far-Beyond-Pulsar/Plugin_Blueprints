@@ -232,6 +232,9 @@ Blueprint.Orphan.RetargetTo: 重新指向 %{target}
 Blueprint.Orphan.RetargetMenu: 将 `%{name}` 重新指向
 Blueprint.Orphan.ActionSubtitle: 操作已丢失
 Blueprint.Orphan.ComponentSubtitle: 组件已丢失
+Blueprint.Event.Gone: "此节点发送的事件已不存在"
+Blueprint.Event.GoneDetail: "Dispatch 节点发送的自定义事件在该类中已不存在。请删除该节点，或撤销事件的删除。"
+Blueprint.Event.GoneSubtitle: "事件缺失"
 Blueprint.Menu.ToggleBreakpoint: 切换断点  ⏹
 Blueprint.Menu.Uncollapse: 展开节点
 Blueprint.Menu.Collapse: 折叠为节点

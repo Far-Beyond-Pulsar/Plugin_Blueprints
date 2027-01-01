@@ -232,6 +232,9 @@ Blueprint.Orphan.RetargetTo: Reasignar a %{target}
 Blueprint.Orphan.RetargetMenu: Reasignar `%{name}` a
 Blueprint.Orphan.ActionSubtitle: la acción ya no existe
 Blueprint.Orphan.ComponentSubtitle: el componente ya no existe
+Blueprint.Event.Gone: "El evento que envía este nodo ya no existe"
+Blueprint.Event.GoneDetail: "Un nodo Dispatch envía un evento personalizado que la clase ya no tiene. Elimine el nodo o deshaga la eliminación del evento."
+Blueprint.Event.GoneSubtitle: "falta el evento"
 Blueprint.Menu.ToggleBreakpoint: Alternar punto de interrupción  ⏹
 Blueprint.Menu.Uncollapse: Expandir nodo
 Blueprint.Menu.Collapse: Contraer en un nodo

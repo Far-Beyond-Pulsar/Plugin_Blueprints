@@ -97,6 +97,13 @@ fn orphan_of(
     crate::features::events::retarget::orphan(node, &data.event_families)
 }
 
+/// Whether `node` sends a deleted event, once the class has been read.
+fn lost_dispatch(data: &SharedProfileData, node: &NodeInstance) -> bool {
+    let data = data.read().unwrap_or_else(|e| e.into_inner());
+    data.families_loaded
+        && crate::features::events::follow::dispatches_a_lost_event(node, &data.event_names)
+}
+
 /// Blueprint's pin type judgement, on the canvas document's pin types.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct BlueprintResolver;
@@ -239,6 +246,14 @@ impl Presenter for BlueprintPresenter {
                 rgba(0x00, 0xa8, 0xe8, 1.0),
             );
             p.icon = Some('📡');
+            if lost_dispatch(&self.data, node) {
+                // The uid says nothing, so the title names no event.
+                p.title = "Dispatch".into();
+                p.accent = rgba(0xf5, 0x9e, 0x0b, 1.0);
+                p.icon = Some('⚠');
+                p.subtitle = Some(rust_i18n::t!("Blueprint.Event.GoneSubtitle").to_string());
+                p.min_width = 240.0;
+            }
             p
         } else if let Some(uid) = ty.strip_prefix("custom_event:") {
             let mut p = NodePresentation::card(
