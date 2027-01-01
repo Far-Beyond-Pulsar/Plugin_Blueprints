@@ -10,6 +10,7 @@ use plugin_editor_api::HistoryView as _;
 use serde_json::{json, Value};
 
 use crate::ai_tools::execute_compiled_tool;
+use crate::core::graph::EventDefinition;
 use crate::editor::panel::BlueprintEditorPanel;
 use crate::io::formats::{serialize_blueprint_asset, BlueprintAsset};
 
@@ -54,7 +55,12 @@ impl Open {
         }
     }
 
-    fn call(&self, cx: &mut TestAppContext, tool: &'static str, args: Value) -> Result<Value, String> {
+    fn call(
+        &self,
+        cx: &mut TestAppContext,
+        tool: &'static str,
+        args: Value,
+    ) -> Result<Value, String> {
         call(cx, &self.class, tool, args)
     }
 
@@ -153,7 +159,10 @@ fn every_kind_of_step_changes_the_class_in_one_undo_step(cx: &mut TestAppContext
     assert_eq!(listed["variables"]["items"][1]["replicated"], "everyone");
     assert_eq!(listed["variables"]["items"][1]["saved"], false);
     assert_eq!(listed["components"]["items"][1]["enabled"], false);
-    assert_eq!(listed["components"]["items"][1]["properties"]["saved"], false);
+    let one = open
+        .call(cx, "blueprint_inspect", json!({ "component": second }))
+        .unwrap();
+    assert_eq!(one["component"]["properties"][0]["value"], false, "{one}");
     assert!(open.vars_file().contains("speed"));
 
     let changed = open
@@ -216,30 +225,90 @@ fn a_step_that_cannot_be_done_is_named_and_nothing_changes(cx: &mut TestAppConte
     let id = before.1[0]["id"].clone();
 
     for (step, why) in [
-        (json!({ "add_variable": { "name": "SPEED", "type": "f32" } }), "is taken"),
-        (json!({ "add_variable": { "name": "2nd", "type": "f32" } }), "not a valid"),
-        (json!({ "add_variable": { "name": "a b", "type": "f32" } }), "not a valid"),
-        (json!({ "add_variable": { "name": "x", "type": "Nothing" } }), "no variable type"),
-        (json!({ "add_variable": { "name": "x", "type": "i32", "default": "much" } }), "not a valid i32"),
-        (json!({ "add_variable": { "name": "x", "type": "i32", "on_change": "gone" } }), "no custom event"),
-        (json!({ "add_variable": { "name": "x", "type": "i32", "colour": 1 } }), "unknown field"),
-        (json!({ "rename_variable": { "name": "speed" } }), "unknown variant"),
-        (json!({ "set_variable": { "name": "gone", "saved": true } }), "no variable"),
-        (json!({ "set_variable": { "name": "speed" } }), "nothing to set"),
-        (json!({ "remove_variable": { "name": "gone" } }), "no variable"),
-        (json!({ "add_component": { "class": "Nothing" } }), "no component class"),
-        (json!({ "add_component": { "class": "ClassInstance" } }), "no component class"),
-        (json!({ "add_component": { "class": component, "properties": { "gone": 1 } } }), "no property"),
-        (json!({ "add_component": { "class": component, "properties": { "saved": "yes" } } }), "is no value"),
-        (json!({ "set_component": { "component": component, "enabled": false } }), "several"),
-        (json!({ "set_component": { "component": id, "parent": id } }), "under itself"),
-        (json!({ "remove_component": { "component": "inherited" } }), "not a component of this class"),
+        (
+            json!({ "add_variable": { "name": "SPEED", "type": "f32" } }),
+            "is taken",
+        ),
+        (
+            json!({ "add_variable": { "name": "2nd", "type": "f32" } }),
+            "not a valid",
+        ),
+        (
+            json!({ "add_variable": { "name": "a b", "type": "f32" } }),
+            "not a valid",
+        ),
+        (
+            json!({ "add_variable": { "name": "x", "type": "Nothing" } }),
+            "no variable type",
+        ),
+        (
+            json!({ "add_variable": { "name": "x", "type": "i32", "default": "much" } }),
+            "not a valid i32",
+        ),
+        (
+            json!({ "add_variable": { "name": "x", "type": "i32", "on_change": "gone" } }),
+            "no custom event",
+        ),
+        (
+            json!({ "add_variable": { "name": "x", "type": "i32", "colour": 1 } }),
+            "unknown field",
+        ),
+        (
+            json!({ "rename_variable": { "name": "speed" } }),
+            "unknown variant",
+        ),
+        (
+            json!({ "set_variable": { "name": "gone", "saved": true } }),
+            "no variable",
+        ),
+        (
+            json!({ "set_variable": { "name": "speed" } }),
+            "nothing to set",
+        ),
+        (
+            json!({ "remove_variable": { "name": "gone" } }),
+            "no variable",
+        ),
+        (
+            json!({ "add_component": { "class": "Nothing" } }),
+            "no component class",
+        ),
+        (
+            json!({ "add_component": { "class": "ClassInstance" } }),
+            "no component class",
+        ),
+        (
+            json!({ "add_component": { "class": component, "properties": { "gone": 1 } } }),
+            "no property",
+        ),
+        (
+            json!({ "add_component": { "class": component, "properties": { "saved": "yes" } } }),
+            "is no value",
+        ),
+        (
+            json!({ "set_component": { "component": component, "enabled": false } }),
+            "several",
+        ),
+        (
+            json!({ "set_component": { "component": id, "parent": id } }),
+            "under itself",
+        ),
+        (
+            json!({ "remove_component": { "component": "inherited" } }),
+            "not a component of this class",
+        ),
     ] {
         // After a step that could be done, which must not stay.
         let error = open
-            .edit(cx, json!([{ "add_variable": { "name": "kept", "type": "bool" } }, step]))
+            .edit(
+                cx,
+                json!([{ "add_variable": { "name": "kept", "type": "bool" } }, step]),
+            )
             .expect_err(why);
-        assert!(error.contains("Step 2") && error.contains(why), "{why}: {error}");
+        assert!(
+            error.contains("Step 2") && error.contains(why),
+            "{why}: {error}"
+        );
         assert_eq!(contents(&open.inspect(cx)), before, "{why}");
         assert_eq!(open.vars_file(), file, "{why}");
     }
@@ -248,7 +317,9 @@ fn a_step_that_cannot_be_done_is_named_and_nothing_changes(cx: &mut TestAppConte
     // Nothing of the above is a step to undo.
     open.step(cx, false);
     assert_eq!(open.inspect(cx)["variables"]["count"], 0);
-    assert!(!open.panel.read_with(cx, |panel, cx| panel.timeline(cx).can_undo()));
+    assert!(!open
+        .panel
+        .read_with(cx, |panel, cx| panel.timeline(cx).can_undo()));
 }
 
 #[gpui::test]
@@ -270,7 +341,166 @@ fn a_write_that_fails_leaves_the_class_as_it_was(cx: &mut TestAppContext) {
     let listed = open.inspect(cx);
     assert_eq!(listed["variables"]["count"], 0);
     assert_eq!(listed["components"]["count"], 0);
-    assert!(!open.panel.read_with(cx, |panel, cx| panel.timeline(cx).can_undo()));
+    assert!(!open
+        .panel
+        .read_with(cx, |panel, cx| panel.timeline(cx).can_undo()));
+}
+
+fn property(open: &Open, cx: &mut TestAppContext, id: &Value, name: &str) -> Value {
+    let one = open
+        .call(cx, "blueprint_inspect", json!({ "component": id }))
+        .unwrap();
+    let properties = one["component"]["properties"].as_array().unwrap();
+    properties
+        .iter()
+        .find(|property| property["name"] == name)
+        .unwrap()["value"]
+        .clone()
+}
+
+#[gpui::test]
+fn a_value_read_can_be_written_back_and_is_saved(cx: &mut TestAppContext) {
+    let open = Open::new(cx, "values");
+    let _ = std::any::type_name::<pulsar_class::ReplicationComponent>();
+    let added = open
+        .edit(
+            cx,
+            json!([
+                { "add_component": { "class": "ReplicationComponent" } },
+                { "add_component": { "class": component() } },
+            ]),
+        )
+        .unwrap();
+    let first = added["steps"][0]["added_component"].clone();
+    let second = added["steps"][1]["added_component"].clone();
+
+    // An enum: as read by default, and as a class file stores it, by name.
+    let default = property(&open, cx, &first, "seen_by");
+    open.edit(
+        cx,
+        json!([{ "set_component": { "component": first, "properties": { "seen_by": default } } }]),
+    )
+    .unwrap();
+    open.panel.update(cx, |panel, cx| {
+        panel.edit_components("Blueprint.Undo.EditComponent", None, cx, |prefab| {
+            prefab.components[0].data["seen_by"] = json!("Everyone");
+        });
+    });
+    let everyone = property(&open, cx, &first, "seen_by");
+    open.edit(
+        cx,
+        json!([{ "set_component": { "component": first, "properties": { "seen_by": everyone } } }]),
+    )
+    .unwrap();
+    assert_eq!(property(&open, cx, &first, "seen_by"), everyone);
+
+    open.edit(
+        cx,
+        json!([{ "set_component": { "component": second, "parent": first } }]),
+    )
+    .unwrap();
+    let error = open
+        .edit(
+            cx,
+            json!([
+                { "set_component": { "component": second, "parent": null } },
+                { "set_component": { "component": first, "parent": second } },
+            ]),
+        )
+        .expect_err("a later parent");
+    assert!(error.contains("listed before"), "{error}");
+
+    open.call(cx, "blueprint_save", json!({})).unwrap();
+    let saved = std::fs::read_to_string(open.class.join("prefab.json")).unwrap();
+    assert!(saved.contains(pulsar_class::PARENT_INDEX_KEY), "{saved}");
+    assert!(saved.contains(second.as_str().unwrap()), "{saved}");
+}
+
+#[gpui::test]
+fn variables_of_one_name_events_and_shared_objects(cx: &mut TestAppContext) {
+    let open = Open::new(cx, "told_apart");
+    open.edit(
+        cx,
+        json!([
+            { "add_variable": { "name": "speed", "type": "f32" } },
+            { "add_component": { "class": component() } },
+            { "add_component": { "class": component() } },
+            { "add_component": { "class": component() } },
+        ]),
+    )
+    .unwrap();
+    // Nothing to change is no undo step.
+    let same = open
+        .edit(
+            cx,
+            json!([{ "set_variable": { "name": "speed", "saved": true } }]),
+        )
+        .unwrap();
+    assert_eq!(same["undo_steps"], 0, "{same}");
+
+    // What the panel allows and the steps must cope with.
+    open.panel.update(cx, |panel, _| {
+        let mut twin = panel.class_variables[0].clone();
+        twin.id = "twin".into();
+        panel.class_variables.push(twin);
+        panel.local_event_defs.push(EventDefinition {
+            uid: "far".into(),
+            name: "Far".into(),
+            fields: Vec::new(),
+            return_type: Default::default(),
+            runs_on: graphy_blueprint::EventRunsOn::Server,
+            unreliable: false,
+        });
+        panel.prefab_asset.components[2].data[pulsar_class::SAME_OBJECT_KEY] =
+            json!(panel.prefab_asset.components[1].slot_id);
+    });
+    let listed = open.inspect(cx);
+    let other = listed["components"]["items"][0]["id"].clone();
+    let host = listed["components"]["items"][1]["id"].clone();
+    let shared = listed["components"]["items"][2]["id"].clone();
+    for (step, why) in [
+        (json!({ "remove_variable": { "name": "speed" } }), "several"),
+        (
+            json!({ "set_variable": { "name": "twin", "on_change": "Far" } }),
+            "another machine",
+        ),
+        (
+            json!({ "set_component": { "component": shared, "parent": other } }),
+            "shares the object",
+        ),
+    ] {
+        let error = open.edit(cx, json!([step])).expect_err(why);
+        assert!(error.contains(why), "{why}: {error}");
+    }
+    open.edit(cx, json!([{ "remove_variable": { "name": "twin" } }]))
+        .unwrap();
+    assert_eq!(open.inspect(cx)["variables"]["count"], 1);
+
+    // With its host removed the sharer is the object, and takes a parent.
+    open.edit(
+        cx,
+        json!([
+            { "remove_component": { "component": host } },
+            { "set_component": { "component": shared, "parent": other } },
+        ]),
+    )
+    .unwrap();
+    assert_eq!(open.inspect(cx)["components"]["items"][1]["parent"], other);
+}
+
+#[gpui::test]
+fn an_edit_takes_no_other_file_for_the_class(cx: &mut TestAppContext) {
+    let open = Open::new(cx, "target");
+    let level = open.class.with_file_name("Arena.level");
+    let error = call(
+        cx,
+        &level,
+        "blueprint_edit",
+        json!({ "steps": [{ "add_variable": { "name": "x", "type": "f32" } }] }),
+    )
+    .expect_err("a level is no class");
+    assert!(error.contains("Name the Blueprint"), "{error}");
+    assert_eq!(open.inspect(cx)["variables"]["count"], 0);
 }
 
 #[gpui::test]

@@ -74,9 +74,7 @@ pub(crate) trait LiveCanvas {
     /// Start the editor's own Save.
     fn save(&mut self) -> Result<SaveWait, String>;
     /// Do `work` on the editor itself, for what is not in the graph.
-    fn on_editor(&mut self, _work: EditorWork) -> EditorAnswer {
-        Err("There is no Blueprint editor behind this session.".to_owned())
-    }
+    fn on_editor(&mut self, work: EditorWork) -> EditorAnswer;
 }
 
 /// A tool's request in the editor's queue. A call that gives up takes it back,
@@ -1773,6 +1771,10 @@ pub(crate) mod fake {
                 graph: after.clone(),
                 applied: true,
             })
+        }
+
+        fn on_editor(&mut self, _work: EditorWork) -> EditorAnswer {
+            Err("A fake canvas has no editor.".to_owned())
         }
 
         fn save(&mut self) -> Result<SaveWait, String> {

@@ -9,6 +9,7 @@ use gpui::{AppContext as _, Entity, TestAppContext, WindowHandle};
 use plugin_editor_api::HistoryView as _;
 use serde_json::{json, Value};
 
+use super::trait_steps::{ProjectTraits, Traits};
 use crate::ai_tools::execute_compiled_tool;
 use crate::editor::panel::BlueprintEditorPanel;
 use crate::io::formats::{serialize_blueprint_asset, BlueprintAsset};
@@ -133,6 +134,17 @@ impl Project {
             })
             .unwrap();
         cx.run_until_parked();
+    }
+
+    /// The declared trait ids and paths, as the editor holds them.
+    fn declarations(&self, cx: &mut TestAppContext) -> (Vec<String>, Vec<String>) {
+        self.panel.read_with(cx, |panel, _| {
+            let metadata = &panel.blueprint_metadata;
+            (
+                metadata.implemented_trait_ids.clone(),
+                metadata.implemented_traits.clone(),
+            )
+        })
     }
 
     fn graph_file(&self) -> String {
@@ -277,4 +289,163 @@ fn removing_a_trait_names_the_nodes_and_events_that_used_it(cx: &mut TestAppCont
         "{removed}"
     );
     assert_eq!(removed["steps"][0]["events"][0]["custom_event"], "on_burn");
+}
+
+const WET_PATH: &str = "types/traits/wet.trait.json";
+
+fn add_node(graph: &mut BlueprintAsset, id: &str, node_type: &str) {
+    let node = serde_json::from_value(json!({
+        "id": id, "node_type": node_type,
+        "position": { "x": 0.0, "y": 0.0 }, "properties": {},
+    }))
+    .unwrap();
+    graph.main_graph.nodes.insert(id.into(), node);
+}
+
+#[gpui::test]
+fn removing_a_trait_that_is_gone_takes_its_id_and_path(cx: &mut TestAppContext) {
+    let project = Project::new(cx, "gone", BlueprintAsset::new());
+    project
+        .edit(cx, json!([{ "add_trait": { "trait": "Wet" } }]))
+        .unwrap();
+    let declared = project.declarations(cx);
+    assert_eq!(declared.0, ["test-Wet"]);
+    assert_eq!(declared.1, [WET_PATH]);
+
+    std::fs::remove_file(project.root.join(WET_PATH)).unwrap();
+    pulsar_traits::TraitIndex::rebuild(&project.root).unwrap();
+
+    for reference in ["test-Wet", WET_PATH] {
+        let removed = project
+            .edit(cx, json!([{ "remove_trait": { "trait": reference } }]))
+            .unwrap();
+        assert_eq!(removed["steps"][0]["missing"], true, "{removed}");
+        assert!(removed["steps"][0]["still_missing"].is_null(), "{removed}");
+        assert_eq!(project.declarations(cx), (Vec::new(), Vec::new()));
+        project.step(cx, false);
+        assert_eq!(project.declarations(cx), declared);
+    }
+}
+
+#[gpui::test]
+fn a_path_only_class_gets_its_declaration_back_with_undo(cx: &mut TestAppContext) {
+    let project = Project::new(cx, "legacy", BlueprintAsset::new());
+    project.panel.update(cx, |panel, _| {
+        panel.blueprint_metadata.implemented_traits = vec![WET_PATH.to_owned()];
+    });
+    let declared = project.declarations(cx);
+    project
+        .edit(cx, json!([{ "remove_trait": { "trait": "Wet" } }]))
+        .unwrap();
+    assert_eq!(project.declarations(cx), (Vec::new(), Vec::new()));
+    project.step(cx, false);
+    assert_eq!(project.declarations(cx), declared);
+}
+
+#[gpui::test]
+fn saving_after_adding_a_trait_writes_its_id_and_path(cx: &mut TestAppContext) {
+    let project = Project::new(cx, "saved", BlueprintAsset::new());
+    project
+        .edit(cx, json!([{ "add_trait": { "trait": "Wet" } }]))
+        .unwrap();
+    project.call(cx, "blueprint_save", json!({})).unwrap();
+    let file = project.graph_file();
+    assert!(file.contains("test-Wet"), "{file}");
+    assert!(file.contains(WET_PATH), "{file}");
+}
+
+#[gpui::test]
+fn a_method_is_handled_only_as_the_trait_asks(cx: &mut TestAppContext) {
+    let mut graph = BlueprintAsset::new();
+    add_node(&mut graph, "handler", "event::on::Lift.on_burn");
+    let project = Project::new(cx, "spelt", graph);
+    project
+        .edit(cx, json!([{ "add_trait": { "trait": "Burnable" } }]))
+        .unwrap();
+
+    // A custom event spelt otherwise does not keep the node's event declared.
+    let (uid, _) = project.panel.update(cx, |panel, cx| {
+        panel.create_event_def("OnBurn".into(), String::new(), cx)
+    });
+    let removed = project
+        .edit(cx, json!([{ "remove_trait": { "trait": "Burnable" } }]))
+        .unwrap();
+    assert_eq!(
+        removed["steps"][0]["orphaned_nodes"][0]["node"], "handler",
+        "{removed}"
+    );
+    assert_eq!(removed["steps"][0]["events"][0]["custom_event"], "OnBurn");
+    project.step(cx, false);
+
+    // Nor does one with other parameters provide the method.
+    project.panel.update(cx, |panel, cx| {
+        panel.add_event_field(&uid, "heat".into(), "f32".into(), cx);
+    });
+    let method = project.traits(cx)["items"][0]["methods"][0].clone();
+    assert_eq!(method["handled"], false, "{method}");
+    assert!(method["problem"].is_string(), "{method}");
+}
+
+#[gpui::test]
+fn removing_a_trait_names_the_calls_on_it(cx: &mut TestAppContext) {
+    let mut graph = BlueprintAsset::new();
+    add_node(&mut graph, "own", "trait::call::test-Wet::on_soak");
+    add_node(&mut graph, "other", "trait::call::test-Wet::on_soak");
+    add_node(&mut graph, "me", "event::on::Lift.begin_play");
+    graph.main_graph.connections.push(graphy::Connection::new(
+        "me",
+        "Self",
+        "other",
+        "target",
+        graphy::ConnectionType::Data,
+    ));
+    let project = Project::new(cx, "calls", graph);
+    project
+        .edit(cx, json!([{ "add_trait": { "trait": "Wet" } }]))
+        .unwrap();
+    let removed = project
+        .edit(cx, json!([{ "remove_trait": { "trait": "Wet" } }]))
+        .unwrap();
+    assert_eq!(
+        removed["steps"][0]["calls"],
+        json!([
+            { "method": "on_soak", "graph": "main", "node": "other", "target_wired": true },
+            { "method": "on_soak", "graph": "main", "node": "own", "target_wired": false },
+        ]),
+        "{removed}"
+    );
+}
+
+#[test]
+fn a_removal_reads_the_events_as_the_steps_before_it_leave_them() {
+    let root =
+        std::env::temp_dir().join(format!("blueprint_traits_planned_{}", std::process::id()));
+    let traits = root.join("types").join("traits");
+    std::fs::create_dir_all(&traits).unwrap();
+    std::fs::write(root.join("Pulsar.toml"), "").unwrap();
+    std::fs::write(
+        traits.join("wet.trait.json"),
+        trait_file("Wet", &["on_soak"], &[]),
+    )
+    .unwrap();
+    let index = pulsar_traits::TraitIndex::rebuild(&root).unwrap();
+    // The class as captured still has the event that a step before removed.
+    let asset = json!({
+        "main_graph": { "nodes": { "n": { "node_type": "event::on::Lift.on_soak" } } },
+        "local_events": [{ "name": "on_soak" }],
+    });
+    let mut traits = Traits {
+        metadata: Default::default(),
+        project: Some(ProjectTraits {
+            index,
+            class_name: "Lift".to_owned(),
+            asset,
+        }),
+    };
+    traits.metadata.implemented_trait_ids = vec!["test-Wet".to_owned()];
+    let step = serde_json::from_value(json!({ "trait": "Wet" })).unwrap();
+    let removed = traits.remove(step, &[]).unwrap();
+    assert_eq!(removed["orphaned_nodes"][0]["node"], "n", "{removed}");
+    assert_eq!(removed["events"], json!([]), "{removed}");
+    let _ = std::fs::remove_dir_all(&root);
 }
