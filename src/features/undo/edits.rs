@@ -9,6 +9,7 @@ use serde::{de::DeserializeOwned, Serialize};
 
 use super::class::{ClassEdit, EditedValue, GraphStep, Items, Part};
 use crate::editor::panel::BlueprintEditorPanel;
+use crate::features::macros::operations::apply_to_doc;
 
 /// The ids of the selected variable, event, macro and component.
 type Selected = [Option<String>; 4];
@@ -172,20 +173,39 @@ impl BlueprintEditorPanel {
         cx.notify();
     }
 
-    /// Deferred: the canvases tell this editor of the change.
-    fn step_graphs(&self, mut graphs: Vec<GraphStep>, forward: bool, cx: &mut Context<Self>) {
+    /// Deferred: the canvases tell this editor of the change. A tab without a
+    /// canvas is changed at once.
+    fn step_graphs(&mut self, mut graphs: Vec<GraphStep>, forward: bool, cx: &mut Context<Self>) {
         if !forward {
             graphs.reverse();
         }
         for step in graphs {
             let canvas = self.graph_panels.iter().find(|(id, _)| *id == step.tab);
             let Some((_, canvas)) = canvas.cloned() else {
+                self.step_pending_tab(&step, forward);
                 continue;
             };
             let step = Rc::new(step);
             cx.defer(move |cx| {
                 canvas.update(cx, |canvas, cx| canvas.step_system(&step, forward, cx))
             });
+        }
+    }
+
+    fn step_pending_tab(&mut self, step: &GraphStep, forward: bool) {
+        let Some(doc) = self
+            .open_tabs
+            .iter_mut()
+            .find(|tab| tab.id == step.tab)
+            .and_then(|tab| tab.pending.as_mut())
+        else {
+            return;
+        };
+        let retype = crate::features::events::follow::retype_step(step, &doc.graph, forward);
+        match retype {
+            Some(commands) => apply_to_doc(doc, &commands),
+            None if forward => apply_to_doc(doc, &step.commands),
+            None => step.changes.still_mine(&doc.graph).undo(&mut doc.graph),
         }
     }
 

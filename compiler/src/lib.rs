@@ -1909,6 +1909,23 @@ impl<'a> Compiler<'a> {
         let Some(sig) = self.event_sig(id, event) else {
             return;
         };
+        // A pin of a field the event no longer has: sending would leave out
+        // what is wired or typed there.
+        let stale = node.inputs.iter().find(|pin| {
+            matches!(pin.pin.data_type, DataType::Data(_))
+                && !leading.iter().any(|(own, _)| pin.id == *own)
+                && !sig.fields.iter().any(|field| pin.id == field.name)
+        });
+        if let Some(pin) = stale {
+            return self.error(
+                Some(id),
+                format!(
+                    "the event `{event}` has no field `{}`, which this node has a pin for; \
+                     place the node again",
+                    pin.id
+                ),
+            );
+        }
         let mut args = Vec::new();
         let mut params = Vec::new();
         for (pin, ty) in &leading {

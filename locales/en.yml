@@ -233,7 +233,7 @@ Blueprint.Orphan.RetargetMenu: Retarget `%{name}` to
 Blueprint.Orphan.ActionSubtitle: action gone
 Blueprint.Orphan.ComponentSubtitle: component gone
 Blueprint.Event.Gone: "The event this node sends is gone"
-Blueprint.Event.GoneDetail: "A Dispatch node sends a custom event that the class no longer has. Delete the node, or undo the deletion of the event."
+Blueprint.Event.GoneDetail: "This node sends a custom event that the class no longer has. Delete the node, or undo the deletion of the event."
 Blueprint.Event.GoneSubtitle: "event gone"
 Blueprint.Menu.ToggleBreakpoint: Toggle Breakpoint  ⏹
 Blueprint.Menu.Uncollapse: Uncollapse Node

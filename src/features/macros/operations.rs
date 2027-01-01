@@ -1,6 +1,7 @@
 //! Macro operations — creating, opening, editing, and placing macro instances.
 
 mod collapsed;
+mod follow;
 
 use crate::core::subgraph_ref::SubGraphReference;
 use crate::editor::graph_canvas_panel::GraphCanvasPanel;

@@ -233,7 +233,7 @@ Blueprint.Orphan.RetargetMenu: Redirecionar `%{name}` para
 Blueprint.Orphan.ActionSubtitle: ação ausente
 Blueprint.Orphan.ComponentSubtitle: componente ausente
 Blueprint.Event.Gone: "O evento que este nó envia não existe mais"
-Blueprint.Event.GoneDetail: "Um nó Dispatch envia um evento personalizado que a classe não tem mais. Exclua o nó ou desfaça a exclusão do evento."
+Blueprint.Event.GoneDetail: "Este nó envia um evento personalizado que a classe não tem mais. Exclua o nó ou desfaça a exclusão do evento."
 Blueprint.Event.GoneSubtitle: "evento ausente"
 Blueprint.Menu.ToggleBreakpoint: Alternar ponto de interrupção  ⏹
 Blueprint.Menu.Uncollapse: Expandir nó

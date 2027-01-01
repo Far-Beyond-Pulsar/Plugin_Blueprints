@@ -2173,6 +2173,41 @@ mod engine_events {
     }
 
     #[test]
+    fn a_send_node_with_a_pin_of_a_gone_field_does_not_compile() {
+        let mut g = door_graph();
+        g.node(
+            "stale",
+            "event::send::Door.Opened",
+            &[
+                P::ExecIn,
+                P::In("target", "Entity"),
+                P::In("renamed_away", "i64"),
+                P::ExecOut("exec_out"),
+            ],
+        );
+        g.exec("toclass", "exec_out", "stale");
+        let events = door_events();
+        let known = [hit(), level_loaded()];
+        let graph = g.build();
+        let vars = door_vars();
+        let source = ClassSource {
+            name: "Door",
+            graph: &graph,
+            variables: &vars,
+            events: &events,
+            known_events: &known,
+            version: 0,
+        };
+        let errors = compile(&source, &natives()).unwrap_err();
+        assert!(
+            errors
+                .iter()
+                .any(|e| format!("{e:?}").contains("renamed_away")),
+            "{errors:?}"
+        );
+    }
+
+    #[test]
     fn scope_property_and_unknown_events() {
         let registry = natives();
         let vars = door_vars();

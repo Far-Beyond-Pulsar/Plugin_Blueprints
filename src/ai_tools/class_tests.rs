@@ -66,6 +66,28 @@ impl Open {
         self.call(cx, "blueprint_inspect", json!({})).unwrap()
     }
 
+    /// Read or change the editor itself, past the tools.
+    pub(super) fn with_panel<R>(
+        &self,
+        cx: &mut TestAppContext,
+        f: impl FnOnce(&mut BlueprintEditorPanel) -> R,
+    ) -> R {
+        self.panel.update(cx, |panel, _| f(panel))
+    }
+
+    /// A graph of the class as it is now; `None` for the main graph.
+    pub(super) fn graph(
+        &self,
+        cx: &mut TestAppContext,
+        id: Option<&str>,
+    ) -> graphy::GraphDescription {
+        self.panel.read_with(cx, |panel, cx| {
+            let graphs = panel.class_graphs(cx).into_iter();
+            let found = graphs.into_iter().find(|(i, _)| i.as_deref() == id);
+            found.expect("the class has the graph").1
+        })
+    }
+
     pub(super) fn step(&self, cx: &mut TestAppContext, forward: bool) {
         self.window
             .update(cx, |_, window, cx| {

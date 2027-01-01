@@ -233,7 +233,7 @@ Blueprint.Orphan.RetargetMenu: "`%{name}` の新しい対象"
 Blueprint.Orphan.ActionSubtitle: アクションがありません
 Blueprint.Orphan.ComponentSubtitle: コンポーネントがありません
 Blueprint.Event.Gone: "このノードが送信するイベントはもうありません"
-Blueprint.Event.GoneDetail: "Dispatch ノードが、クラスに存在しないカスタムイベントを送信しています。ノードを削除するか、イベントの削除を元に戻してください。"
+Blueprint.Event.GoneDetail: "このノードは、クラスに存在しないカスタムイベントを送信しています。ノードを削除するか、イベントの削除を元に戻してください。"
 Blueprint.Event.GoneSubtitle: "イベントなし"
 Blueprint.Menu.ToggleBreakpoint: ブレークポイントの切り替え  ⏹
 Blueprint.Menu.Uncollapse: ノードを展開
