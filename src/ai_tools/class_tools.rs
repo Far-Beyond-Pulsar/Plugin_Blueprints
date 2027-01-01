@@ -3,11 +3,14 @@
 
 use anyhow::Result;
 use gpui::{Context, Window};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 use tool_registry_macros::tool;
 
 use super::class_steps::{self, Class};
-use super::{ask, limits, live_route, LiveCanvas, EDITS};
+use super::{
+    ask, comparable, limits, live_route, names_a_blueprint, normalize_file_key, requested_file,
+    state, LiveCanvas, EDITS,
+};
 use crate::editor::panel::BlueprintEditorPanel;
 use crate::features::prefabs;
 use crate::features::undo::class::Part;
@@ -38,11 +41,47 @@ fn on_editor(
     Ok(answer)
 }
 
-/// Read a Blueprint class beside its graph: its variables, its components with
-/// their values, and its custom events. For the graph use blueprint_query_graph.
+/// A change of a class goes to the class the call names, not to whichever was
+/// used last: with none named, only one may be open.
+fn check_edit_target() -> Result<()> {
+    let guard = state()
+        .lock()
+        .map_err(|_| anyhow::anyhow!("AI session state lock poisoned"))?;
+    let requested = requested_file(&guard)?;
+    let key = normalize_file_key(&requested);
+    let open: Vec<_> = guard
+        .live_editors
+        .iter()
+        .filter(|(_, route)| !route.is_closed())
+        .map(|(class, _)| class)
+        .collect();
+    // A class that is not open, or none at all (one may still be loading), is
+    // refused by `live_route`.
+    if open.is_empty()
+        || names_a_blueprint(&key)
+        || open
+            .iter()
+            .any(|class| comparable(class) == comparable(&key))
+    {
+        return Ok(());
+    }
+    // The path a host passes for a call that names no file.
+    let unnamed = requested.ends_with(std::path::Path::new(".pulsar").join("mcp-call"));
+    if unnamed && open.len() == 1 {
+        return Ok(());
+    }
+    let open: Vec<String> = open.iter().map(|c| c.display().to_string()).collect();
+    Err(anyhow::anyhow!(
+        "Name the Blueprint to change: give `file_path` as one of the open ones: [{}]. Nothing was changed.",
+        class_steps::listed(&open)
+    ))
+}
+
+/// Read a Blueprint class beside its graph: its variables, components and
+/// custom events. For the graph use blueprint_query_graph.
 ///
 /// # Arguments
-/// * `component` - Id (or class, if the class has one of it) of one component: its properties are then listed with their types. Omit to list every component with its values.
+/// * `component` - Id (or class, if the class has one of it) of one component: its properties are then listed with their types. Omit to list the class, with its components without their properties.
 #[tool(category = "blueprint", effect = "read_only")]
 pub fn blueprint_inspect(component: Option<String>) -> Result<Value> {
     on_editor(move |panel, cx| panel.inspect_class(component.as_deref(), cx))
@@ -57,8 +96,8 @@ pub fn blueprint_inspect(component: Option<String>) -> Result<Value> {
 /// # Arguments
 /// * `steps` - Changes done in order, each an object with one key:
 ///   {"add_variable": {"name", "type", "default"?, "replicated"?: "off"|"everyone"|"owner", "saved"?: bool, "on_change"?: custom event name}},
-///   {"set_variable": {"name", "default"?, "replicated"?, "saved"?, "on_change"?}} (null clears default or on_change; a name or type is changed by removing and adding),
-///   {"remove_variable": {"name"}},
+///   {"set_variable": {"name": name or id, "default"?, "replicated"?, "saved"?, "on_change"?}} (null clears default or on_change; a name or type is changed by removing and adding),
+///   {"remove_variable": {"name": name or id}},
 ///   {"add_component": {"class", "properties"?: {name: value}, "enabled"?, "parent"?: component}},
 ///   {"set_component": {"component", "properties"?, "enabled"?, "parent"?: component or null}},
 ///   {"remove_component": {"component"}}.
@@ -80,6 +119,7 @@ pub fn blueprint_edit(steps: Vec<Value>) -> Result<Value> {
             "Another edit of a Blueprint is still running. Nothing was changed; retry the call."
         )
     })?;
+    check_edit_target()?;
     if super::macro_steps::are_macro_steps(&steps) {
         return super::macro_steps::run(&steps);
     }
@@ -113,6 +153,13 @@ impl BlueprintEditorPanel {
             return Err(format!(
                 "The class could not be loaded, so nothing was changed: {error}"
             ));
+        }
+        if self
+            .current_class_path
+            .as_deref()
+            .is_some_and(plugin_editor_api::read_only::is_read_only_path)
+        {
+            return Err("This class is read only. Nothing was changed.".to_owned());
         }
         let mut class = self.class_copy();
         let done = class_steps::apply(&mut class, steps)
@@ -173,29 +220,12 @@ impl BlueprintEditorPanel {
                 .and_then(|at| components.get(at))
                 .map(|parent| parent.slot_id.clone())
         };
-        let entry = |c: &pulsar_class::prefab::PrefabComponent, typed: bool| {
-            let properties = prefabs::component_properties(c);
-            let properties = if typed {
-                json!(properties
-                    .into_iter()
-                    .map(|(name, type_name, value)| {
-                        json!({ "name": name, "type": type_name, "value": value })
-                    })
-                    .collect::<Vec<_>>())
-            } else {
-                Value::Object(
-                    properties
-                        .into_iter()
-                        .map(|(name, _, value)| (name.to_owned(), value))
-                        .collect::<Map<_, _>>(),
-                )
-            };
+        let entry = |c: &pulsar_class::prefab::PrefabComponent| {
             json!({
                 "id": c.slot_id,
                 "class": c.class_name,
                 "enabled": c.enabled,
                 "parent": parent_of(c),
-                "properties": properties,
             })
         };
         if let Some(named) = component {
@@ -214,10 +244,27 @@ impl BlueprintEditorPanel {
                         .collect();
                     format!(
                         "`{named}` names no one component of this class. Components: [{}].",
-                        have.join(", ")
+                        class_steps::listed(&have)
                     )
                 })?;
-            return Ok(json!({ "ok": true, "component": entry(found, true) }));
+            let mut answer = entry(found);
+            match prefabs::component_properties(found) {
+                Some(properties) => {
+                    answer["properties"] = json!(properties
+                        .into_iter()
+                        .map(|(name, type_name, value)| {
+                            json!({ "name": name, "type": type_name, "value": value })
+                        })
+                        .collect::<Vec<_>>());
+                }
+                None => {
+                    answer["unavailable"] = json!(
+                        "The component's class is not available (its plugin may be off), so its \
+                         properties cannot be read. Its data is kept."
+                    );
+                }
+            }
+            return Ok(json!({ "ok": true, "component": answer }));
         }
 
         let event_name = |uid: &String| {
@@ -266,7 +313,8 @@ impl BlueprintEditorPanel {
             "variable_types": self.variable_types(),
             "components": {
                 "count": components.len(),
-                "items": components.iter().map(|c| entry(c, false)).collect::<Vec<_>>(),
+                "items": components.iter().map(entry).collect::<Vec<_>>(),
+                "properties": "Call again with `component` for one component's properties.",
             },
             "events": { "count": events.len(), "items": events },
         }))
