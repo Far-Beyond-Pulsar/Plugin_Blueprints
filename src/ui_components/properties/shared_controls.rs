@@ -7,6 +7,7 @@ use gpui::*;
 use std::any::Any;
 use std::sync::Arc;
 use ui::{h_flex, v_flex, ActiveTheme as _, IconName, StyledExt};
+use ui_common::chrome;
 use ui_common::reflected_properties_panel::rgba_to_hsla;
 
 /// The reflected type whose property editor edits a native node's pin literal,
@@ -55,25 +56,13 @@ impl PropertiesRenderer {
         .map(|(count, key)| rust_i18n::t!(key, count = count).to_string())
         .collect::<Vec<_>>()
         .join(", ");
-        v_flex()
-            .size_full()
-            .items_center()
-            .justify_center()
-            .gap_2()
-            .child(
-                ui::Icon::new(IconName::Copy)
-                    .size(px(20.0))
-                    .text_color(cx.theme().muted_foreground.opacity(0.5)),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(
-                        rust_i18n::t!("Blueprint.Selection.Summary", list = summary).to_string(),
-                    ),
-            )
-            .into_any_element()
+        chrome::empty_state(
+            IconName::Copy,
+            rust_i18n::t!("Blueprint.Selection.Summary", list = summary).to_string(),
+            "",
+            cx,
+        )
+        .into_any_element()
     }
 
     /// Card container matching the level-editor properties panel style.
@@ -84,7 +73,7 @@ impl PropertiesRenderer {
         v_flex()
             .w_full()
             .bg(cx.theme().sidebar)
-            .rounded(px(8.0))
+            .rounded(cx.theme().radius)
             .border_1()
             .border_color(cx.theme().border)
             .overflow_hidden()
@@ -99,30 +88,20 @@ impl PropertiesRenderer {
         h_flex().items_center().gap_2().child(
             div()
                 .text_xs()
-                .font_bold()
+                .font_semibold()
                 .text_color(cx.theme().muted_foreground)
                 .child(title.to_uppercase()),
         )
     }
 
     pub(super) fn render_empty_state<T>(cx: &mut Context<T>) -> AnyElement {
-        v_flex()
-            .size_full()
-            .items_center()
-            .justify_center()
-            .gap_2()
-            .child(
-                ui::Icon::new(IconName::Component)
-                    .size(px(20.0))
-                    .text_color(cx.theme().muted_foreground.opacity(0.5)),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(rust_i18n::t!("Blueprint.Properties.SelectNode").to_string()),
-            )
-            .into_any_element()
+        chrome::empty_state(
+            IconName::Component,
+            rust_i18n::t!("Blueprint.Properties.SelectNode").to_string(),
+            "",
+            cx,
+        )
+        .into_any_element()
     }
 
     /// Render a pin list section — type display (badge color, resolved name)
@@ -351,11 +330,11 @@ impl PropertiesRenderer {
                     )))
                     .px_2()
                     .py_1()
-                    .rounded(px(4.0))
+                    .rounded(cx.theme().radius)
                     .border_1()
-                    .border_color(if on { theme.accent } else { theme.border })
+                    .border_color(if on { theme.primary } else { theme.border })
                     .bg(if on {
-                        theme.accent.opacity(0.15)
+                        theme.accent
                     } else {
                         gpui::transparent_black()
                     })

@@ -68,12 +68,4 @@ impl GraphTab {
     pub fn new_local_macro(id: String, name: String, doc: TabDoc) -> Self {
         Self::new(id, name, doc)
     }
-
-    pub fn new_library_macro(id: String, name: String, library_id: String, doc: TabDoc) -> Self {
-        Self {
-            is_library_macro: true,
-            library_id: Some(library_id),
-            ..Self::new(id, name, doc)
-        }
-    }
 }

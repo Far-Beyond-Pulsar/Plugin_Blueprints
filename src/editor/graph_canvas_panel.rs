@@ -70,6 +70,8 @@ pub struct GraphCanvasPanel {
     /// knows its document.
     pub history: plugin_editor_api::SharedHistory<Command>,
     pub focus_handle: FocusHandle,
+    /// Whether this graph is the tab in front in its group of the dock.
+    pub(crate) tab_shown: bool,
 
     // ── Runtime / debug ────────────────────────────────────────────────────
     pub breakpoints: HashSet<String>,
@@ -243,6 +245,7 @@ impl GraphCanvasPanel {
             profile_data,
             history: crate::features::undo::new_history(),
             focus_handle: cx.focus_handle(),
+            tab_shown: false,
             breakpoints: HashSet::new(),
             debug: None,
             debug_step: None,
@@ -750,6 +753,9 @@ impl GraphCanvasPanel {
                 })
         };
         if let Some(macro_def) = reference {
+            if self.would_nest_macro(&macro_def.id, cx) {
+                return None;
+            }
             let (inputs, outputs) = crate::features::macros::operations::call_node_pins(&macro_def);
             let mut node = NodeInstance::new(
                 id,
@@ -1205,6 +1211,10 @@ impl Panel for GraphCanvasPanel {
             self.name.clone()
         };
         title.into_any_element()
+    }
+
+    fn set_active(&mut self, active: bool, _window: &mut Window, _cx: &mut App) {
+        self.tab_shown = active;
     }
 }
 

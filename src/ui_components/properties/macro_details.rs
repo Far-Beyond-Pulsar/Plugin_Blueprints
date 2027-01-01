@@ -26,11 +26,11 @@ impl PropertiesRenderer {
                         .p_3()
                         .gap_3()
                         .items_center()
-                        .child(ui::Icon::new(IconName::GitBranch).size(px(18.0)))
+                        .child(ui::Icon::new(IconName::GitBranch).size(tokens::ICON_BAR))
                         .child(
                             div()
-                                .text_lg()
-                                .font_bold()
+                                .text_base()
+                                .font_semibold()
                                 .text_color(cx.theme().foreground)
                                 .child(macro_def.name.clone()),
                         )
@@ -300,7 +300,7 @@ impl PropertiesRenderer {
                         .map(|input| {
                             TextInput::new(&input)
                                 .text_xs()
-                                .font_family("JetBrainsMono-Regular")
+                                .font_family(tokens::MONO)
                                 .into_any_element()
                         })
                         .unwrap_or_else(|| div().into_any_element()),
@@ -314,6 +314,7 @@ impl PropertiesRenderer {
                 .icon(IconName::Close)
                 .ghost()
                 .xsmall()
+                .tooltip(rust_i18n::t!("Blueprint.Common.Remove").to_string())
                 .on_click(on_remove),
             )
             .into_any_element()

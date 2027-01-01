@@ -7,8 +7,9 @@ use ui::{
     h_flex,
     input::TextInput,
     scroll::Scrollbar,
-    v_flex, v_virtual_list, ActiveTheme,
+    v_flex, v_virtual_list, ActiveTheme, Sizable as _,
 };
+use ui_common::tokens;
 
 use super::panel::BlueprintEditorPanel;
 use super::toolbar::ToolbarRenderer;
@@ -41,6 +42,7 @@ impl Panel for BlueprintEditorPanel {
     }
 
     fn set_active(&mut self, active: bool, _window: &mut Window, cx: &mut App) {
+        self.editor_shown = active;
         if let Some(viewport) = &self.viewport_panel {
             viewport.update(cx, |viewport, cx| viewport.set_editor_shown(active, cx));
         }
@@ -267,7 +269,7 @@ impl BlueprintEditorPanel {
                                                             div()
                                                                 .text_xs()
                                                                 .font_family(
-                                                                    "JetBrainsMono-Regular",
+                                                                    tokens::MONO,
                                                                 )
                                                                 .text_color(
                                                                     cx.theme()
@@ -472,18 +474,7 @@ impl BlueprintEditorPanel {
                                     }),
                             ),
                     )
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .h(px(28.0))
-                            .items_center()
-                            .px_2()
-                            .rounded(px(4.0))
-                            .bg(cx.theme().input)
-                            .border_1()
-                            .border_color(cx.theme().border.opacity(0.6))
-                            .child(TextInput::new(&find_search_input).text_sm()),
-                    ),
+                    .child(TextInput::new(&find_search_input).small()),
             )
             .child(
                 div()
@@ -583,16 +574,14 @@ impl BlueprintEditorPanel {
                                                                 .py_0p5()
                                                                 .rounded(px(3.0))
                                                                 .bg(if is_active_tab {
-                                                                    cx.theme().accent.opacity(0.15)
+                                                                    cx.theme().accent
                                                                 } else {
                                                                     cx.theme().muted.opacity(0.3)
                                                                 })
                                                                 .text_xs()
-                                                                .font_family(
-                                                                    "JetBrainsMono-Regular",
-                                                                )
+                                                                .font_family(tokens::MONO)
                                                                 .text_color(if is_active_tab {
-                                                                    cx.theme().accent
+                                                                    cx.theme().accent_foreground
                                                                 } else {
                                                                     cx.theme().muted_foreground
                                                                 })
@@ -623,92 +612,6 @@ impl BlueprintEditorPanel {
                                 .child(Scrollbar::vertical(&scrollbar_state, &scroll_handle)),
                         )
                     }),
-            )
-    }
-
-    pub fn render_tab_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        use ui::IconName;
-
-        h_flex()
-            .w_full()
-            .h(px(32.0))
-            .bg(cx.theme().secondary)
-            .border_b_1()
-            .border_color(cx.theme().border)
-            .items_center()
-            .overflow_x_hidden()
-            .child(
-                h_flex()
-                    .items_center()
-                    .children(self.open_tabs.iter().enumerate().map(|(index, tab)| {
-                        let is_active = index == self.active_tab_index;
-
-                        h_flex()
-                            .items_center()
-                            .gap_1p5()
-                            .px_3()
-                            .h_full()
-                            .bg(if is_active {
-                                cx.theme().background
-                            } else {
-                                gpui::transparent_black()
-                            })
-                            .when(is_active, |this| {
-                                this.border_t_2().border_color(cx.theme().accent)
-                            })
-                            .when(!is_active, |this| {
-                                this.hover(|s| s.bg(cx.theme().muted.opacity(0.1)))
-                            })
-                            .cursor_pointer()
-                            .child(
-                                ui::Icon::new(if tab.is_main {
-                                    IconName::Play
-                                } else {
-                                    IconName::Component
-                                })
-                                .size(px(14.0))
-                                .text_color(if is_active {
-                                    cx.theme().accent
-                                } else {
-                                    cx.theme().muted_foreground
-                                }),
-                            )
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .when(is_active, |s| s.font_weight(gpui::FontWeight::SEMIBOLD))
-                                    .text_color(if is_active {
-                                        cx.theme().foreground
-                                    } else {
-                                        cx.theme().muted_foreground
-                                    })
-                                    .child(tab.name.clone()),
-                            )
-                            .when(tab.is_dirty, |this| {
-                                this.child(
-                                    div()
-                                        .w(px(6.0))
-                                        .h(px(6.0))
-                                        .rounded_full()
-                                        .bg(cx.theme().accent),
-                                )
-                            })
-                            .on_mouse_down(
-                                gpui::MouseButton::Left,
-                                cx.listener(move |this, _, window, cx| {
-                                    this.switch_to_tab(index, window, cx);
-                                }),
-                            )
-                    })),
-            )
-            .child(div().flex_1())
-            .child(
-                h_flex().items_center().gap_1().px_2().child(
-                    div()
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(rust_i18n::t!("Blueprint.Tabs.Heading").to_string()),
-                ),
             )
     }
 }

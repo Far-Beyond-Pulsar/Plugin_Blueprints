@@ -25,13 +25,13 @@ impl PropertiesRenderer {
                         .items_center()
                         .child(
                             ui::Icon::new(IconName::Flash)
-                                .size(px(18.0))
+                                .size(tokens::ICON_BAR)
                                 .text_color(cx.theme().warning),
                         )
                         .child(
                             div()
-                                .text_lg()
-                                .font_bold()
+                                .text_base()
+                                .font_semibold()
                                 .text_color(cx.theme().foreground)
                                 .child(event_def.name.clone()),
                         )
@@ -44,7 +44,7 @@ impl PropertiesRenderer {
                             div()
                                 .px_2()
                                 .py_1()
-                                .rounded(px(4.0))
+                                .rounded(cx.theme().radius)
                                 .bg(cx.theme().warning.opacity(0.15))
                                 .border_1()
                                 .border_color(cx.theme().warning.opacity(0.3))
@@ -367,7 +367,7 @@ impl PropertiesRenderer {
                         .map(|input| {
                             TextInput::new(&input)
                                 .text_xs()
-                                .font_family("JetBrainsMono-Regular")
+                                .font_family(tokens::MONO)
                                 .into_any_element()
                         })
                         .unwrap_or_else(|| div().into_any_element()),
@@ -381,6 +381,7 @@ impl PropertiesRenderer {
                 .icon(IconName::Close)
                 .ghost()
                 .xsmall()
+                .tooltip(rust_i18n::t!("Blueprint.Common.Remove").to_string())
                 .on_click(on_remove),
             )
             .into_any_element()

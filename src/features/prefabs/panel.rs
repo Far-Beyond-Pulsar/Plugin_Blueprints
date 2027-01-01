@@ -1,6 +1,7 @@
 use crate::editor::panel::BlueprintEditorPanel;
 use crate::features::prefabs::hierarchy_item::ComponentHierarchyItem;
 use gpui::*;
+use std::collections::HashSet;
 use std::sync::Arc;
 use ui::{
     button::Button, dropdown::SearchableList, popover::Popover, v_flex, ActiveTheme,
@@ -16,6 +17,21 @@ impl PrefabHierarchyRenderer {
             .get("__parent_index")
             .and_then(|v| v.as_u64())
             .map(|v| v as usize)
+    }
+
+    /// Open every parent of the component at `index`, so that its row shows.
+    fn expand_parents(
+        collapsed: &mut HashSet<String>,
+        components: &[pulsar_class::prefab::PrefabComponent],
+        index: usize,
+    ) {
+        let parent = |i: usize| components.get(i).and_then(Self::get_parent_index);
+        // Bounded, so that parents that form a loop in a damaged file end.
+        for i in std::iter::successors(parent(index), |&i| parent(i)).take(components.len()) {
+            if let Some(component) = components.get(i) {
+                collapsed.remove(&component.slot_id);
+            }
+        }
     }
 
     /// Get all children indices of a component
@@ -41,6 +57,19 @@ impl PrefabHierarchyRenderer {
         cx: &mut Context<BlueprintEditorPanel>,
     ) -> impl IntoElement {
         let list = panel.prefab_component_list.clone();
+
+        // Whatever selected it (the viewport, undo, adding), show the row.
+        let components = &panel.prefab_asset.components;
+        let selected = panel
+            .selected_prefab_component
+            .and_then(|i| Some((i, components.get(i)?.slot_id.clone())));
+        let selected_id = selected.as_ref().map(|(_, id)| id.clone());
+        if selected_id != panel.revealed_prefab_component {
+            if let Some((index, _)) = selected {
+                Self::expand_parents(&mut panel.collapsed_prefab_components, components, index);
+            }
+            panel.revealed_prefab_component = selected_id;
+        }
 
         let add_popover = Popover::<SearchableList<&'static str>>::new("prefab-component-picker")
             .anchor(Corner::TopRight)
@@ -95,8 +124,16 @@ impl PrefabHierarchyRenderer {
             })
             .collect();
 
+        let collapsed: HashSet<usize> = components
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| panel.collapsed_prefab_components.contains(&c.slot_id))
+            .map(|(index, _)| index)
+            .collect();
+
         // Capture panel entity for callbacks
         let panel_entity = cx.entity().clone();
+        let panel_entity_for_toggle = panel_entity.clone();
         let panel_entity_for_drop = panel_entity.clone();
 
         let config = HierarchyConfig {
@@ -118,8 +155,23 @@ impl PrefabHierarchyRenderer {
             disable_nesting: false, // Components CAN be nested
 
             // Callbacks
-            is_expanded: Arc::new(|_: &usize| true), // All expanded for now
-            on_toggle_expand: Arc::new(|_id: &usize, _window, _cx| {}), // TODO: Track expansion state
+            is_expanded: Arc::new(move |id: &usize| !collapsed.contains(id)),
+            on_toggle_expand: Arc::new(move |id: &usize, _window, cx| {
+                let index = *id;
+                let panel = panel_entity_for_toggle.clone();
+                cx.defer(move |cx| {
+                    panel.update(cx, |panel, cx| {
+                        let Some(component) = panel.prefab_asset.components.get(index) else {
+                            return;
+                        };
+                        let id = component.slot_id.clone();
+                        if !panel.collapsed_prefab_components.remove(&id) {
+                            panel.collapsed_prefab_components.insert(id);
+                        }
+                        cx.notify();
+                    });
+                });
+            }),
             on_select: Arc::new(move |id: &usize, _window, cx| {
                 let selected_id = *id;
                 let panel = panel_entity.clone();
@@ -208,4 +260,41 @@ pub fn group_rows_by_category(
     }
 
     (uncategorized, categorized)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PrefabHierarchyRenderer;
+    use pulsar_class::prefab::PrefabComponent;
+    use std::collections::HashSet;
+
+    fn component(id: &str, parent: Option<usize>) -> PrefabComponent {
+        PrefabComponent {
+            slot_id: id.into(),
+            class_name: "Component".into(),
+            enabled: true,
+            data: serde_json::json!({ "__parent_index": parent }),
+        }
+    }
+
+    #[test]
+    fn selecting_a_child_opens_its_parents_and_nothing_else() {
+        let components = [
+            component("root", None),
+            component("middle", Some(0)),
+            component("leaf", Some(1)),
+            component("other", None),
+        ];
+        let all = ["root", "middle", "leaf", "other"].map(String::from);
+        let mut collapsed = HashSet::from(all);
+        PrefabHierarchyRenderer::expand_parents(&mut collapsed, &components, 2);
+        assert_eq!(collapsed, HashSet::from(["leaf", "other"].map(String::from)));
+    }
+
+    #[test]
+    fn a_loop_of_parents_ends() {
+        let components = [component("a", Some(1)), component("b", Some(0))];
+        let mut collapsed = HashSet::new();
+        PrefabHierarchyRenderer::expand_parents(&mut collapsed, &components, 0);
+    }
 }

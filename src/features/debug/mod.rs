@@ -1,5 +1,6 @@
 //! Blueprint debugger: breakpoints on graph nodes, stopping and stepping in a
-//! running game, and the values where it stopped.
+//! running game, the values where it stopped, and highlighting the nodes that
+//! run while the game plays.
 //!
 //! Each canvas holds its breakpoints. The panel tells them to the editor's
 //! debugger registry (`engine_backend::services::script_debug`), which a
@@ -10,7 +11,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use engine_backend::services::game_line;
 use engine_backend::services::script_debug::{
@@ -23,6 +24,10 @@ use crate::editor::panel::BlueprintEditorPanel;
 
 /// How often the running games are asked.
 const POLL: Duration = Duration::from_millis(100);
+
+/// How long a node stays highlighted after a game last said it ran, so that one
+/// that runs once can be seen and one that runs every frame does not flicker.
+const LIT: Duration = Duration::from_millis(500);
 
 type Inbox = Arc<Mutex<Vec<(u64, Result<Reply, String>)>>>;
 
@@ -58,6 +63,10 @@ pub struct Debugging {
     step: Option<Step>,
     /// A step on its way to its game.
     command: Option<(u64, Command)>,
+    /// When each highlighted node was last said to have run.
+    lit: BTreeMap<String, Instant>,
+    /// The nodes the canvases were last told to highlight.
+    shown: BTreeSet<String>,
 }
 
 impl Debugging {
@@ -141,6 +150,7 @@ impl BlueprintEditorPanel {
             }
             self.debugger.class = class.clone();
             self.debugger.object = None;
+            self.debugger.lit.clear();
         }
         let Some(class) = class else {
             return;
@@ -148,8 +158,11 @@ impl BlueprintEditorPanel {
 
         let mut nodes = BTreeSet::new();
         let mut step = self.debugger.step.take();
+        // Watching runs every object of the class interpreted, so only for a graph on screen.
+        let mut watch = false;
         for (_, canvas) in self.graph_panels.clone() {
             canvas.update(cx, |canvas, _| {
+                watch |= self.editor_shown && canvas.tab_shown;
                 nodes.extend(canvas.breakpoints.iter().cloned());
                 step = canvas.debug_step.take().or(step);
             });
@@ -158,6 +171,7 @@ impl BlueprintEditorPanel {
             class: class.clone(),
             nodes: nodes.into_iter().collect(),
             object: self.debugger.object.clone(),
+            watch,
         });
         if let (Some(step), Some((game, stop))) = (step, &self.debugger.stop) {
             let command = Command {
@@ -178,7 +192,8 @@ impl BlueprintEditorPanel {
         for (game, answer) in heard {
             self.debugger.asked.remove(&game);
             match answer {
-                Ok(reply) => {
+                Ok(mut reply) => {
+                    script_debug::record_ran(std::mem::take(&mut reply.ran));
                     self.debugger.replies.insert(game, reply);
                 }
                 // A game built without the debugger, or one that ended.
@@ -219,6 +234,29 @@ impl BlueprintEditorPanel {
             });
         }
         self.show_debugger(&class, cx);
+        self.show_running(&class, cx);
+    }
+
+    /// Highlight the node a game is stopped at, or else those that just ran.
+    fn show_running(&mut self, class: &str, cx: &mut Context<Self>) {
+        let now = Instant::now();
+        let ran = script_debug::take_ran(class);
+        let lit = &mut self.debugger.lit;
+        lit.extend(ran.into_iter().map(|node| (node, now)));
+        lit.retain(|_, at| now.duration_since(*at) < LIT);
+        let shown: BTreeSet<String> = match &self.debugger.stop {
+            Some((_, stop)) => stop
+                .frames
+                .last()
+                .and_then(|frame| frame.node.clone())
+                .into_iter()
+                .collect(),
+            None => lit.keys().cloned().collect(),
+        };
+        if shown != self.debugger.shown {
+            self.set_running_nodes(&shown, cx);
+            self.debugger.shown = shown;
+        }
     }
 
     /// Bring the panel and its canvases up to what the games last said.
@@ -273,7 +311,6 @@ impl BlueprintEditorPanel {
                 cx.notify();
             });
         }
-        self.set_running_nodes(node, cx);
         cx.notify();
     }
 }
@@ -397,6 +434,7 @@ mod tests {
                 }],
                 variables: vec![("count".into(), "3".into())],
             }),
+            ran: Vec::new(),
         }
     }
 
@@ -431,6 +469,75 @@ mod tests {
             panel.show_debugger("DebugDoor", cx);
         });
         assert_eq!(shown(cx), None);
+    }
+
+    #[gpui::test]
+    fn the_nodes_that_ran_are_highlighted(cx: &mut gpui::TestAppContext) {
+        let (panel, cx) = open(cx);
+        let running = |cx: &gpui::VisualTestContext| {
+            panel.read_with(cx, |panel, cx| {
+                let canvas = panel.active_canvas().expect("a graph").read(cx);
+                let data = canvas.profile_data.read().expect("not poisoned");
+                data.running.clone()
+            })
+        };
+        panel.update(cx, |panel, cx| {
+            script_debug::set_class(script_debug::ClassNodes {
+                class: "RunningDoor".into(),
+                watch: true,
+                ..Default::default()
+            });
+            script_debug::record_ran(vec![script_debug::Ran {
+                class: "RunningDoor".into(),
+                nodes: vec!["p".into()],
+            }]);
+            panel.show_running("RunningDoor", cx);
+        });
+        assert!(running(cx).contains("p"));
+        script_debug::forget_class("RunningDoor");
+    }
+
+    #[gpui::test]
+    fn the_class_is_watched_only_while_its_graph_is_on_screen(cx: &mut gpui::TestAppContext) {
+        use ui::dock::Panel as _;
+        let (panel, cx) = open(cx);
+        let watched = |cx: &mut gpui::VisualTestContext| {
+            panel.update(cx, |panel, cx| panel.poll_debugger(cx));
+            script_debug::classes()
+                .into_iter()
+                .find(|class| class.class == "WatchedDoor")
+                .expect("the open class")
+                .watch
+        };
+        panel.update(cx, |panel, _| {
+            panel.current_class_path = Some("WatchedDoor.class".into());
+        });
+        assert!(watched(cx));
+
+        // Play opens the Game tab over the editor's.
+        panel.update_in(cx, |panel, window, cx| panel.set_active(false, window, cx));
+        assert!(!watched(cx));
+        panel.update_in(cx, |panel, window, cx| panel.set_active(true, window, cx));
+        assert!(watched(cx));
+
+        // The viewport tab in front of the graph.
+        panel.update_in(cx, |panel, window, cx| {
+            let viewport = panel
+                .viewport_panel
+                .as_ref()
+                .expect("a viewport")
+                .entity_id();
+            let dock = panel.workspace.as_ref().expect("a workspace").read(cx);
+            for (_, tabs) in dock.dock_area().clone().read(cx).tab_panels(cx) {
+                tabs.update(cx, |tabs, cx| {
+                    if let Some(index) = tabs.index_of_panel_by_entity_id(viewport) {
+                        tabs.set_active_tab(index, window, cx);
+                    }
+                });
+            }
+        });
+        cx.run_until_parked();
+        assert!(!watched(cx));
     }
 
     #[gpui::test]
