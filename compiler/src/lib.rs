@@ -299,6 +299,14 @@ impl std::fmt::Display for Diagnostic {
 /// Upper bound on one function's instructions (inlined exec merges can
 /// grow code; this catches pathological graphs).
 const MAX_CODE: usize = 200_000;
+/// The most values computed one through another.
+const MAX_VALUE_CHAIN: usize = 10_000;
+
+/// Runs one step of a walk over the graph, on a new piece of stack when little
+/// is left.
+fn deeper<T>(step: impl FnOnce() -> T) -> T {
+    stacker::maybe_grow(256 << 10, 4 << 20, step)
+}
 
 /// Compile a class. `natives` is the registry the module will be linked
 /// against: every native call is emitted with the signature found there.
@@ -412,6 +420,8 @@ struct Func {
     memo: HashMap<PinKey, Reg>,
     /// Exec path from the event to the node being emitted.
     path: Vec<String>,
+    /// Nodes run so far. Paths can multiply without making any instruction.
+    visits: usize,
     /// The values being computed, outermost first: an output (node, pin),
     /// or a node whose native is being called (node, ""). Meeting one again
     /// means data wires form a loop.
@@ -432,6 +442,7 @@ impl Func {
             register_sources: HashMap::new(),
             memo: HashMap::new(),
             path: Vec::new(),
+            visits: 0,
             resolving: Vec::new(),
             cyclic: false,
         }
@@ -1408,8 +1419,14 @@ impl<'a> Compiler<'a> {
             );
             return;
         }
-        if f.code.len() > MAX_CODE {
+        if f.visits == usize::MAX {
+            return;
+        }
+        f.visits += 1;
+        if f.code.len() > MAX_CODE || f.visits > MAX_CODE {
+            // Said once: every path left would say it again.
             self.error(Some(id), "graph too large (exec paths merge too often)");
+            f.visits = usize::MAX;
             return;
         }
         let Some(node) = self.node(id) else {
@@ -1420,7 +1437,7 @@ impl<'a> Compiler<'a> {
         f.memo.clear();
         f.cyclic = false;
         f.lowering.push(id.to_owned());
-        self.exec_node(f, node);
+        deeper(|| self.exec_node(f, node));
         f.lowering.pop();
         f.path.pop();
     }
@@ -1673,8 +1690,16 @@ impl<'a> Compiler<'a> {
             f.cyclic = true;
             return None;
         }
+        if f.resolving.len() >= MAX_VALUE_CHAIN {
+            self.error(
+                Some(&key.0),
+                "this value is computed through too many nodes; keep parts of it in variables",
+            );
+            f.cyclic = true;
+            return None;
+        }
         f.resolving.push(key);
-        let reg = compute(self, f);
+        let reg = deeper(|| compute(self, f));
         f.resolving.pop();
         reg
     }

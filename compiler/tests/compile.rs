@@ -3943,3 +3943,58 @@ fn a_struct_of_billions_of_values_is_refused_not_built() {
     assert!(types.variable_default("S0", None).is_err());
     assert!(types.script_type("S6").is_ok(), "420 values are fine");
 }
+
+/// Each `sequence` runs the next one twice, so the paths double at every node
+/// while no instruction is made.
+#[test]
+fn sequences_that_double_the_paths_are_refused_not_walked() {
+    let mut g = Graph::default();
+    g.event("bp", "begin_play");
+    let pins = [P::ExecIn, P::ExecOut("Then0"), P::ExecOut("Then1")];
+    for n in 0..60 {
+        g.node(&format!("s{n}"), "sequence", &pins);
+    }
+    g.exec("bp", "Body", "s0");
+    for n in 0..59 {
+        let (from, to) = (format!("s{n}"), format!("s{}", n + 1));
+        g.exec(&from, "Then0", &to).exec(&from, "Then1", &to);
+    }
+    let d = errors(&g, &[]);
+    assert!(d.iter().any(|d| d.message.contains("too large")), "{d:?}");
+}
+
+#[test]
+fn a_chain_of_values_of_any_length_does_not_use_up_the_stack() {
+    let mut g = Graph::default();
+    g.event("bp", "begin_play").set_var("set", "count", "i64");
+    for n in 0..30_000 {
+        g.add(&format!("n{n}"));
+        g.prop(&format!("n{n}"), "b", json!(1));
+        if n > 0 {
+            g.data(&format!("n{}", n - 1), "result", &format!("n{n}"), "a");
+        }
+    }
+    g.prop("n0", "a", json!(0));
+    g.data("n29999", "result", "set", "value");
+    g.exec("bp", "Body", "set");
+    let built = g.build();
+    let source = ClassSource {
+        name: "Test",
+        graph: &built,
+        variables: &log_vars(),
+        events: &[],
+        known_events: &[],
+        version: 0,
+    };
+    // What the default thread of a compile has.
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(2 << 20)
+            .spawn_scoped(scope, || {
+                let _ = compile(&source, &natives());
+            })
+            .expect("a thread")
+            .join()
+            .expect("no overflow");
+    });
+}
