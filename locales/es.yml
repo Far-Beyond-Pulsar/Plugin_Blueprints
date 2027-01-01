@@ -271,6 +271,7 @@ Blueprint.Validation.Errors: "%{count} errores"
 Blueprint.Compile.NoClass: "No hay ninguna clase cargada: no se puede compilar"
 Blueprint.Compile.ScriptFailed: "Error al compilar el módulo de script:\n%{errors}"
 Blueprint.Compile.NoEvents: No se encontraron nodos de evento en el grafo
+Blueprint.Compile.FindingHint: Corrígelo y vuelve a compilar la clase.
 Blueprint.Compile.EventsDirFailed: "No se pudo crear el directorio events: %{error}"
 Blueprint.Compile.WriteFailed: "No se pudo escribir %{file}: %{error}"
 Blueprint.Task.RecordAssets: Registrando los recursos de una clase Blueprint

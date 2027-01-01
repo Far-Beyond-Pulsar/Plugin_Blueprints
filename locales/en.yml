@@ -271,6 +271,7 @@ Blueprint.Validation.Errors: "%{count} errors"
 Blueprint.Compile.NoClass: No class loaded — cannot compile
 Blueprint.Compile.ScriptFailed: "Script module compilation failed:\n%{errors}"
 Blueprint.Compile.NoEvents: No event nodes found in graph
+Blueprint.Compile.FindingHint: Fix it, then compile the class again.
 Blueprint.Compile.EventsDirFailed: "Failed to create events directory: %{error}"
 Blueprint.Compile.WriteFailed: "Failed to write %{file}: %{error}"
 Blueprint.Task.RecordAssets: Recording a Blueprint class's assets

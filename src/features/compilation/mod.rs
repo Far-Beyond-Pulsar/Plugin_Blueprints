@@ -7,5 +7,6 @@
 
 pub mod compiler;
 pub mod conversion;
+pub(crate) mod findings;
 pub(crate) mod report;
 mod trait_contracts;

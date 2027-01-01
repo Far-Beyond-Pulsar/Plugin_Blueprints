@@ -96,6 +96,9 @@ pub(crate) enum CompileAsk {
     Running {
         run: u64,
         result: std::sync::mpsc::Receiver<std::sync::Arc<CompileReport>>,
+        /// The run began before this call asked for one: it read the class as
+        /// it was then.
+        joined: bool,
     },
     Ended(std::sync::Arc<CompileReport>),
     Never,
@@ -252,11 +255,9 @@ impl CompileInput {
         // language's (or two) is refused before anything is overwritten.
         pulsar_class::check_owned(&class_path, crate::LANGUAGE_ID)?;
         let files_before = crate::features::class_dirs::files_hash(&class_path);
-        let (module, inputs) = self.compile().inspect_err(|_| {
-            // Never leave a module from an older graph behind.
-            done.module_removed = crate::features::class_dirs::has_module(&class_path);
-            crate::features::class_dirs::remove_module(&class_path);
-        })?;
+        let (module, inputs) = self
+            .compile()
+            .inspect_err(|_| done.module_removed = remove_stale_module(&class_path))?;
 
         let json = module
             .to_json()
@@ -513,6 +514,11 @@ impl RustExport {
 enum Build {
     ScriptModule(CompileInput),
     RustExport(RustExport),
+    /// A script compile whose graph the validation stage refused.
+    Refused {
+        class_dir: PathBuf,
+        failure: CompileFailure,
+    },
 }
 
 impl Build {
@@ -520,6 +526,7 @@ impl Build {
         match self {
             Self::ScriptModule(input) => input.class_path.clone(),
             Self::RustExport(export) => export.input.class_path.clone(),
+            Self::Refused { class_dir, .. } => class_dir.clone(),
         }
     }
 
@@ -529,6 +536,13 @@ impl Build {
         let result = match self {
             Self::ScriptModule(input) => input.write_script_module(&mut done),
             Self::RustExport(export) => export.write(&mut done),
+            Self::Refused { class_dir, failure } => {
+                // Another language's module is not this one's to remove.
+                if pulsar_class::check_owned(&class_dir, crate::LANGUAGE_ID).is_ok() {
+                    done.module_removed = remove_stale_module(&class_dir);
+                }
+                Err(failure)
+            }
         };
         done.failure = result.err();
         done
@@ -543,6 +557,13 @@ struct Written {
     files: Vec<PathBuf>,
     warnings: Vec<CompileProblem>,
     module_removed: bool,
+}
+
+/// Never leave a module from an older graph behind. Whether there was one.
+fn remove_stale_module(class_dir: &std::path::Path) -> bool {
+    let had = crate::features::class_dirs::has_module(class_dir);
+    crate::features::class_dirs::remove_module(class_dir);
+    had
 }
 
 /// A failure whose diagnostics each name a graph node.
@@ -822,6 +843,7 @@ impl BlueprintEditorPanel {
         if let Some(error) = self.load_error.as_deref() {
             return Err(error.to_owned());
         }
+        let joined = start && self.compiles.running();
         if start {
             self.start_compilation(cx);
         }
@@ -829,6 +851,7 @@ impl BlueprintEditorPanel {
             CompileAsk::Running {
                 run: self.compiles.run(),
                 result: self.compiles.wait(),
+                joined,
             }
         } else {
             match self.compiles.last() {
@@ -836,6 +859,13 @@ impl BlueprintEditorPanel {
                 None => CompileAsk::Never,
             }
         })
+    }
+
+    /// A run ended: the Problems panel and whoever waits get what it found.
+    fn finish_compile(&mut self, report: CompileReport) {
+        self.compile_findings
+            .publish(&report, self.current_class_path.as_deref());
+        self.compiles.finish(report);
     }
 
     /// Start compilation (called from toolbar)
@@ -933,14 +963,22 @@ impl BlueprintEditorPanel {
                     is_compiling: false,
                 };
                 cx.notify();
-                return Err(CompileFailure {
+                let failure = CompileFailure {
                     message: rust_i18n::t!(
                         "Blueprint.History.FixErrors",
                         summary = report.summary()
                     )
                     .to_string(),
                     errors,
-                });
+                };
+                // The module is removed away from this thread.
+                return match (&compile_mode, &panel.current_class_path) {
+                    (CompileMode::BytecodeVm, Some(class_dir)) => Ok(Build::Refused {
+                        class_dir: class_dir.clone(),
+                        failure,
+                    }),
+                    _ => Err(failure),
+                };
             }
 
             use crate::core::types::CompileMode;
@@ -1061,7 +1099,7 @@ impl BlueprintEditorPanel {
                             }
                         };
 
-                        panel.compiles.finish(report);
+                        panel.finish_compile(report);
                         panel.compilation_status = CompilationStatus {
                             state: CompilationState::Success,
                             message: rust_i18n::t!("Blueprint.Status.Success").to_string(),
@@ -1083,7 +1121,7 @@ impl BlueprintEditorPanel {
                     let _ = panel_entity.update(cx, |panel, cx| {
                         let elapsed_ms = started_at.elapsed().as_millis();
                         let error_text = failure.message;
-                        panel.compiles.finish(CompileReport {
+                        panel.finish_compile(CompileReport {
                             errors: failure.errors,
                             ..report
                         });
@@ -1184,6 +1222,14 @@ mod compile_input_tests {
             assert!(done.failure.is_none(), "{:?}", done.failure);
             done.files
         };
+
+        // A failed export has written the variables already.
+        let mut without_events = export();
+        without_events.node_types.clear();
+        let done = Build::RustExport(without_events).write();
+        assert!(done.failure.is_some());
+        assert!(done.files.contains(&class_path.join("vars").join("mod.rs")));
+        assert!(!class_path.join("events").join("events.rs").exists());
 
         let written = run(export());
         for file in ["vars_save.json", "events/events.rs", "mod.rs"] {
@@ -1387,10 +1433,12 @@ mod compile_input_tests {
             CompileAsk::Running {
                 run: 1,
                 result: first,
+                joined: false,
             },
             CompileAsk::Running {
                 run: 1,
                 result: second,
+                joined: true,
             },
         ) = (first, second)
         else {
@@ -1404,5 +1452,111 @@ mod compile_input_tests {
         }
         let last = panel.update(cx, |panel, cx| ask(panel, false, cx));
         assert!(matches!(last, CompileAsk::Ended(report) if report.run == 1));
+    }
+
+    /// Compile through the panel and wait for the report.
+    fn compiled(
+        panel: &gpui::Entity<BlueprintEditorPanel>,
+        cx: &mut gpui::VisualTestContext,
+    ) -> std::sync::Arc<super::CompileReport> {
+        let CompileAsk::Running { result, .. } =
+            panel.update(cx, |panel, cx| panel.compile_for_tool(true, cx).unwrap())
+        else {
+            panic!("no run");
+        };
+        for _ in 0..1000 {
+            cx.run_until_parked();
+            if let Ok(report) = result.try_recv() {
+                return report;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("the compile never ended");
+    }
+
+    #[gpui::test]
+    fn a_failed_compile_removes_the_module_and_is_listed(cx: &mut gpui::TestAppContext) {
+        use gpui::AppContext as _;
+
+        cx.executor().allow_parking();
+        cx.update(|cx| {
+            ui::init(cx);
+            ui::themes::init(cx);
+        });
+        let project = std::env::temp_dir().join(format!("bp_compile_panel_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&project);
+        std::fs::create_dir_all(project.join("Pulsar")).unwrap();
+        let class_path = project.join("Door.class");
+        std::fs::create_dir_all(&class_path).unwrap();
+        let mut asset = crate::io::formats::BlueprintAsset::new();
+        asset.main_graph = authored(&[("begin", "begin_play")], &[]);
+        std::fs::write(
+            class_path.join("graph_save.json"),
+            crate::io::save_load::serialize_blueprint_asset(&asset).unwrap(),
+        )
+        .unwrap();
+
+        let mut panel = None;
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let editor = cx.new(|cx| {
+                BlueprintEditorPanel::new_with_path(class_path.clone(), window, cx).unwrap()
+            });
+            editor.update(cx, |panel, cx| panel.initialize_workspace(window, cx));
+            panel = Some(editor.clone());
+            ui::Root::new(editor.into(), window, cx)
+        });
+        let panel = panel.unwrap();
+        for _ in 0..1000 {
+            cx.run_until_parked();
+            if !panel.read_with(cx, |panel, _| panel.file_loading) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panel.update(cx, |panel, _| {
+            panel.compile_mode = crate::core::types::CompileMode::BytecodeVm;
+        });
+        // By the class's folder: another test's panel may have the same source name.
+        let listed = || {
+            let dir = class_path.display().to_string();
+            pulsar_findings::snapshot()
+                .values()
+                .flat_map(|findings| findings.iter())
+                .any(|finding| finding.key.starts_with(&dir))
+        };
+
+        let report = compiled(&panel, cx);
+        assert!(report.compiled, "{:?}", report.errors);
+        assert!(!report.files.is_empty() && !report.module_removed);
+        assert!(!report.unsaved_changes);
+        assert!(crate::features::class_dirs::has_module(&class_path));
+        assert!(!listed());
+
+        let broken = authored(
+            &[("begin", "begin_play"), ("bad", "no_such_node")],
+            &[("begin", "bad")],
+        );
+        panel.update(cx, |panel, cx| {
+            let canvas = panel.main_canvas().unwrap().clone();
+            let mut graph = canvas.read(cx).graph(cx).clone();
+            let broken = blueprint_compiler::authored::expand_graph(
+                &broken,
+                std::collections::HashMap::new(),
+            )
+            .unwrap();
+            graph.nodes = broken.nodes;
+            graph.connections = broken.connections;
+            canvas
+                .update(cx, |canvas, cx| canvas.replace_graph("test", &graph, cx))
+                .unwrap();
+        });
+        cx.run_until_parked();
+
+        let report = compiled(&panel, cx);
+        assert!(!report.compiled && report.module_removed, "{report:?}");
+        assert!(report.unsaved_changes);
+        assert!(!crate::features::class_dirs::has_module(&class_path));
+        assert!(listed());
+        let _ = std::fs::remove_dir_all(&project);
     }
 }

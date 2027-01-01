@@ -110,6 +110,8 @@ pub struct BlueprintEditorPanel {
     pub compilation_history: Vec<CompilationHistoryEntry>,
     /// The compile in progress and the result of the latest one.
     pub(crate) compiles: crate::features::compilation::report::CompileRuns,
+    /// The latest compile in the Problems panel.
+    pub(crate) compile_findings: crate::features::compilation::findings::CompileFindings,
     /// Diagnostics from the last validation stage run (#656 preflight).
     pub validation_problems: Vec<String>,
     pub compile_mode: crate::core::types::CompileMode,
@@ -659,6 +661,9 @@ impl BlueprintEditorPanel {
             compilation_status: CompilationStatus::default(),
             compilation_history: Vec::new(),
             compiles: Default::default(),
+            compile_findings: crate::features::compilation::findings::CompileFindings::new(
+                window, cx,
+            ),
             validation_problems: Vec::new(),
             compile_mode: crate::settings::compile_mode(),
             compiler_output_scroll_handle: VirtualListScrollHandle::new(),
