@@ -16,6 +16,7 @@ use tracing::debug;
 use ui_common::ui_call::Job;
 
 mod compile;
+mod debug;
 
 use crate::canvas_profile::{BlueprintProfile, SharedProfileData};
 use crate::core::definitions::NodeDefinitions;
@@ -101,7 +102,18 @@ pub(crate) trait LiveCanvas {
         &mut self,
         start: bool,
     ) -> Result<crate::features::compilation::compiler::CompileAsk, String>;
+    /// Run `work` on the editor itself, as a person's click does.
+    fn with_panel(&mut self, work: PanelWork) -> Result<(), String>;
 }
+
+/// Work on the editor, on the UI thread.
+pub(crate) type PanelWork = Box<
+    dyn FnOnce(
+            &mut crate::editor::panel::BlueprintEditorPanel,
+            &mut gpui::Window,
+            &mut gpui::Context<crate::editor::panel::BlueprintEditorPanel>,
+        ) + Send,
+>;
 
 /// A tool's request in the editor's queue. A call that gives up takes it back,
 /// so that it does nothing later ([`ui_common::ui_call::request`]).
@@ -1895,6 +1907,10 @@ pub(crate) mod fake {
             self.compiling
                 .take()
                 .ok_or_else(|| "no compile was expected".to_owned())
+        }
+
+        fn with_panel(&mut self, _work: PanelWork) -> Result<(), String> {
+            Err("this editor has no panel".to_owned())
         }
     }
 }

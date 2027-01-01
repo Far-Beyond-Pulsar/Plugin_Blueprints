@@ -723,7 +723,7 @@ impl BlueprintEditorPanel {
 
     /// The nodes of the class's graphs by the ids they compile under. A graph
     /// that cannot be read has none: the compile then says why.
-    fn graph_names(&self, cx: &App) -> GraphNames {
+    pub(crate) fn graph_names(&self, cx: &App) -> GraphNames {
         let (Ok(main), Ok(library)) =
             (self.main_authored_graph(cx), self.collect_macro_library(cx))
         else {

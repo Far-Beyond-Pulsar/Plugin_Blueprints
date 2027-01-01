@@ -90,6 +90,16 @@ impl GraphNames {
         }
     }
 
+    /// Every node, with the id it is compiled under.
+    pub(crate) fn nodes(&self) -> impl Iterator<Item = (&str, &NodeAt)> {
+        self.0.iter().map(|(id, at)| (id.as_str(), at))
+    }
+
+    /// The node compiled under `id`.
+    pub(crate) fn get(&self, id: &str) -> Option<&NodeAt> {
+        self.0.get(id)
+    }
+
     /// An error or warning in the names a person knows: its node, and a
     /// message with every compiled id of a macro's node turned back.
     pub(crate) fn problem(&self, node: Option<&str>, message: &str) -> CompileProblem {
