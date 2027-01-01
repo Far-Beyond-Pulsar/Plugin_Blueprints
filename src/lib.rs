@@ -198,7 +198,6 @@ impl EditorPluginEditor for BlueprintEditorPlugin {
     }
 }
 
-impl EditorPluginStatusbar for BlueprintEditorPlugin {}
 impl EditorPluginAi for BlueprintEditorPlugin {
     fn ai_tools(&self) -> Vec<AiToolDefinition> {
         ai_tools::ai_tools()

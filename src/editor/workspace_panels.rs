@@ -210,10 +210,8 @@ impl AssetInspectorPanel {
 
     fn schedule_preview_refresh(&mut self, cx: &mut Context<Self>) {
         let editor = self.editor.clone();
-        self.refresh_task = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(std::time::Duration::from_millis(400))
-                .await;
+        let delay = std::time::Duration::from_millis(400);
+        self.refresh_task = Some(ui_common::after_pause(delay, cx, move |panel, cx| {
             let (snapshot, canvases) = if let Some(editor) = editor.upgrade() {
                 editor.update(cx, |editor, cx| {
                     let snapshot = AssetInspectorRenderer::build_snapshot(editor, cx);
@@ -228,12 +226,10 @@ impl AssetInspectorPanel {
                     Vec::new(),
                 )
             };
-            let _ = this.update(cx, |panel, cx| {
-                panel.observe_canvases(&canvases, cx);
-                panel.snapshot = snapshot;
-                panel.refresh_task = None;
-                cx.notify();
-            });
+            panel.observe_canvases(&canvases, cx);
+            panel.snapshot = snapshot;
+            panel.refresh_task = None;
+            cx.notify();
         }));
     }
 }
