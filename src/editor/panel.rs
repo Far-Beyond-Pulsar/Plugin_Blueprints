@@ -108,6 +108,8 @@ pub struct BlueprintEditorPanel {
     // Compilation
     pub compilation_status: CompilationStatus,
     pub compilation_history: Vec<CompilationHistoryEntry>,
+    /// The compile in progress and the result of the latest one.
+    pub(crate) compiles: crate::features::compilation::report::CompileRuns,
     /// Diagnostics from the last validation stage run (#656 preflight).
     pub validation_problems: Vec<String>,
     pub compile_mode: crate::core::types::CompileMode,
@@ -303,6 +305,13 @@ impl crate::ai_tools::LiveCanvas for EditorCanvas {
             .and_then(|inner| inner)
             .map_err(|error| error.to_string())
             .and_then(|result| result)
+    }
+
+    fn compile(
+        &mut self,
+        start: bool,
+    ) -> Result<crate::features::compilation::compiler::CompileAsk, String> {
+        self.with_editor(|editor, cx| editor.compile_for_tool(start, cx))
     }
 }
 
@@ -649,6 +658,7 @@ impl BlueprintEditorPanel {
             subscriptions: vec![focus_kept],
             compilation_status: CompilationStatus::default(),
             compilation_history: Vec::new(),
+            compiles: Default::default(),
             validation_problems: Vec::new(),
             compile_mode: crate::settings::compile_mode(),
             compiler_output_scroll_handle: VirtualListScrollHandle::new(),

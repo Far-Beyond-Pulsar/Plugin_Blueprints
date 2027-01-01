@@ -15,6 +15,8 @@ use tool_registry_macros::tool;
 use tracing::debug;
 use ui_common::ui_call::Job;
 
+mod compile;
+
 use crate::canvas_profile::{BlueprintProfile, SharedProfileData};
 use crate::core::definitions::NodeDefinitions;
 use crate::core::types::NodeType;
@@ -64,6 +66,12 @@ pub(crate) trait LiveCanvas {
     ) -> Result<AiGraphUpdateAck, String>;
     /// Start the editor's own Save.
     fn save(&mut self) -> Result<SaveWait, String>;
+    /// The toolbar's Compile: join the run in progress or start one, or with
+    /// `start` false hand over the latest run.
+    fn compile(
+        &mut self,
+        start: bool,
+    ) -> Result<crate::features::compilation::compiler::CompileAsk, String>;
 }
 
 /// A tool's request in the editor's queue. A call that gives up takes it back,
@@ -791,11 +799,9 @@ fn sorted_nodes(graph: &GraphDescription) -> Vec<&NodeInstance> {
     nodes
 }
 
-/// Save the open Blueprint to its class folder, like the editor's Save button,
-/// and wait for the result. `saved` is true only if the file holds what the
-/// editor holds; otherwise `message` says why, or the call fails with the reason.
-#[tool(category = "blueprint", effect = "destructive")]
-pub fn blueprint_save() -> Result<Value> {
+/// The Blueprint a call is for and the way to its editor. Takes the state lock,
+/// and releases it before the caller waits for the UI thread.
+fn live_route() -> Result<(PathBuf, smol::channel::Sender<LiveJob>)> {
     let requested = {
         let guard = state()
             .lock()
@@ -803,19 +809,25 @@ pub fn blueprint_save() -> Result<Value> {
         requested_file(&guard)?
     };
     refuse_while_loading(&requested)?;
-    // The state lock is released before waiting for the UI thread.
-    let (key, route) = {
-        let guard = state()
-            .lock()
-            .map_err(|_| anyhow!("AI session state lock poisoned"))?;
-        let key =
-            resolve_session_key(&guard, &requested).ok_or_else(|| not_open(&guard, &requested))?;
-        let route =
-            guard.live_editors.get(&key).cloned().ok_or_else(|| {
-                anyhow!("No live Blueprint editor is attached to {}", key.display())
-            })?;
-        (key, route)
-    };
+    let guard = state()
+        .lock()
+        .map_err(|_| anyhow!("AI session state lock poisoned"))?;
+    let key =
+        resolve_session_key(&guard, &requested).ok_or_else(|| not_open(&guard, &requested))?;
+    let route = guard
+        .live_editors
+        .get(&key)
+        .cloned()
+        .ok_or_else(|| anyhow!("No live Blueprint editor is attached to {}", key.display()))?;
+    Ok((key, route))
+}
+
+/// Save the open Blueprint to its class folder, like the editor's Save button,
+/// and wait for the result. `saved` is true only if the file holds what the
+/// editor holds; otherwise `message` says why, or the call fails with the reason.
+#[tool(category = "blueprint", effect = "destructive")]
+pub fn blueprint_save() -> Result<Value> {
+    let (key, route) = live_route()?;
     let saving = ask(&route, |canvas| canvas.save())?;
     let file = key.display().to_string();
     match saving.recv_timeout(limits().save) {
@@ -1730,6 +1742,8 @@ pub(crate) mod fake {
         pub asked: Arc<AtomicUsize>,
         /// What the next save reports to.
         pub saving: Option<SaveWait>,
+        /// What the next compile request answers.
+        pub compiling: Option<crate::features::compilation::compiler::CompileAsk>,
     }
 
     impl FakeCanvas {
@@ -1737,6 +1751,7 @@ pub(crate) mod fake {
             Box::new(Self {
                 asked: Default::default(),
                 saving,
+                compiling: None,
             })
         }
     }
@@ -1764,6 +1779,16 @@ pub(crate) mod fake {
             self.saving
                 .take()
                 .ok_or_else(|| "no save was expected".to_owned())
+        }
+
+        fn compile(
+            &mut self,
+            _start: bool,
+        ) -> Result<crate::features::compilation::compiler::CompileAsk, String> {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            self.compiling
+                .take()
+                .ok_or_else(|| "no compile was expected".to_owned())
         }
     }
 }
@@ -1807,6 +1832,7 @@ mod tests {
         let mut canvas: Box<dyn LiveCanvas> = Box::new(FakeCanvas {
             asked: asked.clone(),
             saving: None,
+            compiling: None,
         });
         while let Ok(job) = requests.try_recv() {
             job(&mut canvas);
