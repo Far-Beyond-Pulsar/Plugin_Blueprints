@@ -794,7 +794,7 @@ fn sorted_nodes(graph: &GraphDescription) -> Vec<&NodeInstance> {
 /// Save the open Blueprint to its class folder, like the editor's Save button,
 /// and wait for the result. `saved` is true only if the file holds what the
 /// editor holds; otherwise `message` says why, or the call fails with the reason.
-#[tool(category = "blueprint")]
+#[tool(category = "blueprint", effect = "destructive")]
 pub fn blueprint_save() -> Result<Value> {
     let requested = {
         let guard = state()
@@ -932,7 +932,7 @@ fn requested_class_dir() -> Option<PathBuf> {
 /// * `by` - "node" (part of a node type), "variable" (the exact name; finds its
 ///   get and set nodes) or "asset" (part of an asset path, also in components).
 /// * `query` - What to look for.
-#[tool(category = "blueprint")]
+#[tool(category = "blueprint", effect = "read_only")]
 pub fn blueprint_find_uses(by: String, query: String) -> Result<Value> {
     use crate::features::class_dirs::project_root_of;
     use crate::features::find_uses::{find_in_project, FindBy};
@@ -954,7 +954,7 @@ pub fn blueprint_find_uses(by: String, query: String) -> Result<Value> {
 /// # Arguments
 /// * `query` - Words to search for, e.g. "distance vec3". Omit to list all.
 /// * `limit` - Most results to return (default 40, at most 200).
-#[tool(category = "blueprint")]
+#[tool(category = "blueprint", effect = "read_only")]
 pub fn blueprint_search_node_definitions(
     query: Option<String>,
     limit: Option<i64>,
@@ -1065,7 +1065,7 @@ pub fn blueprint_search_node_definitions(
 }
 
 /// Summarize graph-wide structure and counts.
-#[tool(category = "blueprint")]
+#[tool(category = "blueprint", effect = "read_only")]
 pub fn blueprint_query_graph() -> Result<Value> {
     with_session(|session| {
         let graph = &session.graph;
@@ -1084,7 +1084,13 @@ pub fn blueprint_query_graph() -> Result<Value> {
 }
 
 /// List nodes with optional filtering and pagination.
-#[tool(category = "blueprint")]
+///
+/// # Arguments
+/// * `query` - Text to look for in a node's id, title, definition id or properties. Omit for all.
+/// * `definition_id` - Only nodes with this definition id.
+/// * `offset` - Matches to skip, for paging (default 0).
+/// * `limit` - Most nodes to return (default 200, at most 1000).
+#[tool(category = "blueprint", effect = "read_only")]
 pub fn blueprint_list_nodes(
     query: Option<String>,
     definition_id: Option<String>,
@@ -1144,7 +1150,10 @@ pub fn blueprint_list_nodes(
 }
 
 /// Get one node by id.
-#[tool(category = "blueprint")]
+///
+/// # Arguments
+/// * `id` - Id of the node.
+#[tool(category = "blueprint", effect = "read_only")]
 pub fn blueprint_get_node(id: String) -> Result<Value> {
     with_session(|session| {
         let node = session.graph.nodes.get(&id);
@@ -1160,7 +1169,14 @@ pub fn blueprint_get_node(id: String) -> Result<Value> {
 /// Add a node from node definitions to the current graph.
 /// `get_component_ref::<Class>::<index>` adds the getter of the prefab's
 /// component at that index (from the saved prefab).
-#[tool(category = "blueprint")]
+///
+/// # Arguments
+/// * `definition_id` - Definition id of the node to add.
+/// * `x` - Horizontal position on the graph.
+/// * `y` - Vertical position on the graph.
+/// * `title` - Ignored: a node's title comes from its definition.
+/// * `properties` - JSON object of property names and values to set on the new node.
+#[tool(category = "blueprint", effect = "writes")]
 pub fn blueprint_add_node(
     definition_id: String,
     x: f64,
@@ -1205,7 +1221,15 @@ pub fn blueprint_add_node(
 }
 
 /// Update node position/properties.
-#[tool(category = "blueprint")]
+///
+/// # Arguments
+/// * `id` - Id of the node.
+/// * `title` - Ignored: a node's title comes from its definition.
+/// * `x` - New horizontal position. Omit to keep it.
+/// * `y` - New vertical position. Omit to keep it.
+/// * `properties_merge` - JSON object of property names and values to set on the node.
+/// * `replace_properties` - True to drop the node's other properties when `properties_merge` is given (default false).
+#[tool(category = "blueprint", effect = "writes")]
 pub fn blueprint_update_node(
     id: String,
     title: Option<String>,
@@ -1254,7 +1278,10 @@ pub fn blueprint_update_node(
 }
 
 /// Remove a node and all attached connections.
-#[tool(category = "blueprint")]
+///
+/// # Arguments
+/// * `id` - Id of the node.
+#[tool(category = "blueprint", effect = "destructive")]
 pub fn blueprint_remove_node(id: String) -> Result<Value> {
     with_session_mut(|session| {
         // Macro entry/exit nodes are structural — never allow deletion.
@@ -1292,7 +1319,7 @@ pub fn blueprint_remove_node(id: String) -> Result<Value> {
 }
 
 /// List comments and their contained node counts.
-#[tool(category = "blueprint")]
+#[tool(category = "blueprint", effect = "read_only")]
 pub fn blueprint_list_comments() -> Result<Value> {
     with_session(|session| {
         let items = session
@@ -1316,7 +1343,10 @@ pub fn blueprint_list_comments() -> Result<Value> {
 }
 
 /// List node details contained by a comment box.
-#[tool(category = "blueprint")]
+///
+/// # Arguments
+/// * `comment_id` - Id of the comment box.
+#[tool(category = "blueprint", effect = "read_only")]
 pub fn blueprint_nodes_in_comment(comment_id: String) -> Result<Value> {
     with_session(|session| {
         let comment = session
@@ -1343,7 +1373,14 @@ pub fn blueprint_nodes_in_comment(comment_id: String) -> Result<Value> {
 }
 
 /// Add a new comment box.
-#[tool(category = "blueprint")]
+///
+/// # Arguments
+/// * `text` - Text of the comment.
+/// * `x` - Horizontal position on the graph.
+/// * `y` - Vertical position on the graph.
+/// * `width` - Width of the box (default 300).
+/// * `height` - Height of the box (default 200).
+#[tool(category = "blueprint", effect = "writes")]
 pub fn blueprint_add_comment(
     text: String,
     x: f64,
@@ -1371,7 +1408,10 @@ pub fn blueprint_add_comment(
 }
 
 /// Remove a comment box.
-#[tool(category = "blueprint")]
+///
+/// # Arguments
+/// * `comment_id` - Id of the comment box.
+#[tool(category = "blueprint", effect = "destructive")]
 pub fn blueprint_remove_comment(comment_id: String) -> Result<Value> {
     with_session_mut(|session| {
         let before = session.graph.comments.len();
@@ -1390,7 +1430,10 @@ pub fn blueprint_remove_comment(comment_id: String) -> Result<Value> {
 }
 
 /// List connections with optional node filter.
-#[tool(category = "blueprint")]
+///
+/// # Arguments
+/// * `node_id` - Only the connections of this node. Omit for all.
+#[tool(category = "blueprint", effect = "read_only")]
 pub fn blueprint_list_connections(node_id: Option<String>) -> Result<Value> {
     with_session(|session| {
         let items = session
@@ -1412,7 +1455,14 @@ pub fn blueprint_list_connections(node_id: Option<String>) -> Result<Value> {
 }
 
 /// Add a connection between two node pins.
-#[tool(category = "blueprint")]
+///
+/// # Arguments
+/// * `source_node` - Id of the node the connection starts at.
+/// * `source_pin` - Id of the output pin on the source node.
+/// * `target_node` - Id of the node the connection ends at.
+/// * `target_pin` - Id of the input pin on the target node.
+/// * `connection_type` - `data` or `execution`. Omit to take it from the pins.
+#[tool(category = "blueprint", effect = "writes")]
 pub fn blueprint_add_connection(
     source_node: String,
     source_pin: String,
@@ -1526,7 +1576,10 @@ pub fn blueprint_add_connection(
 }
 
 /// Remove a connection by id.
-#[tool(category = "blueprint")]
+///
+/// # Arguments
+/// * `connection_id` - Id of the connection.
+#[tool(category = "blueprint", effect = "destructive")]
 pub fn blueprint_remove_connection(connection_id: String) -> Result<Value> {
     with_session_mut(|session| {
         let before = session.graph.connections.len();
@@ -1548,7 +1601,11 @@ pub fn blueprint_remove_connection(connection_id: String) -> Result<Value> {
 }
 
 /// Extract a partial subgraph view by node ids.
-#[tool(category = "blueprint")]
+///
+/// # Arguments
+/// * `node_ids` - Ids of the nodes to include.
+/// * `include_comments` - Whether to include comment boxes that hold any of the nodes (default true).
+#[tool(category = "blueprint", effect = "read_only")]
 pub fn blueprint_get_subgraph(
     node_ids: Vec<String>,
     include_comments: Option<bool>,
@@ -1609,6 +1666,9 @@ pub fn ai_tools() -> Vec<AiToolDefinition> {
             );
             if let Some(category) = definition.category {
                 out = out.with_category(category);
+            }
+            if let Some(effect) = definition.effect {
+                out = out.with_effect(effect);
             }
             out
         })
