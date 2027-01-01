@@ -144,29 +144,37 @@ pub(crate) fn new_component(
     })
 }
 
-/// The properties of `component` as the properties panel shows them: each
-/// one's name, type and value (the class's default where none is stored).
+/// The properties of `component`: each one's name, type and value (the class's
+/// default where none is stored), in the form `check_property` reads. None
+/// when the component's class is not available.
 pub(crate) fn component_properties(
     component: &pulsar_class::prefab::PrefabComponent,
-) -> Vec<(&'static str, &'static str, serde_json::Value)> {
-    let Some(instance) = REGISTRY.create_instance(&component.class_name) else {
-        return Vec::new();
-    };
+) -> Option<Vec<(&'static str, &'static str, serde_json::Value)>> {
+    let instance = REGISTRY.create_instance(&component.class_name)?;
     let layout = pulsar_class::template::layout(&component.class_name);
-    instance
+    let properties = instance
         .get_properties()
         .into_iter()
         .map(|prop| {
-            let stored = layout.value_in(&component.data, prop.name).cloned();
-            let value = stored.unwrap_or_else(|| {
-                let default = (prop.getter)(instance.as_ref());
-                RUNTIME_TYPE_REGISTRY
-                    .serialize_json_for_any(default.as_ref())
-                    .unwrap_or(serde_json::Value::Null)
-            });
+            let value = match layout.value_in(&component.data, prop.name) {
+                // Stored as the class serializes it (an enum by name, say).
+                Some(stored) => RUNTIME_TYPE_REGISTRY
+                    .deserialize_json_for_type(prop.type_info, stored.clone())
+                    .ok()
+                    .and_then(|typed| {
+                        RUNTIME_TYPE_REGISTRY
+                            .serialize_json_for_any(typed.as_ref())
+                            .ok()
+                    })
+                    .unwrap_or_else(|| stored.clone()),
+                None => RUNTIME_TYPE_REGISTRY
+                    .serialize_json_for_any((prop.getter)(instance.as_ref()).as_ref())
+                    .unwrap_or(serde_json::Value::Null),
+            };
             (prop.name, prop.type_info.type_name, value)
         })
-        .collect()
+        .collect();
+    Some(properties)
 }
 
 /// Whether `value` can be written to the property `name` of a `class_name`.
@@ -316,19 +324,15 @@ impl BlueprintEditorPanel {
         let component = match new_component(class_name) {
             Ok(component) => component,
             Err(NewComponent::UnknownClass) => {
-                self.compilation_status.message = rust_i18n::t!(
-                    "Blueprint.Components.UnknownClass",
-                    name = class_name
-                )
-                .to_string();
+                self.compilation_status.message =
+                    rust_i18n::t!("Blueprint.Components.UnknownClass", name = class_name)
+                        .to_string();
                 return;
             }
             Err(NewComponent::CreateFailed) => {
-                self.compilation_status.message = rust_i18n::t!(
-                    "Blueprint.Components.CreateFailed",
-                    name = class_name
-                )
-                .to_string();
+                self.compilation_status.message =
+                    rust_i18n::t!("Blueprint.Components.CreateFailed", name = class_name)
+                        .to_string();
                 return;
             }
         };
@@ -397,7 +401,11 @@ impl BlueprintEditorPanel {
             typed: !new_value.is_boolean() && !new_value.is_string(),
         });
         self.edit_components("Blueprint.Undo.EditComponent", value, cx, |prefab| {
-            set_component_value(&mut prefab.components[component_index], prop_name, new_value);
+            set_component_value(
+                &mut prefab.components[component_index],
+                prop_name,
+                new_value,
+            );
         });
     }
 
