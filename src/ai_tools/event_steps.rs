@@ -385,9 +385,17 @@ impl BlueprintEditorPanel {
         let mut broken = Vec::new();
         let mut wires_removed = 0;
         if !touched.is_empty() {
-            for graph in self.class_graphs(cx) {
+            for (id, graph) in self.class_graphs(cx) {
+                let name = self
+                    .open_tabs
+                    .iter()
+                    .find(|tab| tab.is_main && id.is_none())
+                    .map(|tab| &tab.name)
+                    .or_else(|| {
+                        let own = self.subgraphs.iter().find(|s| Some(&s.id) == id.as_ref());
+                        own.map(|s| &s.name)
+                    });
                 let mut nodes: Vec<_> = graph
-                    .graph
                     .nodes
                     .values()
                     .filter(|node| {
@@ -399,17 +407,17 @@ impl BlueprintEditorPanel {
                 nodes.sort_by(|a, b| a.id.cmp(&b.id));
                 broken.extend(nodes.into_iter().map(|node| {
                     json!({
-                        "graph": graph.name,
-                        "graph_id": graph.id,
+                        "graph": name,
+                        "graph_id": id,
                         "node": node.id,
                         "type": node.node_type,
                     })
                 }));
 
                 // On a copy: the graph itself follows once the class has changed.
-                let wires = graph.graph.connections.len();
+                let wires = graph.connections.len();
                 let mut doc = crate::editor::tabs::TabDoc::new(
-                    graph.graph,
+                    graph,
                     AuthoredSidecar::default(),
                 );
                 follow::follow_doc(&mut doc, &before, &after.events, &class);

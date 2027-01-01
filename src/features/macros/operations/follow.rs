@@ -61,7 +61,8 @@ fn stored_doc(definition: &SubGraph) -> TabDoc {
 }
 
 impl BlueprintEditorPanel {
-    fn has_tab(&self, id: &str) -> bool {
+    /// Whether the macro or collapsed node `id` has an open tab.
+    pub(crate) fn has_tab(&self, id: &str) -> bool {
         self.open_tabs
             .iter()
             .any(|tab| tab.id == id && !tab.is_library_macro)

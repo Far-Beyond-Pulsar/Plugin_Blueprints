@@ -122,13 +122,6 @@ impl BlueprintEditorPanel {
         own.chain(library).collect()
     }
 
-    fn canvas_of(&self, id: &str) -> Option<Entity<GraphCanvasPanel>> {
-        self.graph_panels
-            .iter()
-            .find(|(tab, _)| tab == id)
-            .map(|(_, canvas)| canvas.clone())
-    }
-
     /// The canvas to work on: the main graph's, or that of the macro or
     /// collapsed node `graph` names, opened in its tab if it has none. The tab
     /// in front and the keyboard focus stay where they are.
@@ -151,13 +144,14 @@ impl BlueprintEditorPanel {
             ));
         }
         if let Some(canvas) = self.canvas_of(&found.id) {
-            return Ok(canvas);
+            return Ok(canvas.clone());
         }
         if main.is_none() {
             return Err(NOT_DRAWN.to_owned());
         }
         self.open_graph_behind(&found.id, window, cx);
         self.canvas_of(&found.id)
+            .cloned()
             .ok_or_else(|| format!("The tab of `{}` could not be opened.", found.name))
     }
 
@@ -204,7 +198,7 @@ impl BlueprintEditorPanel {
             self.subgraphs.iter().find(|s| s.id == named.id)
         };
         definition
-            .map(|definition| Self::subgraph_doc(definition).graph)
+            .map(|definition| Self::opened_doc(definition).graph)
             .ok_or_else(|| format!("The definition of `{}` is gone.", named.name))
     }
 

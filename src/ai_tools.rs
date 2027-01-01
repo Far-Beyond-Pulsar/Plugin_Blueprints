@@ -95,9 +95,7 @@ pub(crate) trait LiveCanvas {
     /// Start the editor's own Save.
     fn save(&mut self) -> Result<SaveWait, String>;
     /// Do `work` on the editor itself, for what is not in the graph.
-    fn on_editor(&mut self, _work: EditorWork) -> EditorAnswer {
-        Err("There is no Blueprint editor behind this session.".to_owned())
-    }
+    fn on_editor(&mut self, work: EditorWork) -> EditorAnswer;
     /// The toolbar's Compile: join the run in progress or start one, or with
     /// `start` false hand over the latest run.
     fn compile(
@@ -108,9 +106,7 @@ pub(crate) trait LiveCanvas {
     fn with_panel(&mut self, work: PanelWork) -> Result<(), String>;
     /// Do `work` on the canvas itself, as the node picker does: the main
     /// graph's, or that of the macro or collapsed node `graph` names.
-    fn on_canvas(&mut self, _graph: Option<&str>, _work: NodeWork) -> Result<Value, String> {
-        Err("This editor places no nodes.".to_owned())
-    }
+    fn on_canvas(&mut self, graph: Option<&str>, work: NodeWork) -> Result<Value, String>;
 }
 
 /// Work on the editor, on the UI thread.
@@ -1708,6 +1704,14 @@ pub(crate) mod fake {
 
         fn with_panel(&mut self, _work: PanelWork) -> Result<(), String> {
             Err("this editor has no panel".to_owned())
+        }
+
+        fn on_editor(&mut self, _work: EditorWork) -> EditorAnswer {
+            Err("this editor has no panel".to_owned())
+        }
+
+        fn on_canvas(&mut self, _graph: Option<&str>, _work: NodeWork) -> Result<Value, String> {
+            Err("this editor places no nodes".to_owned())
         }
     }
 }

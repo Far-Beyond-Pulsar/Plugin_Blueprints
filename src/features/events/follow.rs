@@ -32,14 +32,6 @@ const BY_NAME: [&str; 4] = [
 
 const DISPATCH: &str = "custom_event_dispatch:";
 
-/// A graph of the class, as the editor holds it now.
-pub(crate) struct ClassGraph {
-    /// The tab's id, which a macro's graph has whether or not it is open.
-    pub id: String,
-    pub name: String,
-    pub graph: GraphDescription,
-}
-
 /// Old node type to new, for the events of `class` that have a new name.
 fn renames(
     before: &[EventDefinition],
@@ -180,44 +172,6 @@ pub(crate) fn findings(
 }
 
 impl BlueprintEditorPanel {
-    /// Whether the macro or collapsed graph `id` is drawn in an open tab.
-    fn graph_is_open(&self, id: &str) -> bool {
-        self.open_tabs
-            .iter()
-            .any(|tab| tab.id == id && !tab.is_library_macro)
-    }
-
-    /// Every graph of the class: the open tabs, then the macros and collapsed
-    /// graphs with none.
-    pub(crate) fn class_graphs(&self, cx: &App) -> Vec<ClassGraph> {
-        let mut graphs: Vec<ClassGraph> = self
-            .open_tabs
-            .iter()
-            .filter(|tab| !tab.is_library_macro)
-            .filter_map(|tab| {
-                let graph = match self.graph_panels.iter().find(|(id, _)| *id == tab.id) {
-                    Some((_, canvas)) => canvas.read(cx).graph(cx).clone(),
-                    None => tab.pending.as_ref()?.graph.clone(),
-                };
-                Some(ClassGraph {
-                    id: tab.id.clone(),
-                    name: tab.name.clone(),
-                    graph,
-                })
-            })
-            .collect();
-        for subgraph in &self.subgraphs {
-            if !self.graph_is_open(&subgraph.id) {
-                graphs.push(ClassGraph {
-                    id: subgraph.id.clone(),
-                    name: subgraph.name.clone(),
-                    graph: Self::tab_doc_from_authored(&subgraph.graph).graph,
-                });
-            }
-        }
-        graphs
-    }
-
     /// Bring the graphs with no open tab in line with the events, which were
     /// `before`. Called inside the edit of the class, with [`Part::Macros`],
     /// so that undo takes it back with the events.
@@ -229,7 +183,7 @@ impl BlueprintEditorPanel {
         let open: HashSet<String> = self
             .subgraphs
             .iter()
-            .filter(|s| self.graph_is_open(&s.id))
+            .filter(|s| self.has_tab(&s.id))
             .map(|s| s.id.clone())
             .collect();
         for subgraph in self.subgraphs.iter_mut().filter(|s| !open.contains(&s.id)) {

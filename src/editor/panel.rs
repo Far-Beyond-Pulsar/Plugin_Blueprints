@@ -274,29 +274,19 @@ impl EditorCanvas {
             .map_err(|error| error.to_string())
             .and_then(|result| result)
     }
-
-    fn on_editor(&mut self, work: crate::ai_tools::EditorWork) -> crate::ai_tools::EditorAnswer {
-        let registered = self.registered.clone();
-        let (editor, window) = (self.editor.clone(), self.window);
-        self.cx
-            .update_window(window, |_, window, cx| {
-                editor.update(cx, |editor, cx| {
-                    if editor.file_loading {
-                        return Err(STILL_LOADING.to_string());
-                    }
-                    if editor.current_class_path != registered {
-                        return Err(rust_i18n::t!("Blueprint.Error.NotLoaded").into_owned());
-                    }
-                    work(editor, window, cx)
-                })
-            })
-            .and_then(|inner| inner)
-            .map_err(|error| error.to_string())
-            .and_then(|result| result)
-    }
 }
 
 impl crate::ai_tools::LiveCanvas for EditorCanvas {
+    fn on_editor(&mut self, work: crate::ai_tools::EditorWork) -> crate::ai_tools::EditorAnswer {
+        let registered = self.registered.clone();
+        self.with_editor(|editor, window, cx| {
+            if editor.current_class_path != registered {
+                return Err(rust_i18n::t!("Blueprint.Error.NotLoaded").into_owned());
+            }
+            work(editor, window, cx)
+        })
+    }
+
     fn read(
         &mut self,
         graph: Option<&str>,
@@ -332,20 +322,10 @@ impl crate::ai_tools::LiveCanvas for EditorCanvas {
     }
 
     fn with_panel(&mut self, work: crate::ai_tools::PanelWork) -> Result<(), String> {
-        let (editor, window) = (self.editor.clone(), self.window);
-        self.cx
-            .update_window(window, |_, window, cx| {
-                editor.update(cx, |editor, cx| {
-                    if editor.file_loading {
-                        return Err(STILL_LOADING.to_string());
-                    }
-                    work(editor, window, cx);
-                    Ok(())
-                })
-            })
-            .and_then(|inner| inner)
-            .map_err(|error| error.to_string())
-            .and_then(|result| result)
+        self.with_editor(|editor, window, cx| {
+            work(editor, window, cx);
+            Ok(())
+        })
     }
 
     fn on_canvas(
