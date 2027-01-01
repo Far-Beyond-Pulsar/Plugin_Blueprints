@@ -5,9 +5,9 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{mpsc, Arc};
 
-use graphy::core::NodeKind;
 use graphy_blueprint::GraphDescription;
 
+use crate::core::subgraph_ref::SubGraphReference;
 use crate::core::types::CompileMode;
 
 /// A node as the person (and the node tools) know it. A node of a macro or
@@ -53,13 +53,10 @@ impl GraphNames {
     ) {
         for (id, node) in &graph.nodes {
             let compiled = format!("{prefix}{id}");
-            let kind = graphy::NodeInstance::new(
-                id.as_str(),
-                node.node_type.as_str(),
-                graphy::Position::zero(),
-            )
-            .kind();
-            if let NodeKind::SubgraphCall(called) = kind {
+            // A graph that no tab holds has its calls as they are saved.
+            if let Some(SubGraphReference { id: called, .. }) =
+                SubGraphReference::decode(&node.node_type, &[])
+            {
                 // A macro that holds itself is refused by the expansion.
                 if let Some(body) = library.get(&called) {
                     if open.insert(called.clone()) {
@@ -346,6 +343,19 @@ mod tests {
         // A short id as a word of the sentence is not that node.
         assert_eq!(names.problem(None, "n is not a number").at, None);
         assert_eq!(names.problem(None, "n: no value").at.unwrap().node, "n");
+    }
+
+    #[test]
+    fn a_node_is_named_however_its_graph_is_called() {
+        let main = graph(&[("c1", "subgraph:collapsed:outer")]);
+        let library = HashMap::from([
+            ("outer".to_owned(), graph(&[("c2", "subgraph:macro:inner")])),
+            ("inner".to_owned(), graph(&[("n", "print")])),
+        ]);
+        let names = GraphNames::of(&main, &library, &HashMap::new());
+        let at = names.get("c1__c2__n").unwrap();
+        assert_eq!(at.node, "n");
+        assert_eq!(at.calls, ["c1", "c2"]);
     }
 
     #[test]
