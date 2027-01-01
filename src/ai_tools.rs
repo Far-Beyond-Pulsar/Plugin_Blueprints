@@ -24,6 +24,9 @@ use crate::io::canvas_doc::{connection_id as edge_id, property_string, property_
 
 mod class_steps;
 mod class_tools;
+mod macro_steps;
+#[cfg(test)]
+mod macro_tests;
 #[cfg(test)]
 mod class_tests;
 pub(crate) use class_tools::{EditorAnswer, EditorWork};

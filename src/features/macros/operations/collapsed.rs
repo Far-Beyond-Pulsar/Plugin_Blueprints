@@ -6,38 +6,43 @@ use graphy::Connection;
 use std::collections::{HashMap, HashSet};
 
 impl GraphCanvasPanel {
-    /// Expand a private collapsed graph back into its containing graph.
+    /// Expand a private collapsed graph back into its containing graph, and
+    /// select what came out.
     pub fn expand_collapsed_node(
         &mut self,
         node_id: String,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(restored) = self.expand_collapsed(node_id, window, cx) {
+            self.canvas
+                .update(cx, |canvas, cx| canvas.select_nodes(restored, cx));
+        }
+    }
+
+    /// Expand the collapsed node `node_id`. Returns the ids of the nodes that
+    /// came out of it; `None` if it is not one that can be expanded.
+    pub(crate) fn expand_collapsed(
+        &mut self,
+        node_id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Vec<String>> {
         let graph = self.graph(cx).clone();
-        let Some(call_node) = graph.nodes.get(&node_id).cloned() else {
-            return;
-        };
-        let Some(graph_id) =
-            SubGraphReference::id_from_definition_id(&call_node.node_type).map(str::to_owned)
-        else {
-            return;
-        };
-        let Some(panel) = self.panel.upgrade() else {
-            return;
-        };
+        let call_node = graph.nodes.get(&node_id).cloned()?;
+        let graph_id =
+            SubGraphReference::id_from_definition_id(&call_node.node_type).map(str::to_owned)?;
+        let panel = self.panel.upgrade()?;
         let this_tab = self.id.clone();
 
         // The collapsed graph's body: its open tab if that still looks like a
         // collapsed graph, otherwise the saved definition.
         let editor = panel.read(cx);
-        let Some(definition) = editor
+        let definition = editor
             .subgraphs
             .iter()
             .find(|d| d.id == graph_id && d.kind == graphy_blueprint::SubGraphKind::Collapsed)
-            .cloned()
-        else {
-            return;
-        };
+            .cloned()?;
         let authored_inner = editor
             .tab_authored_graph(&graph_id, cx)
             .filter(|g| {
@@ -66,7 +71,7 @@ impl GraphCanvasPanel {
                 .map(|n| n.id.clone())
         };
         let (Some(entry_id), Some(exit_id)) = (find("macro_entry"), find("macro_exit")) else {
-            return;
+            return None;
         };
 
         // Wires that crossed the call node's pins, by pin.
@@ -193,10 +198,9 @@ impl GraphCanvasPanel {
             });
             self.apply_system(edit, label, commands, cx);
         } else {
-            let _ = self.apply(label, commands, cx);
+            self.apply(label, commands, cx).ok()?;
         }
-        self.canvas
-            .update(cx, |canvas, cx| canvas.select_nodes(restored, cx));
+        Some(restored)
     }
 
     /// Replace the selected nodes with a single call node backed by a private
@@ -204,16 +208,31 @@ impl GraphCanvasPanel {
     /// explicit graph interface pin, so the parent and nested graphs retain
     /// the same connections.
     pub fn collapse_selected_nodes(&mut self, cx: &mut Context<Self>) {
+        let selected = self.selected_nodes(cx);
+        let graph_id = uuid::Uuid::new_v4().to_string();
+        if let Some(instance_id) = self.collapse_nodes(selected, graph_id, cx) {
+            self.canvas
+                .update(cx, |canvas, cx| canvas.select_nodes([instance_id], cx));
+        }
+    }
+
+    /// Replace `nodes` with a call of a new collapsed graph `graph_id`. Returns
+    /// the id of the call node; `None` if they cannot be collapsed.
+    pub(crate) fn collapse_nodes(
+        &mut self,
+        nodes: Vec<String>,
+        graph_id: String,
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
         use graphy_blueprint::{DataType as AuthoredType, SubGraphPin};
 
         let graph = self.graph(cx).clone();
-        let selected: HashSet<String> = self
-            .selected_nodes(cx)
+        let selected: HashSet<String> = nodes
             .into_iter()
             .filter(|id| graph.nodes.contains_key(id))
             .collect();
         if selected.is_empty() {
-            return;
+            return None;
         }
         let mut moved: Vec<NodeInstance> = selected
             .iter()
@@ -228,7 +247,7 @@ impl GraphCanvasPanel {
                 NodeType::MacroEntry | NodeType::MacroExit
             )
         }) {
-            return;
+            return None;
         }
         let rects: Vec<_> = {
             let canvas = self.canvas.read(cx);
@@ -238,7 +257,7 @@ impl GraphCanvasPanel {
                 .collect()
         };
         if rects.is_empty() {
-            return;
+            return None;
         }
         let min_x = rects.iter().map(|r| r.min.x).fold(f32::INFINITY, f32::min);
         let min_y = rects.iter().map(|r| r.min.y).fold(f32::INFINITY, f32::min);
@@ -250,7 +269,6 @@ impl GraphCanvasPanel {
             .iter()
             .map(|r| r.max.y)
             .fold(f32::NEG_INFINITY, f32::max);
-        let graph_id = uuid::Uuid::new_v4().to_string();
         let graph_name = format!("Collapsed {}", selected.len());
 
         for node in &mut moved {
@@ -311,7 +329,7 @@ impl GraphCanvasPanel {
                     pin_of(&c.target_node, &c.target_pin, false),
                     pin_of(&c.source_node, &c.source_pin, true),
                 ) else {
-                    return;
+                    return None;
                 };
                 let name = format!("{}.{}", source.pin.name, target.pin.name);
                 interface
@@ -344,7 +362,7 @@ impl GraphCanvasPanel {
                     pin_of(&c.source_node, &c.source_pin, true),
                     pin_of(&c.target_node, &c.target_pin, false),
                 ) else {
-                    return;
+                    return None;
                 };
                 let name = format!("{}.{}", source.pin.name, target.pin.name);
                 interface
@@ -423,9 +441,7 @@ impl GraphCanvasPanel {
             },
         };
 
-        let Some(panel) = self.panel.upgrade() else {
-            return;
-        };
+        let panel = self.panel.upgrade()?;
         // One step: the graph follows the class.
         let label = "Blueprint.Undo.CollapseToNode";
         let edit = panel.update(cx, |editor, cx| {
@@ -454,7 +470,6 @@ impl GraphCanvasPanel {
         commands.push(GraphCommand::AddNode(replacement));
         commands.extend(parent_connections.into_iter().map(GraphCommand::Connect));
         self.apply_system(edit, label, commands, cx);
-        self.canvas
-            .update(cx, |canvas, cx| canvas.select_nodes([instance_id], cx));
+        Some(instance_id)
     }
 }
