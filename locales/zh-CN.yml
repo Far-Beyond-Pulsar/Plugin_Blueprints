@@ -442,3 +442,8 @@ Blueprint.Types.BadName: "“%{name}”不是有效名称：请使用字母、�
 Blueprint.Types.Taken: "引擎中已有名为 %{name} 的类型。请换一个名称。"
 Blueprint.Types.Twice: "“%{name}”重复使用。请为每一行指定不同的名称。"
 Blueprint.Types.BadDefault: "字段 \"%{name}\"：%{why}"
+Blueprint.Types.NameInUse: "另一个结构体或枚举已使用名称 %{name}。请换一个名称。"
+Blueprint.Types.NumberTwice: "编号 %{number} 重复使用。"
+Blueprint.Types.NoSuchType: "没有名为 %{name} 的类型。"
+Blueprint.Types.HoldsItself: "结构体不能包含自身，也不能嵌套过深：%{chain}"
+Blueprint.Types.ReservedVariant: "变体不能命名为 Default。"

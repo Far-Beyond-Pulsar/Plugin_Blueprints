@@ -193,7 +193,7 @@ impl EditorPluginEditor for BlueprintEditorPlugin {
         );
         registry.register_fn(
             EditorId::new(features::types::EDITOR_ID),
-            |file_path, window, cx| Ok(features::types::open_editor(file_path, None, window, cx)),
+            |file_path, window, cx| Ok(features::types::open_editor(file_path, None, None, window, cx)),
         );
     }
 }
@@ -347,6 +347,10 @@ pub fn build(p: &mut pulsar_plugins::PluginBuilder) {
     p.add(LANGUAGE);
     // Its canvas and compiler, for graphs in other plugins' files.
     shared_graphs::build(p);
+    // Struct and enum files for the host's `asset_content_*` tools.
+    for registration in features::types::content_registrations(p.origin()) {
+        p.add(registration);
+    }
     #[cfg(feature = "builtin")]
     builtin_provider::build(p);
 }

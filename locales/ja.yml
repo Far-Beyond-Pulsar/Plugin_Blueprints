@@ -442,3 +442,8 @@ Blueprint.Types.BadName: "「%{name}」は名前に使えません。英字で�
 Blueprint.Types.Taken: "%{name} という型はエンジンに既にあります。別の名前を選んでください。"
 Blueprint.Types.Twice: "「%{name}」が重複しています。行ごとに別の名前を付けてください。"
 Blueprint.Types.BadDefault: "フィールド \"%{name}\": %{why}"
+Blueprint.Types.NameInUse: "%{name} という名前の構造体または列挙型がすでにあります。別の名前を選んでください。"
+Blueprint.Types.NumberTwice: "番号 %{number} が重複しています。"
+Blueprint.Types.NoSuchType: "%{name} という型はありません。"
+Blueprint.Types.HoldsItself: "構造体は自分自身を含めたり、深く入れ子にしたりできません: %{chain}"
+Blueprint.Types.ReservedVariant: "バリアント名に Default は使えません。"

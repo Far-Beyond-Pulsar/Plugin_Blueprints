@@ -442,3 +442,8 @@ Blueprint.Types.BadName: "\"%{name}\" não é um nome: use letras, dígitos e _,
 Blueprint.Types.Taken: "O motor já tem um tipo chamado %{name}. Escolha outro nome."
 Blueprint.Types.Twice: "\"%{name}\" é usado duas vezes. Dê a cada linha um nome próprio."
 Blueprint.Types.BadDefault: "Campo \"%{name}\": %{why}"
+Blueprint.Types.NameInUse: "Já existe outra estrutura ou enumeração chamada %{name}. Escolha outro nome."
+Blueprint.Types.NumberTwice: "O número %{number} é usado duas vezes."
+Blueprint.Types.NoSuchType: "Não existe nenhum tipo chamado %{name}."
+Blueprint.Types.HoldsItself: "Uma estrutura não pode conter a si mesma nem aninhar estruturas demais: %{chain}"
+Blueprint.Types.ReservedVariant: "Uma variante não pode se chamar Default."
