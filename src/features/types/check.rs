@@ -241,16 +241,6 @@ pub(crate) fn check_enum(
 
 // ── Numbers ─────────────────────────────────────────────────────────────────
 
-/// A struct's fields, or an enum's variants, as (name, number): a file written
-/// by hand may leave numbers out, and then the position counts.
-pub(crate) fn numbered<'a>(
-    rows: impl Iterator<Item = (&'a str, Option<i64>)>,
-) -> Vec<(String, i64)> {
-    rows.enumerate()
-        .map(|(at, (name, number))| (name.to_owned(), number.unwrap_or(at as i64)))
-        .collect()
-}
-
 /// The first number the file never used: after every one of `used`, and not
 /// below the counter it keeps in `meta`.
 pub(crate) fn next_free(used: impl Iterator<Item = i64>, meta: &Value, counter: &str) -> i64 {
