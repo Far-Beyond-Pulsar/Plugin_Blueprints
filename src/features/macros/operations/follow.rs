@@ -191,12 +191,11 @@ impl BlueprintEditorPanel {
         self.sync_profile_data();
         let subgraphs = self.subgraphs.clone();
 
-        for tab in self.open_tabs.iter_mut() {
-            let own = tab.id == macro_id;
-            if let Some(doc) = tab.pending.as_mut() {
-                let commands = pin_follow_commands(&doc.graph, own, &macro_def, &subgraphs);
-                apply_to_doc(doc, &commands);
-            }
+        for id in self.pending_tabs() {
+            let own = id == macro_id;
+            self.follow_in_pending_tab(&id, edit, |graph| {
+                pin_follow_commands(graph, own, &macro_def, &subgraphs)
+            });
         }
 
         // Deferred: this can be called from within a canvas update (the "Add

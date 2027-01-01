@@ -195,7 +195,8 @@ impl BlueprintEditorPanel {
         true
     }
 
-    /// Deferred: the canvases tell this editor of the change.
+    /// Deferred: the canvases tell this editor of the change. A graph without a
+    /// canvas is changed at once.
     fn step_graphs(&mut self, mut graphs: Vec<GraphStep>, forward: bool, cx: &mut Context<Self>) {
         if !forward {
             graphs.reverse();
@@ -217,6 +218,13 @@ impl BlueprintEditorPanel {
     /// one its tab holds, or the stored definition.
     fn step_without_canvas(&mut self, step: &GraphStep, forward: bool) {
         let apply = |graph: &mut GraphDescription| {
+            let retype = crate::features::events::follow::retype_step(step, graph, forward);
+            if let Some(commands) = retype {
+                for command in commands {
+                    let _ = command.apply(graph);
+                }
+                return;
+            }
             if !forward {
                 step.changes.still_mine(graph).undo(graph);
                 return;

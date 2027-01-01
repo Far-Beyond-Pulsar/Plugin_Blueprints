@@ -311,7 +311,9 @@ fn insert_field(
             "there is no position {at}: the event has {end} fields, counted from 0."
         ));
     }
-    event.fields.insert(at, CustomEventField { name, type_name });
+    event
+        .fields
+        .insert(at, CustomEventField { name, type_name });
     Ok(())
 }
 
@@ -382,6 +384,16 @@ impl BlueprintEditorPanel {
             .collect();
 
         let class = self.trait_event_class_name();
+        // A by-name node of a removed event whose name another event has now
+        // is not broken: it names that one.
+        let taken_again = |node_type: &str| {
+            !node_type.starts_with("custom_event_dispatch:")
+                && after
+                    .events
+                    .iter()
+                    .any(|event| follow::names_event(node_type, &class, event))
+        };
+        let mut rebound = 0;
         let mut broken = Vec::new();
         let mut wires_removed = 0;
         if !touched.is_empty() {
@@ -405,27 +417,28 @@ impl BlueprintEditorPanel {
                     })
                     .collect();
                 nodes.sort_by(|a, b| a.id.cmp(&b.id));
-                broken.extend(nodes.into_iter().map(|node| {
-                    json!({
+                for node in nodes {
+                    if taken_again(&node.node_type) {
+                        rebound += 1;
+                        continue;
+                    }
+                    broken.push(json!({
                         "graph": name,
                         "graph_id": id,
                         "node": node.id,
                         "type": node.node_type,
-                    })
-                }));
+                    }));
+                }
 
                 // On a copy: the graph itself follows once the class has changed.
                 let wires = graph.connections.len();
-                let mut doc = crate::editor::tabs::TabDoc::new(
-                    graph,
-                    AuthoredSidecar::default(),
-                );
-                follow::follow_doc(&mut doc, &before, &after.events, &class);
+                let mut doc = crate::editor::tabs::TabDoc::new(graph, AuthoredSidecar::default());
+                follow::follow_doc(&mut doc, "", &before, &after.events, &class);
                 wires_removed += wires.saturating_sub(doc.graph.connections.len());
             }
         }
 
-        let warnings = after
+        let mut warnings: Vec<String> = after
             .variables
             .iter()
             .filter_map(|variable| {
@@ -442,6 +455,26 @@ impl BlueprintEditorPanel {
                 })
             })
             .collect();
+        if rebound > 0 {
+            warnings.push(format!(
+                "{rebound} node(s) named a removed event whose name another event has now: they \
+                 name that event and have its fields."
+            ));
+        }
+        // Other classes name an event by `<Class>.<Event>`, which is not
+        // followed there.
+        for old in &before {
+            let kept = after.events.iter().find(|new| new.uid == old.uid);
+            if kept.is_some_and(|new| new.name == old.name && new.fields == old.fields) {
+                continue;
+            }
+            let name = blueprint_compiler::qualified_event_name(&class, &old.name);
+            warnings.push(format!(
+                "Nodes of other classes that send or listen to `{name}` are not changed or \
+                 listed here: blueprint_find_uses with by \"node\" and query \"{name}\" \
+                 finds them."
+            ));
+        }
 
         EventChanges {
             before,

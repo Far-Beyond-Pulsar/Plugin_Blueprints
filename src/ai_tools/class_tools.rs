@@ -107,9 +107,10 @@ pub fn blueprint_inspect(component: Option<String>) -> Result<Value> {
 /// vars_save.json at once, before the class is saved; undo writes it back.
 /// Components, traits and the rest of the class are written by blueprint_save.
 /// A new event gets its On node in the main graph. A changed event is followed
-/// by its nodes in every graph of the class; a wire on a field that is renamed,
-/// retyped or removed is removed. The Dispatch and Send nodes of a deleted event
-/// stay, broken, and the answer names them.
+/// by its nodes in every graph of the class; a wire on a field that is renamed or
+/// removed is removed, and a wire on a retyped field stays for the compiler to
+/// check. The Dispatch and Send nodes of a deleted event stay, broken, and the
+/// answer names them. Other classes that send the event are not changed.
 ///
 /// # Arguments
 /// * `steps` - Changes done in order, each an object with one key:
@@ -222,6 +223,7 @@ impl BlueprintEditorPanel {
             self.show_trait_index(&project.index);
         }
         let selected = self.selected_items();
+        let mut closed = Vec::new();
         let edit = self.edit_class(
             "Blueprint.Undo.AiEdit",
             None,
@@ -238,12 +240,17 @@ impl BlueprintEditorPanel {
                 panel.prefab_asset.components = class.prefab.components;
                 let before = std::mem::replace(&mut panel.local_event_defs, class.events);
                 if events_changed {
-                    panel.follow_events_in_closed_graphs(&before);
+                    closed = panel.follow_events_in_closed_graphs(&before);
                 }
                 panel.blueprint_metadata.implemented_trait_ids = traits.implemented_trait_ids;
                 panel.blueprint_metadata.implemented_traits = traits.implemented_traits;
             },
         );
+        if let Some(step) = edit {
+            for done in closed {
+                self.graph_followed(step, done);
+            }
+        }
         if edit.is_some() {
             self.follow_event_changes(&events, edit, cx);
             self.select_items(selected);

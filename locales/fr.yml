@@ -234,7 +234,7 @@ Blueprint.Orphan.RetargetMenu: Réaffecter `%{name}` à
 Blueprint.Orphan.ActionSubtitle: action disparue
 Blueprint.Orphan.ComponentSubtitle: composant disparu
 Blueprint.Event.Gone: "L’événement envoyé par ce nœud n’existe plus"
-Blueprint.Event.GoneDetail: "Un nœud Dispatch envoie un événement personnalisé que la classe n’a plus. Supprimez le nœud ou annulez la suppression de l’événement."
+Blueprint.Event.GoneDetail: "Ce nœud envoie un événement personnalisé que la classe n’a plus. Supprimez le nœud ou annulez la suppression de l’événement."
 Blueprint.Event.GoneSubtitle: "événement absent"
 Blueprint.Orphan.VariableGone: "`%{name}` a disparu"
 Blueprint.Orphan.VariableDetail: Un nœud de lecture ou d'écriture utilise la variable `%{name}`, que la classe n'a plus (supprimée ou renommée). Ajoutez de nouveau la variable ou supprimez le nœud.

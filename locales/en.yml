@@ -234,7 +234,7 @@ Blueprint.Orphan.RetargetMenu: Retarget `%{name}` to
 Blueprint.Orphan.ActionSubtitle: action gone
 Blueprint.Orphan.ComponentSubtitle: component gone
 Blueprint.Event.Gone: "The event this node sends is gone"
-Blueprint.Event.GoneDetail: "A Dispatch node sends a custom event that the class no longer has. Delete the node, or undo the deletion of the event."
+Blueprint.Event.GoneDetail: "This node sends a custom event that the class no longer has. Delete the node, or undo the deletion of the event."
 Blueprint.Event.GoneSubtitle: "event gone"
 Blueprint.Orphan.VariableGone: "`%{name}` is gone"
 Blueprint.Orphan.VariableDetail: A get or set node uses the variable `%{name}`, which the class no longer has (removed or renamed). Add the variable again, or delete the node.

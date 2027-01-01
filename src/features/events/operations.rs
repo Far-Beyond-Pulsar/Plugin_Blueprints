@@ -6,7 +6,8 @@
 use crate::core::graph::{CustomEventField, EventDefinition};
 use crate::core::types::NodeType;
 use crate::editor::panel::BlueprintEditorPanel;
-use crate::features::macros::operations::{apply_to_doc, pin_instance};
+use crate::features::events::follow;
+use crate::features::macros::operations::pin_instance;
 use crate::features::undo::class::Part;
 use crate::features::variables::ClassVariable;
 use gpui::*;
@@ -14,6 +15,20 @@ use graphy::{
     DataType, GraphCommand, GraphDescription, NodeInstance, PinInstance, PinType, Position,
 };
 use uuid::Uuid;
+
+/// Where a new On node goes: the first place down from the usual one that no
+/// node is near, so that two new events do not hide each other.
+fn free_spot(graph: &GraphDescription) -> Position {
+    let mut y = 200.0;
+    while graph
+        .nodes
+        .values()
+        .any(|n| (n.position.x - 200.0).abs() < 250.0 && (n.position.y - y).abs() < 150.0)
+    {
+        y += 200.0;
+    }
+    Position::new(200.0, y)
+}
 
 impl BlueprintEditorPanel {
     // ─── CRUD ──────────────────────────────────────────────────────────────────
@@ -67,6 +82,7 @@ impl BlueprintEditorPanel {
 
     pub fn delete_event_def(&mut self, uid: &str, cx: &mut Context<Self>) -> Option<u64> {
         let selected = self.selected_items();
+        let mut closed = Vec::new();
         let edit = self.edit_class(
             "Blueprint.Undo.RemoveEvent",
             None,
@@ -75,9 +91,14 @@ impl BlueprintEditorPanel {
             |panel| {
                 let before = panel.local_event_defs.clone();
                 Self::drop_event(&mut panel.local_event_defs, &mut panel.class_variables, uid);
-                panel.follow_events_in_closed_graphs(&before);
+                closed = panel.follow_events_in_closed_graphs(&before);
             },
         );
+        if let Some(step) = edit {
+            for done in closed {
+                self.graph_followed(step, done);
+            }
+        }
         self.select_items(selected);
         edit
     }
@@ -100,6 +121,7 @@ impl BlueprintEditorPanel {
     ) -> Option<u64> {
         cx.notify();
         let before = self.local_event_defs.clone();
+        let mut closed = Vec::new();
         let step = self.edit_class(
             "Blueprint.Undo.EditEvent",
             None,
@@ -109,10 +131,15 @@ impl BlueprintEditorPanel {
                 let before = panel.local_event_defs.clone();
                 if let Some(def) = panel.local_event_defs.iter_mut().find(|d| d.uid == uid) {
                     edit(def);
-                    panel.follow_events_in_closed_graphs(&before);
+                    closed = panel.follow_events_in_closed_graphs(&before);
                 }
             },
         );
+        if let Some(step) = step {
+            for done in closed {
+                self.graph_followed(step, done);
+            }
+        }
         self.follow_event_renames(&before, step, cx);
         step
     }
@@ -231,11 +258,8 @@ impl BlueprintEditorPanel {
                 commands
             }
             None => {
-                let mut node = NodeInstance::new(
-                    Uuid::new_v4().to_string(),
-                    on_type,
-                    Position::new(200.0, 200.0),
-                );
+                let mut node =
+                    NodeInstance::new(Uuid::new_v4().to_string(), on_type, free_spot(graph));
                 node.inputs = on_inputs;
                 node.outputs = outputs;
                 node.set_property("event_uid", def.uid.clone());
@@ -295,6 +319,7 @@ impl BlueprintEditorPanel {
     pub(crate) fn event_sync_commands(
         defs: &[EventDefinition],
         graph: &GraphDescription,
+        class: &str,
     ) -> Vec<GraphCommand> {
         let active: Vec<String> = defs.iter().map(|d| d.uid.clone()).collect();
         let mut working = graph.clone();
@@ -312,6 +337,11 @@ impl BlueprintEditorPanel {
                         all.push(command);
                     }
                 }
+            }
+        }
+        for command in follow::by_name_commands(defs, &working, class) {
+            if command.apply(&mut working).is_ok() {
+                all.push(command);
             }
         }
         all.extend(Self::event_cleanup_commands(&working, &active));
@@ -360,14 +390,10 @@ impl BlueprintEditorPanel {
                     canvas.apply_system(edit, "Sync event", commands, cx);
                 });
             });
-        } else if let Some(doc) = self
-            .open_tabs
-            .iter_mut()
-            .find(|tab| tab.id == tab_id)
-            .and_then(|tab| tab.pending.as_mut())
-        {
-            let commands = Self::event_on_node_commands(&def, &doc.graph);
-            apply_to_doc(doc, &commands);
+        } else {
+            self.follow_in_pending_tab(tab_id, edit, |graph| {
+                Self::event_on_node_commands(&def, graph)
+            });
         }
         cx.notify();
     }
@@ -378,19 +404,19 @@ impl BlueprintEditorPanel {
         let defs: Vec<EventDefinition> = self.local_event_defs.clone();
         self.sync_profile_data();
 
-        for tab in self.open_tabs.iter_mut() {
-            if let Some(doc) = tab.pending.as_mut() {
-                let commands = Self::event_sync_commands(&defs, &doc.graph);
-                apply_to_doc(doc, &commands);
-            }
+        let class = self.trait_event_class_name();
+        for id in self.pending_tabs() {
+            self.follow_in_pending_tab(&id, edit, |graph| {
+                Self::event_sync_commands(&defs, graph, &class)
+            });
         }
 
         for (_, canvas) in self.graph_panels.clone() {
-            let defs = defs.clone();
+            let (defs, class) = (defs.clone(), class.clone());
             cx.defer(move |cx| {
                 canvas.update(cx, |canvas, cx| {
                     let commands =
-                        BlueprintEditorPanel::event_sync_commands(&defs, canvas.graph(cx));
+                        BlueprintEditorPanel::event_sync_commands(&defs, canvas.graph(cx), &class);
                     canvas.apply_system(edit, "Sync events", commands, cx);
                     canvas.refresh_presentation(cx);
                 });

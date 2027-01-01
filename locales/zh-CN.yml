@@ -234,7 +234,7 @@ Blueprint.Orphan.RetargetMenu: 将 `%{name}` 重新指向
 Blueprint.Orphan.ActionSubtitle: 操作已丢失
 Blueprint.Orphan.ComponentSubtitle: 组件已丢失
 Blueprint.Event.Gone: "此节点发送的事件已不存在"
-Blueprint.Event.GoneDetail: "Dispatch 节点发送的自定义事件在该类中已不存在。请删除该节点，或撤销事件的删除。"
+Blueprint.Event.GoneDetail: "此节点发送的自定义事件在该类中已不存在。请删除该节点，或撤销事件的删除。"
 Blueprint.Event.GoneSubtitle: "事件缺失"
 Blueprint.Orphan.VariableGone: "`%{name}` 已不存在"
 Blueprint.Orphan.VariableDetail: "某个读取或写入节点使用变量 `%{name}`，但该类已没有它（已删除或重命名）。请重新添加该变量，或删除该节点。"

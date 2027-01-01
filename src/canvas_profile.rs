@@ -103,10 +103,25 @@ fn orphan_of(
 }
 
 /// Whether `node` sends a deleted event, once the class has been read.
-fn lost_dispatch(data: &SharedProfileData, node: &NodeInstance) -> bool {
+fn sends_lost_event(data: &SharedProfileData, node: &NodeInstance) -> bool {
     let data = data.read().unwrap_or_else(|e| e.into_inner());
-    data.families_loaded
-        && crate::features::events::follow::dispatches_a_lost_event(node, &data.event_names)
+    if !data.families_loaded {
+        return false;
+    }
+    let class = data
+        .class_dir
+        .as_deref()
+        .and_then(crate::features::class_dirs::class_name_of)
+        .unwrap_or_default();
+    crate::features::events::follow::sends_a_lost_event(&node.node_type, &data.event_names, &class)
+}
+
+/// The look of a node whose event is gone.
+fn mark_event_gone(p: &mut NodePresentation) {
+    p.accent = rgba(0xf5, 0x9e, 0x0b, 1.0);
+    p.icon = Some('⚠');
+    p.subtitle = Some(rust_i18n::t!("Blueprint.Event.GoneSubtitle").to_string());
+    p.min_width = 240.0;
 }
 
 /// Blueprint's pin type judgement, on the canvas document's pin types.
@@ -266,13 +281,10 @@ impl Presenter for BlueprintPresenter {
                 rgba(0x00, 0xa8, 0xe8, 1.0),
             );
             p.icon = Some('📡');
-            if lost_dispatch(&self.data, node) {
+            if sends_lost_event(&self.data, node) {
                 // The uid says nothing, so the title names no event.
                 p.title = "Dispatch".into();
-                p.accent = rgba(0xf5, 0x9e, 0x0b, 1.0);
-                p.icon = Some('⚠');
-                p.subtitle = Some(rust_i18n::t!("Blueprint.Event.GoneSubtitle").to_string());
-                p.min_width = 240.0;
+                mark_event_gone(&mut p);
             }
             p
         } else if let Some(uid) = ty.strip_prefix("custom_event:") {
@@ -315,6 +327,9 @@ impl Presenter for BlueprintPresenter {
             };
             let mut p = NodePresentation::card(title, accent);
             p.icon = Some(if is_event { '📡' } else { '📨' });
+            if sends_lost_event(&self.data, node) {
+                mark_event_gone(&mut p);
+            }
             p
         } else if ty.starts_with(blueprint_compiler::ASSET_CALL_PREFIX) {
             // Titled as the asset names it now; while that is not read, or is

@@ -397,7 +397,15 @@ impl GraphCanvasPanel {
     /// Takes back, or makes again, what followed an edit of the class.
     pub(crate) fn step_system(&mut self, step: &GraphStep, forward: bool, cx: &mut Context<Self>) {
         self.canvas.update(cx, |canvas, cx| {
-            if !forward {
+            // A renamed node is put back as it is now, so that what was wired
+            // to it since stays.
+            let retype =
+                crate::features::events::follow::retype_step(step, canvas.graph(), forward);
+            if let Some(commands) = retype {
+                if let Err(why) = canvas.redo_commands(&commands, cx) {
+                    tracing::warn!("the graph could not follow a rename: {why}");
+                }
+            } else if !forward {
                 // The class is undone from any tab: this graph may have been
                 // edited since.
                 let own = step.changes.still_mine(canvas.graph());
