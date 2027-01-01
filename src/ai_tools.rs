@@ -33,15 +33,15 @@ mod graphs;
 pub(crate) use graphs::{CanvasRead, GraphRef};
 
 mod class_steps;
-mod class_tools;
-mod macro_steps;
-#[cfg(test)]
-mod macro_tests;
 #[cfg(test)]
 mod class_tests;
+mod class_tools;
 mod event_steps;
 #[cfg(test)]
 mod event_tests;
+mod macro_steps;
+#[cfg(test)]
+mod macro_tests;
 mod trait_steps;
 #[cfg(test)]
 mod trait_tests;

@@ -40,7 +40,9 @@ fn edit_on_canvas(graph: Option<String>, work: NodeWork) -> Result<Value> {
         )
     })?;
     let (key, route) = live_route()?;
-    let answer = ask(&route, move |canvas| canvas.on_canvas(graph.as_deref(), work))?;
+    let answer = ask(&route, move |canvas| {
+        canvas.on_canvas(graph.as_deref(), work)
+    })?;
     let mut guard = state()
         .lock()
         .map_err(|_| anyhow!("AI session state lock poisoned"))?;
@@ -246,11 +248,14 @@ pub fn blueprint_add_node(
         .into_iter()
         .map(|(key, value)| (key, property_value(&value)))
         .collect();
-    edit_on_canvas(graph, NodeWork::new(move |canvas, cx| {
-        let at = Position::new(x, y);
-        let id = canvas.place_node(&definition_id, at, None, properties, cx)?;
-        node_answer(canvas.graph(cx), &id)
-    }))
+    edit_on_canvas(
+        graph,
+        NodeWork::new(move |canvas, cx| {
+            let at = Position::new(x, y);
+            let id = canvas.place_node(&definition_id, at, None, properties, cx)?;
+            node_answer(canvas.graph(cx), &id)
+        }),
+    )
 }
 
 /// Whether `id` is an input event node of the Blueprint the call is for.
@@ -284,10 +289,13 @@ pub(super) fn update_event_node(
         .into_iter()
         .map(|(key, value)| (key, property_value(&value)))
         .collect();
-    edit_on_canvas(graph, NodeWork::new(move |canvas, cx| {
-        canvas.edit_event_node(&id, changes, Some((x, y)), cx)?;
-        node_answer(canvas.graph(cx), &id)
-    }))
+    edit_on_canvas(
+        graph,
+        NodeWork::new(move |canvas, cx| {
+            canvas.edit_event_node(&id, changes, Some((x, y)), cx)?;
+            node_answer(canvas.graph(cx), &id)
+        }),
+    )
 }
 
 /// Change the text or the colour of a comment box. One undo step.

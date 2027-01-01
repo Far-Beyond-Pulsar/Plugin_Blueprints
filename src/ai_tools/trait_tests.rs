@@ -459,9 +459,9 @@ fn the_handed_over_undo_takes_back_a_trait_change(cx: &mut TestAppContext) {
     use plugin_editor_api::UndoStep::{Redo, Undo};
     let project = Project::new(cx, "handed", BlueprintAsset::new());
     let service = plugin_editor_api::UndoService::new();
-    project.panel.update(cx, |panel, cx| {
-        panel.set_undo_service(service.clone(), cx)
-    });
+    project
+        .panel
+        .update(cx, |panel, cx| panel.set_undo_service(service.clone(), cx));
     cx.run_until_parked();
     let handed = service
         .editor(project.panel.entity_id())
