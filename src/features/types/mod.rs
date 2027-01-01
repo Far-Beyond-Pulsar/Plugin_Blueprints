@@ -3,6 +3,8 @@
 //! for a compile. What a script makes of them is the compiler's
 //! (`blueprint_compiler::user_types`).
 
+mod check;
+mod contents;
 mod editor;
 mod nodes;
 
@@ -16,6 +18,7 @@ use serde::de::DeserializeOwned;
 use serde_json::json;
 use ui_types_common::{EnumAsset, StructAsset};
 
+pub(crate) use contents::registrations as content_registrations;
 pub use editor::TypeEditor;
 pub use nodes::node_definitions;
 
@@ -63,7 +66,12 @@ pub(crate) fn name_from_file(path: &Path) -> String {
 /// Read one asset. Blocks.
 pub(crate) fn read_asset<T: DeserializeOwned>(path: &Path) -> Result<T, String> {
     let bytes = engine_fs::virtual_fs::read_file(path).map_err(|e| e.to_string())?;
-    let mut value: serde_json::Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    parse_asset(&bytes, path)
+}
+
+/// The asset `bytes` hold, as the file at `path`.
+pub(crate) fn parse_asset<T: DeserializeOwned>(bytes: &[u8], path: &Path) -> Result<T, String> {
+    let mut value: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
     if let Some(object) = value.as_object_mut() {
         let unnamed = object
             .get("name")
@@ -79,6 +87,13 @@ pub(crate) fn read_asset<T: DeserializeOwned>(path: &Path) -> Result<T, String> 
 /// Every struct and enum of the project. Walks the project: not for the UI
 /// thread.
 pub fn load_project_types(project_root: &Path) -> TypeAssets {
+    load_types_except(project_root, None)
+}
+
+/// [`load_project_types`] without the file at `except`: the other types, for a
+/// check of that file's contents.
+pub(crate) fn load_types_except(project_root: &Path, except: Option<&Path>) -> TypeAssets {
+    let except = except.map(comparable);
     let mut out = TypeAssets::default();
     engine_fs::virtual_fs::mount_project(project_root);
     let manifest = match engine_fs::virtual_fs::manifest(project_root) {
@@ -98,6 +113,9 @@ pub fn load_project_types(project_root: &Path) -> TypeAssets {
     files.sort();
     for relative in files {
         let path = project_root.join(&relative);
+        if except.as_deref() == Some(comparable(&path).as_str()) {
+            continue;
+        }
         let read = if relative.ends_with(STRUCT_SUFFIX) {
             read_asset(&path).map(|asset| out.structs.push(asset))
         } else {
@@ -108,6 +126,17 @@ pub fn load_project_types(project_root: &Path) -> TypeAssets {
         }
     }
     out
+}
+
+/// One spelling of a path of this project, to tell whether two name one file.
+fn comparable(path: &Path) -> String {
+    let path = engine_fs::project_path::strip_verbatim(path.to_path_buf());
+    let text = path.to_string_lossy().replace('\\', "/");
+    if cfg!(windows) {
+        text.to_ascii_lowercase()
+    } else {
+        text
+    }
 }
 
 /// Whether compiling `graph` with `variables` needs the project's types read.
@@ -218,13 +247,20 @@ pub(crate) fn file_types() -> Vec<FileTypeDefinition> {
 pub(crate) fn open_editor(
     file_path: std::path::PathBuf,
     project_root: Option<std::path::PathBuf>,
+    undo: Option<&UndoService>,
     window: &mut gpui::Window,
     cx: &mut gpui::App,
 ) -> std::sync::Arc<dyn ui::dock::PanelView> {
     use gpui::AppContext as _;
     let project_root =
         project_root.or_else(|| crate::features::class_dirs::project_root_of(&file_path));
-    std::sync::Arc::new(cx.new(|cx| TypeEditor::open(file_path, project_root, window, cx)))
+    std::sync::Arc::new(cx.new(|cx| {
+        let mut editor = TypeEditor::open(file_path, project_root, window, cx);
+        if let Some(undo) = undo {
+            editor.hand_over(undo, cx);
+        }
+        editor
+    }))
 }
 
 pub(crate) fn editor_metadata() -> EditorMetadata {

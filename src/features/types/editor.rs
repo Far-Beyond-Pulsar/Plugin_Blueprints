@@ -4,9 +4,11 @@
 //! stay with them.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use blueprint_compiler::user_types::UserTypes;
 use gpui::{prelude::*, *};
+use plugin_editor_api::{DocumentId, OpenContents, OpenContentsState, UndoService};
 use rust_i18n::t;
 use ui::{
     button::{Button, ButtonVariants},
@@ -18,19 +20,17 @@ use ui::{
 use ui_common::document_io::Seen;
 use ui_common::{chrome, document_io, tokens};
 use ui_types_common::{
-    validate_name, EnumAsset, EnumVariant, StructAsset, StructField, TypeKind, TypeRef,
-    VariantPayload, Visibility,
+    EnumAsset, EnumVariant, StructAsset, StructField, TypeKind, TypeRef, VariantPayload, Visibility,
 };
 
-use super::{load_project_types, read_asset, ENUM_SUFFIX};
+use super::check::{
+    check_enum, check_struct, next_free, type_name, Refusal, Why, NEXT_SLOT, NEXT_VALUE,
+    SCHEMA_VERSION,
+};
+use super::{load_project_types, load_types_except, parse_asset, read_asset, ENUM_SUFFIX};
 
 /// The types every project has; its own structs and enums follow them.
 const BUILTIN_TYPES: [&str; 6] = ["bool", "i64", "f64", "String", "Entity", "Vec3"];
-
-/// The counter in `meta` that keeps a removed variant's number unused.
-const NEXT_VALUE: &str = "nextValue";
-/// The same for the slots of removed fields.
-const NEXT_SLOT: &str = "nextSlot";
 
 type TypeDropdown = Entity<DropdownState<Vec<SharedString>>>;
 
@@ -44,6 +44,21 @@ struct Row {
     default: Entity<InputState>,
     /// The field's slot, or the variant's number.
     number: i64,
+    /// Kept as the file had them: the form does not show them.
+    doc: Option<String>,
+    visibility: Visibility,
+}
+
+/// A [`Row`] as text.
+#[derive(Default)]
+struct RowData {
+    name: String,
+    /// Structs only.
+    field_type: String,
+    default: String,
+    number: i64,
+    doc: Option<String>,
+    visibility: Visibility,
 }
 
 /// What is saved, and the other types a field can have.
@@ -52,8 +67,8 @@ struct Document {
     name: String,
     description: Option<String>,
     meta: serde_json::Value,
-    /// (name, type, default, slot) or (name, "", "", number).
-    rows: Vec<(String, String, String, i64)>,
+    visibility: Visibility,
+    rows: Vec<RowData>,
     types: Vec<String>,
     /// What field defaults are checked against.
     user_types: UserTypes,
@@ -66,6 +81,7 @@ pub struct TypeEditor {
     name: Entity<InputState>,
     description: Option<String>,
     meta: serde_json::Value,
+    visibility: Visibility,
     rows: Vec<Row>,
     types: Vec<String>,
     user_types: UserTypes,
@@ -81,6 +97,13 @@ pub struct TypeEditor {
     me: WeakEntity<Self>,
     /// Counts changes, to tell whether any were made while a save ran.
     edits: u64,
+    /// Edits the person made that are not saved. This editor has no undo, so a
+    /// tool does not replace over them.
+    typed: bool,
+    /// The window it was last drawn in, which new inputs are made in.
+    window: AnyWindowHandle,
+    /// This editor as tools reach it, once handed over ([`Self::hand_over`]).
+    open: Option<Arc<dyn OpenContents>>,
 }
 
 impl TypeEditor {
@@ -98,6 +121,7 @@ impl TypeEditor {
             name: input("", "Blueprint.Types.Name", window, cx),
             description: None,
             meta: serde_json::Value::Null,
+            visibility: Visibility::Public,
             rows: Vec::new(),
             types: Vec::new(),
             user_types: UserTypes::default(),
@@ -110,6 +134,9 @@ impl TypeEditor {
             seen: Seen::default(),
             me: cx.weak_entity(),
             edits: 0,
+            typed: false,
+            window: window.window_handle(),
+            open: None,
         };
         let seen = editor.seen.clone();
         editor.loading = Some(document_io::read_in(
@@ -133,30 +160,33 @@ impl TypeEditor {
     ) {
         self.loading = None;
         match read {
-            Ok(document) => {
-                self.name = input(&document.name, "Blueprint.Types.Name", window, cx);
-                self.description = document.description;
-                self.meta = document.meta;
-                self.types = document.types;
-                self.user_types = document.user_types;
-                for (name, field_type, default, number) in document.rows {
-                    self.push_row(&name, &field_type, &default, number, window, cx);
-                }
-            }
+            Ok(document) => self.show(document, window, cx),
             Err(error) => self.load_error = Some(error),
         }
         cx.notify();
     }
 
-    fn push_row(
-        &mut self,
-        name: &str,
-        field_type: &str,
-        default: &str,
-        number: i64,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    /// Put `document` in the form.
+    fn show(&mut self, document: Document, window: &mut Window, cx: &mut Context<Self>) {
+        let focused = self.focus_handle.contains_focused(window, cx);
+        self.name = input(&document.name, "Blueprint.Types.Name", window, cx);
+        self.description = document.description;
+        self.meta = document.meta;
+        self.visibility = document.visibility;
+        self.types = document.types;
+        self.user_types = document.user_types;
+        self.rows.clear();
+        for row in document.rows {
+            self.push_row(row, window, cx);
+        }
+        // The input that had the keys may be gone.
+        if focused {
+            self.focus_handle.focus(window, cx);
+        }
+    }
+
+    fn push_row(&mut self, data: RowData, window: &mut Window, cx: &mut Context<Self>) {
+        let field_type = data.field_type.as_str();
         let field_type = (self.kind == TypeKind::Struct).then(|| {
             let mut items: Vec<SharedString> =
                 self.types.iter().map(|t| t.clone().into()).collect();
@@ -182,37 +212,57 @@ impl TypeEditor {
         self.next_row += 1;
         self.rows.push(Row {
             id,
-            name: input(name, "Blueprint.Types.Name", window, cx),
+            name: input(&data.name, "Blueprint.Types.Name", window, cx),
             field_type,
-            default: input(default, "Blueprint.Types.Default", window, cx),
-            number,
+            default: input(&data.default, "Blueprint.Types.Default", window, cx),
+            number: data.number,
+            doc: data.doc,
+            visibility: data.visibility,
         });
+    }
+
+    fn counter(&self) -> &'static str {
+        if self.kind == TypeKind::Struct {
+            NEXT_SLOT
+        } else {
+            NEXT_VALUE
+        }
+    }
+
+    /// Note in `meta` that no number below `next` is free.
+    fn use_numbers_below(&mut self, next: i64) {
+        let counter = self.counter();
+        if !self.meta.is_object() {
+            self.meta = serde_json::Value::Object(Default::default());
+        }
+        self.meta[counter] = serde_json::json!(next);
     }
 
     /// The next slot or number: never one a removed row had.
     fn next_number(&mut self) -> i64 {
-        let key = if self.kind == TypeKind::Struct {
-            NEXT_SLOT
-        } else {
-            NEXT_VALUE
-        };
-        let used = self.rows.iter().map(|r| r.number + 1).max().unwrap_or(0);
-        let next = used.max(self.meta.get(key).and_then(|v| v.as_i64()).unwrap_or(0));
-        if !self.meta.is_object() {
-            self.meta = serde_json::Value::Object(Default::default());
-        }
-        self.meta[key] = serde_json::json!(next + 1);
+        let used = self.rows.iter().map(|r| r.number);
+        let next = next_free(used, &self.meta, self.counter());
+        self.use_numbers_below(next + 1);
         next
     }
 
     fn add_row(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let number = self.next_number();
         let field_type = self.types.get(1).cloned().unwrap_or_default();
-        self.push_row("", &field_type, "", number, window, cx);
+        let row = RowData {
+            field_type,
+            number,
+            ..Default::default()
+        };
+        self.push_row(row, window, cx);
         self.changed(cx);
     }
 
     fn remove_row(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        // Its number stays used, also when it was the last one.
+        let used = self.rows.iter().map(|r| r.number);
+        let next = next_free(used, &self.meta, self.counter());
+        self.use_numbers_below(next);
         self.rows.retain(|row| row.id != id);
         self.focus_handle.focus(window, cx);
         self.changed(cx);
@@ -221,6 +271,7 @@ impl TypeEditor {
     fn changed(&mut self, cx: &mut Context<Self>) {
         self.edits += 1;
         self.dirty = true;
+        self.typed = true;
         self.save_error = None;
         cx.notify();
     }
@@ -232,6 +283,7 @@ impl TypeEditor {
             name: text(&self.name),
             description: self.description.clone(),
             meta: self.meta.clone(),
+            visibility: self.visibility,
             rows: self
                 .rows
                 .iter()
@@ -242,7 +294,14 @@ impl TypeEditor {
                         .and_then(|d| d.read(cx).selected_value())
                         .map(|t| t.to_string())
                         .unwrap_or_default();
-                    (text(&row.name), field_type, text(&row.default), row.number)
+                    RowData {
+                        name: text(&row.name),
+                        field_type,
+                        default: text(&row.default),
+                        number: row.number,
+                        doc: row.doc.clone(),
+                        visibility: row.visibility,
+                    }
                 })
                 .collect(),
             types: Vec::new(),
@@ -281,12 +340,102 @@ impl TypeEditor {
             move |editor, result, cx| {
                 match result {
                     // What was typed meanwhile is not in the file.
-                    Ok(()) => editor.dirty = editor.edits != edits,
+                    Ok(()) => {
+                        editor.dirty = editor.edits != edits;
+                        editor.typed &= editor.dirty;
+                    }
                     Err(error) => editor.save_error = Some(error.clone()),
                 }
                 cx.notify();
             },
         )
+    }
+
+    /// Hand this editor to tools ([`UndoService::register_contents`]). It has
+    /// no undo, so it adopts no history.
+    pub(crate) fn hand_over(&mut self, service: &UndoService, cx: &mut Context<Self>) {
+        let open = self.open.get_or_insert_with(|| {
+            Arc::new(Handle {
+                editor: cx.weak_entity(),
+            })
+        });
+        service.register_contents(&DocumentId::for_path(&self.file_path), open);
+    }
+
+    /// The text a save would write.
+    fn contents(&self, cx: &App) -> Result<String, String> {
+        if self.loading.is_some() {
+            return Err("the editor is still reading the file; try again".to_owned());
+        }
+        if let Some(error) = &self.load_error {
+            return Err(format!("the editor could not read the file: {error}"));
+        }
+        let document = self.document(cx);
+        match document.kind {
+            TypeKind::Enum => serde_json::to_string_pretty(&enum_asset(document)),
+            _ => serde_json::to_string_pretty(&struct_asset(document)),
+        }
+        .map_err(|error| error.to_string())
+    }
+
+    /// Put `contents` in place of the form's, unsaved, if it still holds
+    /// `expected` and nothing of the person's would be lost.
+    fn replace_contents(
+        &mut self,
+        expected: &str,
+        contents: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        if self.contents(cx)? != expected {
+            return Err("the file has changed in its editor since it was read".to_owned());
+        }
+        if self.typed {
+            return Err(
+                "the file has unsaved changes in its editor, which has no undo: ask the person to save it or close it, then read it again"
+                    .to_owned(),
+            );
+        }
+        let bytes = contents.as_bytes();
+        let types = self.types.clone();
+        let user_types = self.user_types.clone();
+        let document = match self.kind {
+            TypeKind::Enum => shown_enum(parse_asset(bytes, &self.file_path)?, types, user_types)?,
+            _ => shown_struct(parse_asset(bytes, &self.file_path)?, types, user_types),
+        };
+        self.show(document, window, cx);
+        self.dirty = true;
+        self.save_error = None;
+        cx.notify();
+        Ok(())
+    }
+}
+
+/// A type editor handed to tools.
+struct Handle {
+    editor: WeakEntity<TypeEditor>,
+}
+
+impl OpenContents for Handle {
+    fn state(&self, cx: &mut App) -> Result<OpenContentsState, String> {
+        let editor = self.editor.upgrade().ok_or("the editor has closed")?;
+        let editor = editor.read(cx);
+        Ok(OpenContentsState {
+            text: editor.contents(cx)?,
+            unsaved: editor.dirty,
+        })
+    }
+
+    fn replace(&self, expected: &str, contents: &str, cx: &mut App) -> Result<(), String> {
+        let editor = self.editor.upgrade().ok_or("the editor has closed")?;
+        let window = editor.read(cx).window;
+        window
+            .update(cx, |_, window, cx| {
+                editor.update(cx, |editor, cx| {
+                    editor.replace_contents(expected, contents, window, cx)
+                })
+            })
+            .map_err(|_| "show the editor's tab, then try again".to_owned())?
     }
 }
 
@@ -330,63 +479,129 @@ fn read_document(path: &Path, project_root: Option<&Path>) -> Result<Document, S
         types.extend(assets.enums.iter().map(|e| e.name.clone()));
         user_types = assets.user_types().0;
     }
-    let kind = kind_of(path);
-    if kind == TypeKind::Enum {
-        let asset: EnumAsset = read_asset(path)?;
-        if asset
-            .variants
-            .iter()
-            .any(|v| !matches!(v.payload, VariantPayload::Unit))
-        {
-            return Err(t!("Blueprint.Types.Payloads").to_string());
-        }
-        return Ok(Document {
-            kind,
-            rows: asset
-                .variants
-                .iter()
-                .enumerate()
-                .map(|(at, v)| {
-                    let number = v.value.unwrap_or(at as i64);
-                    (v.name.clone(), String::new(), String::new(), number)
-                })
-                .collect(),
-            name: asset.name,
-            description: asset.description,
-            meta: asset.meta,
-            types,
-            user_types,
-        });
+    if kind_of(path) == TypeKind::Enum {
+        shown_enum(read_asset(path)?, types, user_types)
+    } else {
+        Ok(shown_struct(read_asset(path)?, types, user_types))
     }
-    let asset: StructAsset = read_asset(path)?;
-    types.retain(|name| *name != asset.name);
+}
+
+/// An enum as the form shows it.
+fn shown_enum(
+    asset: EnumAsset,
+    types: Vec<String>,
+    user_types: UserTypes,
+) -> Result<Document, String> {
+    if asset
+        .variants
+        .iter()
+        .any(|v| !matches!(v.payload, VariantPayload::Unit))
+    {
+        return Err(t!("Blueprint.Types.Payloads").to_string());
+    }
     Ok(Document {
-        kind,
+        kind: TypeKind::Enum,
         rows: asset
-            .fields
-            .iter()
+            .variants
+            .into_iter()
             .enumerate()
-            .map(|(at, f)| {
-                let field_type = match &f.type_ref {
-                    TypeRef::Primitive { name } => name.clone(),
-                    TypeRef::Path { path } => path.clone(),
-                    TypeRef::AliasRef { alias } => alias.clone(),
-                };
-                let default = match &f.default {
-                    None => String::new(),
-                    Some(serde_json::Value::String(s)) => s.clone(),
-                    Some(other) => other.to_string(),
-                };
-                let slot = f.slot.map_or(at as i64, i64::from);
-                (f.name.clone(), field_type, default, slot)
+            .map(|(at, v)| RowData {
+                name: v.name,
+                number: v.value.unwrap_or(at as i64),
+                doc: v.doc,
+                ..Default::default()
             })
             .collect(),
         name: asset.name,
         description: asset.description,
         meta: asset.meta,
+        visibility: asset.visibility,
         types,
         user_types,
     })
+}
+
+/// A struct as the form shows it. It is not offered as its own fields' type.
+fn shown_struct(asset: StructAsset, mut types: Vec<String>, user_types: UserTypes) -> Document {
+    types.retain(|name| *name != asset.name);
+    Document {
+        kind: TypeKind::Struct,
+        rows: asset
+            .fields
+            .into_iter()
+            .enumerate()
+            .map(|(at, f)| RowData {
+                field_type: type_name(&f.type_ref).to_owned(),
+                default: match f.default {
+                    None => String::new(),
+                    Some(serde_json::Value::String(s)) => s,
+                    Some(other) => other.to_string(),
+                },
+                number: f.slot.map_or(at as i64, i64::from),
+                name: f.name,
+                doc: f.doc,
+                visibility: f.visibility,
+            })
+            .collect(),
+        name: asset.name,
+        description: asset.description,
+        meta: asset.meta,
+        visibility: asset.visibility,
+        types,
+        user_types,
+    }
+}
+
+/// The enum a save writes.
+fn enum_asset(document: Document) -> EnumAsset {
+    EnumAsset {
+        schema_version: SCHEMA_VERSION as u32,
+        type_kind: TypeKind::Enum,
+        display_name: document.name.clone(),
+        name: document.name,
+        description: document.description,
+        variants: document
+            .rows
+            .into_iter()
+            .map(|row| EnumVariant {
+                name: row.name,
+                value: Some(row.number),
+                payload: VariantPayload::Unit,
+                doc: row.doc,
+            })
+            .collect(),
+        visibility: document.visibility,
+        meta: document.meta,
+    }
+}
+
+/// The struct a save writes.
+fn struct_asset(document: Document) -> StructAsset {
+    StructAsset {
+        schema_version: SCHEMA_VERSION as u32,
+        type_kind: TypeKind::Struct,
+        display_name: document.name.clone(),
+        name: document.name,
+        description: document.description,
+        fields: document
+            .rows
+            .into_iter()
+            .map(|row| StructField {
+                name: row.name,
+                type_ref: if ui_types_common::PRIMITIVES.contains(&row.field_type.as_str()) {
+                    TypeRef::primitive(row.field_type)
+                } else {
+                    TypeRef::path(row.field_type)
+                },
+                visibility: row.visibility,
+                doc: row.doc,
+                default: (!row.default.is_empty()).then(|| serde_json::Value::String(row.default)),
+                slot: u32::try_from(row.number).ok(),
+            })
+            .collect(),
+        visibility: document.visibility,
+        meta: document.meta,
+    }
 }
 
 /// Why a field's default does not fit its type, as the form shows it.
@@ -398,79 +613,62 @@ fn default_problem(types: &UserTypes, field_type: &str, default: &str) -> Option
     types.check_default(field_type, &default).err()
 }
 
+/// Why contents are refused, as the form says it.
+fn shown_refusal(refusal: Refusal, document_rows: &[String]) -> String {
+    // The row the refusal names: `fields[2].default` is the third.
+    let row = refusal
+        .at
+        .split_once('[')
+        .and_then(|(_, rest)| rest.split_once(']'))
+        .and_then(|(index, _)| index.parse::<usize>().ok())
+        .and_then(|index| document_rows.get(index))
+        .map_or("", String::as_str);
+    match refusal.why {
+        Why::BadName(name) => t!("Blueprint.Types.BadName", name = name),
+        Why::EngineType(name) => t!("Blueprint.Types.Taken", name = name),
+        Why::NameInUse(name) => t!("Blueprint.Types.NameInUse", name = name),
+        Why::Twice(name) => t!("Blueprint.Types.Twice", name = name),
+        Why::NumberTwice(number) => t!("Blueprint.Types.NumberTwice", number = number),
+        Why::NoSuchType(name) => t!("Blueprint.Types.NoSuchType", name = name),
+        Why::HoldsItself(chain) => t!("Blueprint.Types.HoldsItself", chain = chain),
+        Why::BadDefault { name, why } => {
+            t!("Blueprint.Types.BadDefault", name = name, why = why)
+        }
+        Why::ReservedVariant => t!("Blueprint.Types.ReservedVariant"),
+        Why::Payload => t!("Blueprint.Types.Payloads"),
+        // Only a caller that chooses numbers gets this; the form does not.
+        Why::Number(why) => return format!("{row}: {why}"),
+    }
+    .to_string()
+}
+
 /// Check the form and write the file. Blocks.
 fn write_document(
     path: &Path,
     document: Document,
     project_root: Option<&Path>,
 ) -> Result<(), String> {
-    let invalid = |name: &str| t!("Blueprint.Types.BadName", name = name).to_string();
-    validate_name(&document.name).map_err(|_| invalid(&document.name))?;
-    if blueprint_compiler::script_type(&document.name).is_some() {
-        return Err(t!("Blueprint.Types.Taken", name = document.name).to_string());
-    }
-    for (at, (name, ..)) in document.rows.iter().enumerate() {
-        validate_name(name).map_err(|_| invalid(name))?;
-        if document.rows[..at].iter().any(|(other, ..)| other == name) {
-            return Err(t!("Blueprint.Types.Twice", name = name).to_string());
-        }
-    }
-    if document.kind == TypeKind::Struct {
-        // Read again: another type may have changed since this one was opened.
-        let types = project_root
-            .map(|root| load_project_types(root).user_types().0)
-            .unwrap_or_default();
-        for (name, field_type, default, _) in &document.rows {
-            if let Some(why) = default_problem(&types, field_type, default) {
-                return Err(t!("Blueprint.Types.BadDefault", name = name, why = why).to_string());
-            }
-        }
-    }
+    engine_fs::format_version::check_replaced_json(path, "schemaVersion", SCHEMA_VERSION)
+        .map_err(|error| error.to_string())?;
+    // Read again: another type may have changed since this one was opened.
+    let others = project_root
+        .map(|root| load_types_except(root, Some(path)))
+        .unwrap_or_default();
+    let rows: Vec<String> = document.rows.iter().map(|row| row.name.clone()).collect();
+    let refused = |refusal| shown_refusal(refusal, &rows);
     let bytes = match document.kind {
-        TypeKind::Enum => serde_json::to_vec_pretty(&EnumAsset {
-            schema_version: 1,
-            type_kind: TypeKind::Enum,
-            display_name: document.name.clone(),
-            name: document.name,
-            description: document.description,
-            variants: document
-                .rows
-                .into_iter()
-                .map(|(name, _, _, number)| EnumVariant {
-                    name,
-                    value: Some(number),
-                    payload: VariantPayload::Unit,
-                    doc: None,
-                })
-                .collect(),
-            visibility: Visibility::Public,
-            meta: document.meta,
-        }),
-        _ => serde_json::to_vec_pretty(&StructAsset {
-            schema_version: 1,
-            type_kind: TypeKind::Struct,
-            display_name: document.name.clone(),
-            name: document.name,
-            description: document.description,
-            fields: document
-                .rows
-                .into_iter()
-                .map(|(name, field_type, default, slot)| StructField {
-                    name,
-                    type_ref: if ui_types_common::PRIMITIVES.contains(&field_type.as_str()) {
-                        TypeRef::primitive(field_type)
-                    } else {
-                        TypeRef::path(field_type)
-                    },
-                    visibility: Visibility::Public,
-                    doc: None,
-                    default: (!default.is_empty()).then(|| serde_json::Value::String(default)),
-                    slot: u32::try_from(slot).ok(),
-                })
-                .collect(),
-            visibility: Visibility::Public,
-            meta: document.meta,
-        }),
+        TypeKind::Enum => {
+            let asset = enum_asset(document);
+            let before = read_asset(path).ok();
+            check_enum(&asset, before.as_ref(), &others).map_err(refused)?;
+            serde_json::to_vec_pretty(&asset)
+        }
+        _ => {
+            let asset = struct_asset(document);
+            let before = read_asset(path).ok();
+            check_struct(&asset, before.as_ref(), &others).map_err(refused)?;
+            serde_json::to_vec_pretty(&asset)
+        }
     }
     .map_err(|e| e.to_string())?;
     engine_fs::virtual_fs::save_file(path, &bytes).map_err(|e| e.to_string())
@@ -523,7 +721,9 @@ impl Panel for TypeEditor {
 }
 
 impl Render for TypeEditor {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The tab may have moved to another window.
+        self.window = window.window_handle();
         if self.loading.is_some() {
             return document_io::loading_view(cx);
         }
@@ -675,7 +875,13 @@ mod tests {
             name: "Item".to_owned(),
             description: None,
             meta: serde_json::Value::Null,
-            rows: vec![("damage".to_owned(), "i64".to_owned(), "abc".to_owned(), 0)],
+            visibility: Visibility::Public,
+            rows: vec![RowData {
+                name: "damage".to_owned(),
+                field_type: "i64".to_owned(),
+                default: "abc".to_owned(),
+                ..Default::default()
+            }],
             types: Vec::new(),
             user_types: UserTypes::default(),
         };

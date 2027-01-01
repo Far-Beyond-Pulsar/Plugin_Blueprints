@@ -450,3 +450,8 @@ Blueprint.Types.BadName: "\"%{name}\" is not a name: use letters, digits and _, 
 Blueprint.Types.Taken: "The engine already has a type called %{name}. Choose another name."
 Blueprint.Types.Twice: "\"%{name}\" is used twice. Give each row its own name."
 Blueprint.Types.BadDefault: "Field \"%{name}\": %{why}"
+Blueprint.Types.NameInUse: "Another struct or enum is already called %{name}. Choose another name."
+Blueprint.Types.NumberTwice: "The number %{number} is used twice."
+Blueprint.Types.NoSuchType: "There is no type called %{name}."
+Blueprint.Types.HoldsItself: "A struct cannot hold itself, or structs too deeply: %{chain}"
+Blueprint.Types.ReservedVariant: "A variant cannot be called Default."

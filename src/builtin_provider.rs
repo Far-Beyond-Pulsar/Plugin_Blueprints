@@ -78,6 +78,7 @@ impl BuiltinEditorProvider for BlueprintEditorBuiltinProvider {
             return Ok(crate::features::types::open_editor(
                 file_path,
                 editor_context.project_root.clone(),
+                Some(&editor_context.services.undo),
                 window,
                 cx,
             ));

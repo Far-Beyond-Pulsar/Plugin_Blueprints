@@ -450,3 +450,8 @@ Blueprint.Types.BadName: "„%{name}“ ist kein Name: Verwende Buchstaben, Ziff
 Blueprint.Types.Taken: "Die Engine hat bereits einen Typ namens %{name}. Wähle einen anderen Namen."
 Blueprint.Types.Twice: "„%{name}“ kommt doppelt vor. Gib jeder Zeile einen eigenen Namen."
 Blueprint.Types.BadDefault: "Feld \"%{name}\": %{why}"
+Blueprint.Types.NameInUse: "Ein anderer Struct oder eine andere Aufzählung heißt bereits %{name}. Wähle einen anderen Namen."
+Blueprint.Types.NumberTwice: "Die Nummer %{number} kommt doppelt vor."
+Blueprint.Types.NoSuchType: "Es gibt keinen Typ namens %{name}."
+Blueprint.Types.HoldsItself: "Ein Struct kann nicht sich selbst enthalten und Structs nicht zu tief verschachteln: %{chain}"
+Blueprint.Types.ReservedVariant: "Eine Variante darf nicht Default heißen."
