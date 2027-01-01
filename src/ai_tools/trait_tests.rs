@@ -392,13 +392,17 @@ fn removing_a_trait_names_the_calls_on_it(cx: &mut TestAppContext) {
     add_node(&mut graph, "own", "trait::call::test-Wet::on_soak");
     add_node(&mut graph, "other", "trait::call::test-Wet::on_soak");
     add_node(&mut graph, "me", "event::on::Lift.begin_play");
-    graph.main_graph.connections.push(graphy::Connection::new(
-        "me",
-        "Self",
-        "other",
-        "target",
-        graphy::ConnectionType::Data,
-    ));
+    graph
+        .main_graph
+        .connections
+        .push(graphy_blueprint::Connection {
+            id: "wire".into(),
+            source_node: "me".into(),
+            source_pin: "Self".into(),
+            target_node: "other".into(),
+            target_pin: "target".into(),
+            connection_type: graphy_blueprint::ConnectionType::Data,
+        });
     let project = Project::new(cx, "calls", graph);
     project
         .edit(cx, json!([{ "add_trait": { "trait": "Wet" } }]))

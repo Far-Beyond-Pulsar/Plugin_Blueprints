@@ -461,12 +461,8 @@ pub(crate) fn unassign_missing_trait(
     let ids = missing(&metadata.implemented_trait_ids, &id_exists);
     let paths = missing(&metadata.implemented_traits, &path_exists);
     let mut out = vec![reference.to_owned()];
-    if ids.iter().any(|id| id == reference) {
-        if ids.len() == 1 {
-            out.extend(paths.iter().cloned());
-        }
-    } else if paths.len() == 1 && ids.len() == 1 {
-        out.extend(ids.iter().cloned());
+    if ids.len() == 1 && paths.len() == 1 {
+        out.extend(ids.iter().chain(&paths).cloned());
     }
     metadata
         .implemented_trait_ids
