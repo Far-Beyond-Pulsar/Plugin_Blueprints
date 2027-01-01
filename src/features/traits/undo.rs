@@ -6,7 +6,7 @@
 //! be gone or unreadable when the step is taken.
 
 use graphy_blueprint::BlueprintMetadata;
-use serde_json::{json, Value};
+use serde_json::json;
 
 use crate::features::undo::class::Items;
 

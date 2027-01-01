@@ -266,7 +266,7 @@ pub(crate) fn assign_numbers(
         why,
     };
     let mut claimed = BTreeSet::new();
-    for (index, (name, number)) in new.iter().enumerate() {
+    for (index, (_, number)) in new.iter().enumerate() {
         let Some(number) = *number else {
             continue;
         };
