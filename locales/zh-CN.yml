@@ -441,3 +441,4 @@ Blueprint.Types.Payloads: "此枚举包含携带数据的变体，编辑器暂�
 Blueprint.Types.BadName: "“%{name}”不是有效名称：请使用字母、数字和 _，并以字母开头。"
 Blueprint.Types.Taken: "引擎中已有名为 %{name} 的类型。请换一个名称。"
 Blueprint.Types.Twice: "“%{name}”重复使用。请为每一行指定不同的名称。"
+Blueprint.Types.BadDefault: "字段 \"%{name}\"：%{why}"

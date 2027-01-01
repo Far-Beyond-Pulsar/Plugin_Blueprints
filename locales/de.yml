@@ -441,3 +441,4 @@ Blueprint.Types.Payloads: "Diese Aufzählung hat Varianten mit Daten, die der Ed
 Blueprint.Types.BadName: "„%{name}“ ist kein Name: Verwende Buchstaben, Ziffern und _, beginnend mit einem Buchstaben."
 Blueprint.Types.Taken: "Die Engine hat bereits einen Typ namens %{name}. Wähle einen anderen Namen."
 Blueprint.Types.Twice: "„%{name}“ kommt doppelt vor. Gib jeder Zeile einen eigenen Namen."
+Blueprint.Types.BadDefault: "Feld \"%{name}\": %{why}"
