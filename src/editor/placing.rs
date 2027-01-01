@@ -2,6 +2,8 @@
 //! through [`GraphCanvasPanel::place_node`], so a node placed by either is the
 //! same node.
 
+use std::collections::BTreeSet;
+
 use engine_backend::{EventFamily, ParamKind};
 use gpui::{App, Context};
 use graphy::{DataType, GraphCommand, NodeInstance, PinRef, Position};
@@ -158,8 +160,12 @@ impl GraphCanvasPanel {
         let mut node = self.palette_node(definition, at, cx)?;
         let family =
             family_of_node_type(&node.node_type).and_then(|id| self.bp_profile.event_family(id));
-        if let Some(family) = family.as_ref().filter(|_| !properties.is_empty()) {
-            check_event_keys(family, properties.iter().map(|(key, _)| key.as_str()))?;
+        if !properties.is_empty() {
+            let keys = properties.iter().map(|(key, _)| key.as_str());
+            match &family {
+                Some(family) => check_event_keys(family, keys)?,
+                None => check_node_keys(&node, None, keys)?,
+            }
         }
         let set_any = !properties.is_empty();
         for (key, value) in properties {
@@ -194,6 +200,27 @@ impl GraphCanvasPanel {
         self.apply("Add node", commands, cx)
             .map_err(|error| error.to_string())?;
         Ok(id)
+    }
+
+    /// Whether every one of `keys` names something the node `node_id` reads,
+    /// taken from the node as the palette makes it now and as it is. An input
+    /// event node is checked by its family instead.
+    pub(crate) fn check_property_keys(
+        &self,
+        node_id: &str,
+        keys: &[String],
+        cx: &App,
+    ) -> Result<(), String> {
+        let node = self
+            .graph(cx)
+            .nodes
+            .get(node_id)
+            .ok_or_else(|| format!("Node not found: {node_id}"))?;
+        // None for a node the palette no longer offers: it keeps what it has.
+        let offered = self
+            .palette_node(&node.node_type, Position::zero(), cx)
+            .ok();
+        check_node_keys(node, offered.as_ref(), keys.iter().map(String::as_str))
     }
 
     /// The comment boxes the new `node` lies in take it in.
@@ -340,6 +367,40 @@ impl GraphCanvasPanel {
         });
         found
     }
+}
+
+/// A node reads a value under the id of a data input pin, and the properties
+/// it was made with. A value under another name would be silently unused.
+fn check_node_keys<'a>(
+    node: &NodeInstance,
+    offered: Option<&NodeInstance>,
+    keys: impl Iterator<Item = &'a str>,
+) -> Result<(), String> {
+    let mut pins: Vec<&str> = Vec::new();
+    let mut properties: BTreeSet<&str> = BTreeSet::new();
+    for node in std::iter::once(node).chain(offered) {
+        for pin in &node.inputs {
+            if !matches!(pin.pin.data_type, DataType::Exec) && !pins.contains(&pin.id.as_str()) {
+                pins.push(&pin.id);
+            }
+        }
+        properties.extend(node.properties.keys().map(String::as_str));
+    }
+    for key in keys {
+        if !pins.contains(&key) && !properties.contains(key) {
+            let mut message = format!(
+                "`{key}` is no input pin of this node and no property it reads. Its input \
+                 pins: [{}].",
+                pins.join(", ")
+            );
+            if !properties.is_empty() {
+                let properties: Vec<&str> = properties.iter().copied().collect();
+                message.push_str(&format!(" Its properties: [{}].", properties.join(", ")));
+            }
+            return Err(format!("{message} Nothing was changed."));
+        }
+    }
+    Ok(())
 }
 
 /// An input event node takes its family's parameters and `scope`.
@@ -706,6 +767,78 @@ mod tests {
         )
         .unwrap();
         assert_eq!(changed["comment"]["text"], "after");
+    }
+
+    #[gpui::test]
+    fn the_tools_refuse_a_value_under_a_name_the_node_does_not_read(cx: &mut gpui::TestAppContext) {
+        use serde_json::json;
+        let (panel, canvas, cx) = open(cx);
+        let class = cx.update(|window, cx| {
+            let handle = window.window_handle();
+            panel.update(cx, |panel, cx| {
+                let folder = panel.current_class_path.as_deref().expect("a class");
+                let class = std::fs::canonicalize(folder).expect("the folder");
+                panel.attach_ai_graph_updates(class.clone(), handle, cx);
+                class
+            })
+        });
+        cx.run_until_parked();
+        let before = nodes(&canvas, cx);
+
+        let error = call(
+            &class,
+            cx,
+            "blueprint_add_node",
+            json!({ "definition_id": "set_count", "x": 0.0, "y": 0.0,
+                    "properties": { "valeu": 3 } }),
+        )
+        .unwrap_err();
+        assert!(
+            error.contains("`valeu`") && error.contains("value"),
+            "{error}"
+        );
+        assert_eq!(nodes(&canvas, cx), before);
+
+        let added = call(
+            &class,
+            cx,
+            "blueprint_add_node",
+            json!({ "definition_id": "set_count", "x": 0.0, "y": 0.0,
+                    "properties": { "value": 3 } }),
+        )
+        .unwrap();
+        let id = added["node_id"].as_str().expect("an id").to_owned();
+        let held = |cx: &VisualTestContext| {
+            canvas.read_with(cx, |canvas, cx| canvas.graph(cx).nodes[&id].clone())
+        };
+        let placed = held(cx);
+
+        let error = call(
+            &class,
+            cx,
+            "blueprint_update_node",
+            json!({ "id": id, "x": 900.0, "properties_merge": { "value": 4, "valeu": 5 } }),
+        )
+        .unwrap_err();
+        assert!(error.contains("`valeu`"), "{error}");
+        assert_eq!(held(cx).position.x, placed.position.x);
+        assert_eq!(held(cx).properties, placed.properties);
+
+        // A pin, and a property the node was made with.
+        let mut names = vec!["value".to_owned()];
+        names.extend(placed.properties.keys().cloned());
+        for name in names {
+            let value = placed.properties.get(&name).cloned().unwrap_or(json!(7));
+            let mut merge = serde_json::Map::new();
+            merge.insert(name, value);
+            call(
+                &class,
+                cx,
+                "blueprint_update_node",
+                json!({ "id": id, "properties_merge": merge }),
+            )
+            .unwrap();
+        }
     }
 
     #[gpui::test]

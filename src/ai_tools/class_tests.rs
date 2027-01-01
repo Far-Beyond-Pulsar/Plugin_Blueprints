@@ -539,3 +539,233 @@ fn a_class_that_is_not_open_is_refused(cx: &mut TestAppContext) {
     }
     assert_eq!(open.inspect(cx)["variables"]["count"], 0);
 }
+
+/// The ids of the class's components, in order.
+fn ids(open: &Open, cx: &mut TestAppContext) -> Vec<Value> {
+    let listed = open.inspect(cx);
+    let items = listed["components"]["items"].as_array().unwrap();
+    items.iter().map(|item| item["id"].clone()).collect()
+}
+
+#[gpui::test]
+fn a_component_is_placed_and_moved_in_one_undo_step(cx: &mut TestAppContext) {
+    let open = Open::new(cx, "placed");
+    let added = open
+        .edit(
+            cx,
+            json!([
+                { "add_component": { "class": component() } },
+                { "add_component": { "class": component(), "transform": { "position": [1.0, 2.0, 3.0] } } },
+                { "add_component": { "class": component() } },
+            ]),
+        )
+        .unwrap();
+    let slot = |at: usize| added["steps"][at]["added_component"].clone();
+    let (first, second, third) = (slot(0), slot(1), slot(2));
+    open.edit(
+        cx,
+        json!([{ "set_component": { "component": third, "parent": second } }]),
+    )
+    .unwrap();
+
+    // Parents are positions, and follow the component that moves.
+    let done = open
+        .edit(
+            cx,
+            json!([
+                { "set_component": { "component": second, "transform": { "scale": [2.0, 2.0, 2.0] } } },
+                { "move_component": { "component": first, "to": 2 } },
+            ]),
+        )
+        .unwrap();
+    assert_eq!(done["undo_steps"], 1, "{done}");
+    assert_eq!(
+        ids(&open, cx),
+        [second.clone(), third.clone(), first.clone()]
+    );
+    let items = open.inspect(cx)["components"]["items"].clone();
+    assert_eq!(items[0]["transform"]["position"], json!([1.0, 2.0, 3.0]));
+    assert_eq!(items[0]["transform"]["scale"], json!([2.0, 2.0, 2.0]));
+    assert_eq!(items[1]["parent"], second);
+    assert_eq!(items[2]["transform"], Value::Null);
+
+    open.step(cx, false);
+    assert_eq!(
+        ids(&open, cx),
+        [first.clone(), second.clone(), third.clone()]
+    );
+    let items = open.inspect(cx)["components"]["items"].clone();
+    assert_eq!(items[1]["transform"]["scale"], json!([1.0, 1.0, 1.0]));
+    assert_eq!(items[2]["parent"], second);
+
+    open.edit(
+        cx,
+        json!([{ "set_component": { "component": second, "transform": null } }]),
+    )
+    .unwrap();
+    assert_eq!(
+        open.inspect(cx)["components"]["items"][1]["transform"],
+        Value::Null
+    );
+}
+
+#[gpui::test]
+fn a_transform_or_a_move_that_cannot_be_changes_nothing(cx: &mut TestAppContext) {
+    let open = Open::new(cx, "not_placed");
+    open.edit(
+        cx,
+        json!([
+            { "add_component": { "class": component() } },
+            { "add_component": { "class": component() } },
+            { "add_component": { "class": component() } },
+        ]),
+    )
+    .unwrap();
+    let all = ids(&open, cx);
+    let (first, second, third) = (all[0].clone(), all[1].clone(), all[2].clone());
+    open.edit(
+        cx,
+        json!([{ "set_component": { "component": second, "parent": first } }]),
+    )
+    .unwrap();
+    open.panel.update(cx, |panel, _| {
+        panel.prefab_asset.components[2].data[pulsar_class::SAME_OBJECT_KEY] =
+            json!(panel.prefab_asset.components[0].slot_id);
+    });
+    let before = open.inspect(cx)["components"].clone();
+    for (step, why) in [
+        (
+            json!({ "move_component": { "component": "none", "to": 0 } }),
+            "not a component",
+        ),
+        (
+            json!({ "move_component": { "component": first, "to": 3 } }),
+            "no position 3",
+        ),
+        (
+            json!({ "move_component": { "component": first, "to": 2 } }),
+            "would then come before",
+        ),
+        (
+            json!({ "move_component": { "component": third, "to": 0 } }),
+            "would then come before",
+        ),
+        (
+            json!({ "set_component": { "component": first, "transform": { "position": [1.0, 2.0] } } }),
+            "three numbers",
+        ),
+        (
+            json!({ "set_component": { "component": first, "transform": { "offset": [1.0, 2.0, 3.0] } } }),
+            "unknown field",
+        ),
+        (
+            json!({ "set_component": { "component": first, "transform": {} } }),
+            "at least one",
+        ),
+        (
+            json!({ "set_component": { "component": first, "transform": [1.0] } }),
+            "or null",
+        ),
+        (
+            json!({ "set_component": { "component": first, "transform": { "scale": [1e39, 1.0, 1.0] } } }),
+            "too large",
+        ),
+        (
+            json!({ "set_component": { "component": third, "transform": { "position": [1.0, 2.0, 3.0] } } }),
+            "is on the object of",
+        ),
+    ] {
+        let error = open
+            .edit(
+                cx,
+                json!([
+                    { "set_component": { "component": second, "transform": { "position": [9.0, 9.0, 9.0] } } },
+                    step,
+                ]),
+            )
+            .expect_err(why);
+        assert!(
+            error.contains("Step 2") && error.contains(why),
+            "{why}: {error}"
+        );
+        assert_eq!(open.inspect(cx)["components"], before, "{why}");
+    }
+}
+
+#[gpui::test]
+fn an_alt_drop_keeps_the_hierarchy_and_the_selection(cx: &mut TestAppContext) {
+    let open = Open::new(cx, "alt_drop");
+    open.edit(
+        cx,
+        json!([
+            { "add_component": { "class": component() } },
+            { "add_component": { "class": component() } },
+            { "add_component": { "class": component() } },
+        ]),
+    )
+    .unwrap();
+    let all = ids(&open, cx);
+    open.edit(
+        cx,
+        json!([{ "set_component": { "component": all[2], "parent": all[1] } }]),
+    )
+    .unwrap();
+    open.panel.update(cx, |panel, cx| {
+        panel.select_prefab_component(1);
+        let alt = gpui::Modifiers {
+            alt: true,
+            ..Default::default()
+        };
+        panel.drop_prefab_component(0, 2, &alt, cx);
+    });
+    assert_eq!(
+        ids(&open, cx),
+        [all[1].clone(), all[2].clone(), all[0].clone()]
+    );
+    assert_eq!(open.inspect(cx)["components"]["items"][1]["parent"], all[1]);
+    open.with_panel(cx, |panel| {
+        assert_eq!(panel.selected_prefab_component, Some(0));
+    });
+}
+
+#[gpui::test]
+fn components_on_one_object_stay_together(cx: &mut TestAppContext) {
+    let open = Open::new(cx, "one_object");
+    open.edit(
+        cx,
+        json!([
+            { "add_component": { "class": component(), "transform": { "position": [1.0, 0.0, 0.0] } } },
+            { "add_component": { "class": component() } },
+            { "add_component": { "class": component() } },
+        ]),
+    )
+    .unwrap();
+    let all = ids(&open, cx);
+    // As a class made from a level holds them: each with the object's place.
+    open.panel.update(cx, |panel, _| {
+        let host = panel.prefab_asset.components[0].clone();
+        for sharer in &mut panel.prefab_asset.components[1..] {
+            sharer.data[pulsar_class::SAME_OBJECT_KEY] = json!(host.slot_id);
+            sharer.data[pulsar_class::TRANSFORM_KEY] =
+                host.data[pulsar_class::TRANSFORM_KEY].clone();
+        }
+    });
+    open.edit(
+        cx,
+        json!([{ "set_component": { "component": all[0], "transform": { "position": [5.0, 0.0, 0.0] } } }]),
+    )
+    .unwrap();
+    let items = open.inspect(cx)["components"]["items"].clone();
+    assert_eq!(items[2]["transform"]["position"], json!([5.0, 0.0, 0.0]));
+
+    // With the host removed, the first sharer is the object.
+    open.edit(cx, json!([{ "remove_component": { "component": all[0] } }]))
+        .unwrap();
+    let error = open
+        .edit(
+            cx,
+            json!([{ "move_component": { "component": all[2], "to": 0 } }]),
+        )
+        .expect_err("before the object it is on");
+    assert!(error.contains("would then come before"), "{error}");
+}

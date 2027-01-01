@@ -239,6 +239,31 @@ pub(crate) fn set_parent(
     }
 }
 
+/// Where the component at position `at` is once the one at `from` moved to `to`.
+pub(crate) fn position_after_move(at: usize, from: usize, to: usize) -> usize {
+    if at == from {
+        to
+    } else if from < at && at <= to {
+        at - 1
+    } else if to <= at && at < from {
+        at + 1
+    } else {
+        at
+    }
+}
+
+/// Move the component at `from` to position `to`. Parents are stored as
+/// positions, so they are renumbered.
+pub(crate) fn move_component(prefab: &mut pulsar_class::PrefabAsset, from: usize, to: usize) {
+    let component = prefab.components.remove(from);
+    prefab.components.insert(to, component);
+    for component in &mut prefab.components {
+        if let Some(parent) = parent_index(component) {
+            set_parent(component, Some(position_after_move(parent, from, to)));
+        }
+    }
+}
+
 impl GraphCanvasPanel {
     /// Create a getter node that outputs a runtime reference to a prefab component instance.
     ///
@@ -422,15 +447,21 @@ impl BlueprintEditorPanel {
         if from >= count || to >= count {
             return;
         }
+        let reorder = keys.alt && !keys.shift;
         self.edit_components("Blueprint.Undo.ArrangeComponents", None, cx, |prefab| {
-            let components = &mut prefab.components;
-            if keys.alt && !keys.shift {
-                let component = components.remove(from);
-                components.insert(to, component);
+            if reorder {
+                move_component(prefab, from, to);
             } else {
-                set_parent(&mut components[from], (!keys.shift).then_some(to));
+                set_parent(&mut prefab.components[from], (!keys.shift).then_some(to));
             }
         });
+        if reorder {
+            // The selection and the property editors are addressed by position.
+            self.selected_prefab_component = self
+                .selected_prefab_component
+                .map(|at| position_after_move(at, from, to));
+            self.prefab_property_state.clear();
+        }
     }
 
     /// [`Self::edit_class`] for the components.

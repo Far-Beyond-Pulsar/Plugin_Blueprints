@@ -80,8 +80,9 @@ pub(super) fn check_edit_target() -> Result<()> {
 
 /// Read a Blueprint class beside its graph: its variables, components and
 /// custom events, and its traits with their methods and which of them the class
-/// handles, plus the traits there are to add. For the graph use
-/// blueprint_query_graph.
+/// handles, plus the traits there are to add. Components are listed in the
+/// class's order, each with its stored transform (null for none). For the graph
+/// use blueprint_query_graph.
 ///
 /// # Arguments
 /// * `component` - Id (or class, if the class has one of it) of one component: its properties are then listed with their types. Omit to list the class, with its components without their properties.
@@ -119,9 +120,11 @@ pub fn blueprint_inspect(component: Option<String>) -> Result<Value> {
 ///   {"add_variable": {"name", "type", "default"?, "replicated"?: "off"|"everyone"|"owner", "saved"?: bool, "on_change"?: custom event name}},
 ///   {"set_variable": {"name": name or id, "default"?, "replicated"?, "saved"?, "on_change"?}} (null clears default or on_change; a name or type is changed by removing and adding),
 ///   {"remove_variable": {"name": name or id}},
-///   {"add_component": {"class", "properties"?: {name: value}, "enabled"?, "parent"?: component}},
-///   {"set_component": {"component", "properties"?, "enabled"?, "parent"?: component or null}},
+///   {"add_component": {"class", "properties"?: {name: value}, "enabled"?, "parent"?: component, "transform"?}},
+///   {"set_component": {"component", "properties"?, "enabled"?, "parent"?: component or null, "transform"?: transform or null}},
 ///   {"remove_component": {"component"}},
+///   {"move_component": {"component", "to": position from 0}} (the order decides which component of a class is on the root; a component stays after its parent),
+///   A transform is {"position"?: [x, y, z], "rotation"?: [x, y, z] in degrees, "scale"?: [x, y, z]}, relative to the parent's object if it has one and else to the root. A part left out keeps its value; null removes the stored offset. A component on another one's object takes none.
 ///   {"create_event": {"name", "fields"?: [{"name", "type"}], "runs_on"?: "here"|"server"|"owner"|"everyone", "unreliable"?: bool}},
 ///   {"rename_event": {"event", "name"}},
 ///   {"set_event": {"event", "runs_on"?, "unreliable"?: bool}} (where it runs in a multiplayer game, and whether it may be lost on the way; unreliable needs a runs_on other than "here"),
@@ -302,6 +305,7 @@ impl BlueprintEditorPanel {
                 "class": c.class_name,
                 "enabled": c.enabled,
                 "parent": parent_of(c),
+                "transform": c.data.get(pulsar_class::TRANSFORM_KEY),
             })
         };
         if let Some(named) = component {

@@ -231,7 +231,7 @@ pub fn blueprint_search_node_definitions(
 /// * `x` - Horizontal position on the graph.
 /// * `y` - Vertical position on the graph.
 /// * `title` - Ignored: a node's title comes from its definition.
-/// * `properties` - JSON object of property names and values to set on the new node. An input event node takes its parameters (such as the action and the phases).
+/// * `properties` - JSON object of property names and values to set on the new node: the value of a data input pin under the pin's id. An input event node takes its parameters (such as the action and the phases). Any other name is refused.
 /// * `graph` - A macro or collapsed node of the Blueprint to work in: a `graph` value that blueprint_query_graph lists or that a call node carries. Omit for the main graph.
 #[tool(category = "blueprint", effect = "writes")]
 pub fn blueprint_add_node(
@@ -267,6 +267,25 @@ pub(super) fn is_event_node(graph: Option<&str>, id: &str) -> Result<bool> {
             .get(id)
             .is_some_and(|node| family_of_node_type(&node.node_type).is_some()))
     })
+}
+
+/// Refuse property names that the node `id` would not read.
+pub(super) fn check_property_keys(graph: Option<&str>, id: &str, properties: Value) -> Result<()> {
+    let keys: Vec<String> = parse_properties(Some(properties))?.into_keys().collect();
+    if keys.is_empty() {
+        return Ok(());
+    }
+    let (_, route) = live_route()?;
+    let id = id.to_owned();
+    let work = NodeWork::new(move |canvas, cx| {
+        canvas.check_property_keys(&id, &keys, cx)?;
+        Ok(Value::Null)
+    });
+    let graph = graph.map(str::to_owned);
+    ask(&route, move |canvas| {
+        canvas.on_canvas(graph.as_deref(), work)
+    })?;
+    Ok(())
 }
 
 /// `blueprint_update_node` for an input event node: its pins follow its
