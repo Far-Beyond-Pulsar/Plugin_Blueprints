@@ -15,6 +15,7 @@ use ui::{
     input::{InputEvent, InputState, TextInput},
     v_flex, ActiveTheme, Disableable, IconName, IndexPath, Sizable,
 };
+use ui_common::document_io::Seen;
 use ui_common::{chrome, document_io, tokens};
 use ui_types_common::{
     validate_name, EnumAsset, EnumVariant, StructAsset, StructField, TypeKind, TypeRef,
@@ -75,6 +76,11 @@ pub struct TypeEditor {
     save_error: Option<String>,
     /// The file being read. Nothing can be typed or saved until it is.
     loading: Option<Task<()>>,
+    /// What the file held when it was last read or written here.
+    seen: Seen,
+    me: WeakEntity<Self>,
+    /// Counts changes, to tell whether any were made while a save ran.
+    edits: u64,
 }
 
 impl TypeEditor {
@@ -101,12 +107,19 @@ impl TypeEditor {
             load_error: None,
             save_error: None,
             loading: None,
+            seen: Seen::default(),
+            me: cx.weak_entity(),
+            edits: 0,
         };
+        let seen = editor.seen.clone();
         editor.loading = Some(document_io::read_in(
             window,
             cx,
             &file_path,
-            move |path| read_document(path, project_root.as_deref()),
+            move |path| {
+                seen.note_file(path);
+                read_document(path, project_root.as_deref())
+            },
             |editor, read, window, cx| editor.loaded(read, window, cx),
         ));
         editor
@@ -206,6 +219,7 @@ impl TypeEditor {
     }
 
     fn changed(&mut self, cx: &mut Context<Self>) {
+        self.edits += 1;
         self.dirty = true;
         self.save_error = None;
         cx.notify();
@@ -237,23 +251,42 @@ impl TypeEditor {
     }
 
     fn save(&mut self, cx: &mut Context<Self>) {
+        // How it went is in the banner.
+        drop(self.save_then(false, cx));
+    }
+
+    /// With `keep_theirs`, a file someone else wrote since it was read is not
+    /// replaced.
+    fn save_then(&mut self, keep_theirs: bool, cx: &mut Context<Self>) -> Task<Result<(), String>> {
         if self.loading.is_some() || self.load_error.is_some() {
-            return;
+            let why = self.load_error.clone();
+            return Task::ready(Err(why.unwrap_or_else(|| "nothing can be saved".to_owned())));
         }
         let document = self.document(cx);
         let project_root = self.project_root.clone();
-        document_io::write(
+        let seen = self.seen.clone();
+        let edits = self.edits;
+        document_io::write_then(
             cx,
             self.file_path.clone(),
-            move |path| write_document(path, document, project_root.as_deref()),
-            |editor, result, cx| {
+            move |path| {
+                if keep_theirs {
+                    // Nothing is being written that the file could hold.
+                    seen.check(path, &[])?;
+                }
+                write_document(path, document, project_root.as_deref())?;
+                seen.note_file(path);
+                Ok(())
+            },
+            move |editor, result, cx| {
                 match result {
-                    Ok(()) => editor.dirty = false,
-                    Err(error) => editor.save_error = Some(error),
+                    // What was typed meanwhile is not in the file.
+                    Ok(()) => editor.dirty = editor.edits != edits,
+                    Err(error) => editor.save_error = Some(error.clone()),
                 }
                 cx.notify();
             },
-        );
+        )
     }
 }
 
@@ -462,6 +495,14 @@ impl Panel for TypeEditor {
 
     fn tab_unsaved(&self, _cx: &App) -> bool {
         self.dirty
+    }
+
+    fn can_save_tab(&self, _cx: &App) -> bool {
+        self.loading.is_none() && self.load_error.is_none()
+    }
+
+    fn save_tab(&mut self, _: &mut Window, cx: &mut App) -> ui::dock::SaveTab {
+        document_io::save_later(self.me.clone(), cx, |editor, cx| editor.save_then(true, cx))
     }
 
     fn title(&self, _window: &Window, _cx: &App) -> AnyElement {

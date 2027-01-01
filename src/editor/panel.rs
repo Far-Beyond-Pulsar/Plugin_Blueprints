@@ -37,6 +37,9 @@ pub enum RenameTarget {
 /// Main Blueprint Editor Panel struct
 pub struct BlueprintEditorPanel {
     pub(super) focus_handle: FocusHandle,
+    /// What the graph file held when it was last read or written here.
+    pub(crate) seen: ui_common::document_io::Seen,
+    pub(crate) me: WeakEntity<Self>,
     /// Asset metadata is kept intact across UI edits and serialization.
     pub blueprint_metadata: graphy_blueprint::BlueprintMetadata,
     /// Project root used for VFS-backed trait discovery and index refresh.
@@ -668,6 +671,8 @@ impl BlueprintEditorPanel {
             is_dirty: false,
             confirm: ConfirmHost::new(cx),
             is_saving: false,
+            seen: Default::default(),
+            me: cx.weak_entity(),
             undo_service: None,
             class_history: Default::default(),
             document_id: None,
