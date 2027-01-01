@@ -126,7 +126,18 @@ impl GraphCanvasPanel {
             commands.push(GraphCommand::Connect(c));
         };
         for c in &inner.connections {
-            if c.source_node == entry_id {
+            if c.source_node == entry_id && c.target_node == exit_id {
+                // A wire straight through: join what it joined outside.
+                for from in incoming.get(&c.source_pin).into_iter().flatten() {
+                    for to in outgoing.get(&c.target_pin).into_iter().flatten() {
+                        connect(
+                            (&from.source_node, &from.source_pin),
+                            (&to.target_node, &to.target_pin),
+                            c,
+                        );
+                    }
+                }
+            } else if c.source_node == entry_id {
                 for outer in incoming.get(&c.source_pin).into_iter().flatten() {
                     connect(
                         (&outer.source_node, &outer.source_pin),
@@ -151,6 +162,10 @@ impl GraphCanvasPanel {
             }
         }
         let restored: Vec<String> = remap.values().cloned().collect();
+        // Before the class changes: a graph that would refuse changes nothing.
+        if !takes(&graph, &commands) {
+            return None;
+        }
 
         // Collapsed definitions are private to their call sites. Keep the
         // definition while another instance still references it, and remove
@@ -186,7 +201,8 @@ impl GraphCanvasPanel {
         let other_in_definitions = editor
             .subgraphs
             .iter()
-            .filter(|s| s.id != graph_id)
+            // The graph being edited is checked above, as it is now.
+            .filter(|s| s.id != graph_id && s.id != this_tab)
             .any(|s| s.graph.nodes.values().any(|n| references(&n.node_type)));
         let remove_definition = !(other_in_this_graph || other_in_tabs || other_in_definitions);
 
@@ -441,22 +457,11 @@ impl GraphCanvasPanel {
             },
         };
 
-        let panel = self.panel.upgrade()?;
-        // One step: the graph follows the class.
-        let label = "Blueprint.Undo.CollapseToNode";
-        let edit = panel.update(cx, |editor, cx| {
-            let edit = editor.edit_class(label, None, &[Part::Macros], cx, |editor| {
-                editor.subgraphs.push(definition)
-            });
-            editor.sync_profile_data();
-            editor.invalidate_palette(cx);
-            edit
-        });
-
         // Replace the selection with the call node, in one edit.
         let mut replacement = NodeInstance::new(
             &instance_id,
-            SubGraphReference::new(graph_id, graphy_blueprint::SubGraphKind::Collapsed).encode(),
+            SubGraphReference::new(graph_id.clone(), graphy_blueprint::SubGraphKind::Collapsed)
+                .encode(),
             Position::new(f64::from(min_x), f64::from(min_y)),
         );
         replacement.inputs = instance_inputs;
@@ -469,7 +474,32 @@ impl GraphCanvasPanel {
             .collect();
         commands.push(GraphCommand::AddNode(replacement));
         commands.extend(parent_connections.into_iter().map(GraphCommand::Connect));
+        // Before the class changes: a graph that would refuse changes nothing.
+        if !takes(&graph, &commands) {
+            return None;
+        }
+
+        let panel = self.panel.upgrade()?;
+        // One step: the graph follows the class.
+        let label = "Blueprint.Undo.CollapseToNode";
+        let edit = panel.update(cx, |editor, cx| {
+            let edit = editor.edit_class(label, None, &[Part::Macros], cx, |editor| {
+                editor.subgraphs.push(definition)
+            });
+            editor.sync_profile_data();
+            editor.invalidate_palette(cx);
+            edit
+        });
+
         self.apply_system(edit, label, commands, cx);
         Some(instance_id)
     }
+}
+
+/// Whether `graph` takes all of `commands`, as its canvas would.
+fn takes(graph: &GraphDescription, commands: &[GraphCommand]) -> bool {
+    let mut trial = graph.clone();
+    commands
+        .iter()
+        .all(|command| command.apply(&mut trial).is_ok())
 }

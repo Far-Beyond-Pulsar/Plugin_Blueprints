@@ -6,14 +6,17 @@ use std::time::Duration;
 
 // Named one by one: a glob would bring in gpui's own `test` attribute.
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
-use graphy::{Connection, GraphDescription, NodeInstance, Position};
+use graphy::core::GraphComment;
+use graphy::{
+    Connection, DataType, GraphCommand, GraphDescription, NodeInstance, PinType, Position,
+};
 use graphy_blueprint::{SubGraph, SubGraphKind};
 use serde_json::{json, Value};
 
 use crate::ai_tools::execute_compiled_tool;
 use crate::core::subgraph_ref::SubGraphReference;
 use crate::editor::panel::BlueprintEditorPanel;
-use crate::features::macros::operations::call_node_pins;
+use crate::features::macros::operations::{call_node_pins, pin_instance};
 
 struct Open<'a> {
     class: PathBuf,
@@ -102,6 +105,37 @@ impl<'a> Open<'a> {
         self.cx.run_until_parked();
     }
 
+    fn wire_in_main(&mut self, wires: &[(&str, &str)]) {
+        let canvas = self.panel.read_with(self.cx, |panel, _| {
+            panel.main_canvas().expect("the main graph").clone()
+        });
+        let commands = wires
+            .iter()
+            .map(|(from, to)| GraphCommand::Connect(wire(from, to)))
+            .collect();
+        canvas
+            .update(self.cx, |canvas, cx| canvas.apply("Wire", commands, cx))
+            .expect("the wires");
+        self.cx.run_until_parked();
+    }
+
+    /// A macro or collapsed node of the class that no tab shows.
+    fn add_closed(&mut self, id: &str, kind: SubGraphKind, graph: &GraphDescription) {
+        let definition: SubGraph = serde_json::from_value(json!({
+            "id": id,
+            "kind": kind,
+            "name": id,
+            "description": "",
+            "graph": crate::io::canvas_doc::to_authored(graph, &Default::default()),
+            "interface": { "inputs": [], "outputs": [] },
+            "metadata": { "created_at": "", "modified_at": "" },
+            "macro_config": graphy_blueprint::MacroConfiguration::default(),
+        }))
+        .expect("a definition");
+        self.panel
+            .update(self.cx, |panel, _| panel.subgraphs.push(definition));
+    }
+
     /// A closed macro `holder` with two calls of `of`, its `done` wired to
     /// `go`.
     fn add_holder(&mut self, of: &SubGraph, done: &str, go: &str) {
@@ -124,6 +158,44 @@ impl<'a> Open<'a> {
         self.panel
             .update(self.cx, |panel, _| panel.subgraphs.push(holder));
     }
+}
+
+/// A node with one flow pin in and one out.
+fn step_node(id: &str, x: f64) -> NodeInstance {
+    let mut node = NodeInstance::new(id, "print", Position::new(x, 0.0));
+    node.inputs = vec![pin_instance("in", "", DataType::Exec, PinType::Input)];
+    node.outputs = vec![pin_instance("out", "", DataType::Exec, PinType::Output)];
+    node
+}
+
+fn wire(from: &str, to: &str) -> Connection {
+    Connection::execution(from, "out", to, "in")
+}
+
+/// Whether a chain of wires leads from `from` to `to`.
+fn leads(graph: &GraphDescription, from: &str, to: &str) -> bool {
+    let mut at = from.to_owned();
+    for _ in 0..=graph.connections.len() {
+        if at == to {
+            return true;
+        }
+        let Some(next) = graph.connections.iter().find(|c| c.source_node == at) else {
+            return false;
+        };
+        at = next.target_node.clone();
+    }
+    false
+}
+
+fn chain(ids: &[&str]) -> GraphDescription {
+    let mut graph = GraphDescription::new("chain");
+    for (at, id) in ids.iter().enumerate() {
+        graph.add_node(step_node(id, 300.0 * at as f64));
+    }
+    for pair in ids.windows(2) {
+        graph.add_connection(wire(pair[0], pair[1]));
+    }
+    graph
 }
 
 fn blink() -> Value {
@@ -238,4 +310,218 @@ fn a_call_that_is_refused_changes_nothing(cx: &mut TestAppContext) {
     );
     assert!(error.contains("Nothing was changed"), "{error}");
     assert!(open.definitions().is_empty());
+}
+
+#[gpui::test]
+fn the_wires_in_and_out_of_a_collapsed_node_are_kept(cx: &mut TestAppContext) {
+    let mut open = Open::new(cx, "wires");
+    for (at, id) in ["a", "b", "c", "d"].into_iter().enumerate() {
+        open.add_to_main(step_node(id, 300.0 * at as f64));
+    }
+    open.wire_in_main(&[("a", "b"), ("b", "c"), ("c", "d")]);
+
+    let made = open
+        .edit(json!([{ "collapse_nodes": { "nodes": ["b", "c"] } }]))
+        .unwrap();
+    let call = made["steps"][0]["collapsed_node"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let main = open.graph(None);
+    assert_eq!(main.connections.len(), 2);
+    assert!(leads(&main, "a", &call) && leads(&main, &call, "d"));
+
+    open.edit(json!([{ "expand_node": { "node": call } }]))
+        .unwrap();
+    let main = open.graph(None);
+    assert_eq!(main.connections.len(), 3);
+    assert!(leads(&main, "a", "d"));
+
+    open.undo();
+    assert!(leads(&open.graph(None), &call, "d"));
+    open.undo();
+    let main = open.graph(None);
+    assert_eq!(main.connections.len(), 3);
+    assert!(leads(&main, "a", "b") && leads(&main, "c", "d"));
+}
+
+#[gpui::test]
+fn nodes_are_collapsed_and_expanded_in_a_macro_that_is_not_open(cx: &mut TestAppContext) {
+    let mut open = Open::new(cx, "closed");
+    open.add_closed("holder", SubGraphKind::Macro, &chain(&["a", "b", "c", "d"]));
+
+    let made = open
+        .edit(json!([{ "collapse_nodes": { "nodes": ["b", "c"], "graph": "holder" } }]))
+        .unwrap();
+    let call = made["steps"][0]["collapsed_node"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(leads(&open.graph(Some("holder")), "a", "d"));
+
+    open.edit(json!([{ "expand_node": { "node": call, "graph": "holder" } }]))
+        .unwrap();
+    let holder = open.graph(Some("holder"));
+    assert!(!holder.nodes.contains_key(&call) && leads(&holder, "a", "d"));
+
+    open.undo();
+    open.undo();
+    let holder = open.graph(Some("holder"));
+    assert!(leads(&holder, "a", "b") && leads(&holder, "c", "d"));
+}
+
+#[gpui::test]
+fn one_of_two_calls_of_a_collapsed_node_is_expanded(cx: &mut TestAppContext) {
+    let mut open = Open::new(cx, "twice");
+    open.add_to_main(step_node("a", 0.0));
+    let made = open
+        .edit(json!([{ "collapse_nodes": { "nodes": ["a"] } }]))
+        .unwrap();
+    let call = made["steps"][0]["collapsed_node"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut second = open.graph(None).nodes[&call].clone();
+    second.id = "second".into();
+    open.add_to_main(second);
+
+    open.edit(json!([{ "expand_node": { "node": "second" } }]))
+        .unwrap();
+    assert_eq!(open.definitions().len(), 1);
+    assert!(open.graph(None).nodes.contains_key(&call));
+}
+
+#[gpui::test]
+fn a_wire_straight_through_a_collapsed_node_joins_its_ends(cx: &mut TestAppContext) {
+    let mut open = Open::new(cx, "through");
+    let mut inner = GraphDescription::new("through");
+    let mut entry = step_node("collapsed_entry_t", 0.0);
+    entry.node_type = "macro_entry".into();
+    entry.inputs.clear();
+    let mut exit = step_node("collapsed_exit_t", 300.0);
+    exit.node_type = "macro_exit".into();
+    exit.outputs.clear();
+    inner.add_node(entry);
+    inner.add_node(exit);
+    inner.add_connection(wire("collapsed_entry_t", "collapsed_exit_t"));
+    open.add_closed("t", SubGraphKind::Collapsed, &inner);
+    let node_type = SubGraphReference::new("t", SubGraphKind::Collapsed).encode();
+    let mut call = step_node("call", 300.0);
+    call.node_type = node_type;
+    call.inputs = vec![pin_instance("out", "", DataType::Exec, PinType::Input)];
+    call.outputs = vec![pin_instance("in", "", DataType::Exec, PinType::Output)];
+    open.add_to_main(step_node("a", 0.0));
+    open.add_to_main(call);
+    open.add_to_main(step_node("d", 600.0));
+    let canvas = open.panel.read_with(open.cx, |panel, _| {
+        panel.main_canvas().expect("the main graph").clone()
+    });
+    let wires = vec![
+        GraphCommand::Connect(Connection::execution("a", "out", "call", "out")),
+        GraphCommand::Connect(Connection::execution("call", "in", "d", "in")),
+    ];
+    canvas
+        .update(open.cx, |canvas, cx| canvas.apply("Wire", wires, cx))
+        .expect("the wires");
+
+    open.edit(json!([{ "expand_node": { "node": "call" } }]))
+        .unwrap();
+    let main = open.graph(None);
+    assert_eq!(main.connections.len(), 1);
+    assert!(leads(&main, "a", "d"));
+}
+
+#[gpui::test]
+fn a_graph_that_would_refuse_the_wires_changes_nothing(cx: &mut TestAppContext) {
+    let mut open = Open::new(cx, "batch");
+    let mut graph = chain(&["a", "b"]);
+    // A data wire between flow pins: no graph takes it again.
+    graph.connections[0].connection_type = graphy::ConnectionType::Data;
+    open.add_closed("holder", SubGraphKind::Macro, &graph);
+
+    let error = open
+        .edit(json!([{ "collapse_nodes": { "nodes": ["b"], "graph": "holder" } }]))
+        .unwrap_err();
+    assert!(error.contains("does not fit"), "{error}");
+
+    // The editor's own function, as its button calls it.
+    let panel = open.panel.clone();
+    open.cx.update(|window, cx| {
+        panel.update(cx, |panel, cx| {
+            panel.open_local_macro("holder".into(), "holder".into(), window, cx)
+        });
+    });
+    open.cx.run_until_parked();
+    let canvas = open.panel.read_with(open.cx, |panel, _| {
+        panel.canvas_of("holder").expect("the tab").clone()
+    });
+    let made = canvas.update(open.cx, |canvas, cx| {
+        canvas.collapse_nodes(vec!["b".into()], "new".into(), cx)
+    });
+    assert_eq!(made, None);
+    assert_eq!(open.definitions().len(), 1);
+    assert!(open.graph(Some("holder")).nodes.contains_key("b"));
+}
+
+#[gpui::test]
+fn two_undos_after_a_deletion_bring_the_wires_of_a_pin_back(cx: &mut TestAppContext) {
+    let mut open = Open::new(cx, "undone");
+    let made = open.edit(json!([blink()])).unwrap();
+    let step = made["steps"][0].clone();
+    let id = step["graph"].as_str().unwrap().to_owned();
+    let entry = step["entry"].as_str().unwrap().to_owned();
+    let exit = step["exit"].as_str().unwrap().to_owned();
+    let go = step["inputs"][0]["id"].as_str().unwrap().to_owned();
+    let done = step["outputs"][0]["id"].as_str().unwrap().to_owned();
+    let canvas = open.panel.read_with(open.cx, |panel, _| {
+        panel.canvas_of(&id).expect("the macro's tab").clone()
+    });
+    let through = GraphCommand::Connect(Connection::execution(entry, go, exit, done));
+    canvas
+        .update(open.cx, |canvas, cx| {
+            canvas.apply("Wire", vec![through], cx)
+        })
+        .expect("the wire");
+    let comment = GraphComment::new("kept", Position::new(0.0, 0.0), (100.0, 60.0));
+    canvas
+        .update(open.cx, |canvas, cx| {
+            let command = GraphCommand::AddComment { index: 0, comment };
+            canvas.apply("Comment", vec![command], cx)
+        })
+        .expect("the comment");
+
+    open.edit(json!([{ "remove_macro_pin": { "graph": "Blink", "side": "input", "pin": "go" } }]))
+        .unwrap();
+    open.edit(json!([{ "delete_macro": { "graph": "Blink" } }]))
+        .unwrap();
+    open.undo();
+    assert_eq!(open.graph(Some(&id)).comments.len(), 1);
+    open.undo();
+    assert_eq!(open.graph(Some(&id)).connections.len(), 1);
+}
+
+#[gpui::test]
+fn a_new_type_of_a_pin_takes_the_wires_that_no_longer_fit(cx: &mut TestAppContext) {
+    let mut open = Open::new(cx, "retyped");
+    let made = open.edit(json!([blink()])).unwrap();
+    let created = made["steps"][0].clone();
+    let go = created["inputs"][0]["id"].as_str().unwrap().to_owned();
+    let done = created["outputs"][0]["id"].as_str().unwrap().to_owned();
+    let definition = open.definitions()[0].clone();
+    open.add_holder(&definition, &done, &go);
+
+    let changed = open
+        .edit(json!([{ "set_macro_pin": { "graph": "Blink", "side": "input", "pin": "go", "type": "f32" } }]))
+        .unwrap();
+    assert_eq!(
+        changed["steps"][0]["removed_wires"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1,
+        "{changed}"
+    );
+    assert!(open.graph(Some("holder")).connections.is_empty());
+    open.undo();
+    assert_eq!(open.graph(Some("holder")).connections.len(), 1);
 }

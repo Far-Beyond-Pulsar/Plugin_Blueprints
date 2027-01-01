@@ -14,6 +14,7 @@ use ui::collab::{Peer, SharedModel};
 
 use super::graph_canvas_panel::GraphCanvasPanel;
 use super::panel::{BlueprintEditorPanel, RenameTarget};
+use super::tabs::TabDoc;
 use crate::core::graph::{CustomEventField, EventDefinition};
 use crate::features::variables::ClassVariable;
 use crate::io::canvas_doc;
@@ -175,7 +176,7 @@ impl BlueprintEditorPanel {
     }
 
     /// The graph of a macro as the editor holds it: its tab's while it has one.
-    fn subgraph_doc(&self, subgraph: &SubGraph, cx: &App) -> GraphDescription {
+    pub(crate) fn subgraph_doc(&self, subgraph: &SubGraph, cx: &App) -> GraphDescription {
         let tab = self
             .open_tabs
             .iter()
@@ -188,6 +189,12 @@ impl BlueprintEditorPanel {
                 return doc.graph.clone();
             }
         }
+        Self::stored_doc(subgraph).graph
+    }
+
+    /// The stored graph of a macro as a tab would hold it, without bringing
+    /// its pins up to date.
+    pub(crate) fn stored_doc(subgraph: &SubGraph) -> TabDoc {
         let mut doc = Self::tab_doc_from_authored(&subgraph.graph);
         for boundary in ["macro_entry", "macro_exit"] {
             crate::features::macros::operations::normalize_subgraph_boundary(
@@ -195,7 +202,7 @@ impl BlueprintEditorPanel {
                 boundary,
             );
         }
-        doc.graph
+        doc
     }
 
     /// Puts others' version of a graph into the tab showing it, if any.
