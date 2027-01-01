@@ -502,6 +502,21 @@ impl Render for TypeEditor {
                 t!("Blueprint.Types.NoVariantsNext"),
             )
         };
+        // Why each row's default does not fit its field. Save is off while any
+        // does not.
+        let wrong: Vec<Option<String>> = self
+            .rows
+            .iter()
+            .map(|row| {
+                let field_type = row.field_type.as_ref()?.read(cx).selected_value()?;
+                default_problem(
+                    &self.user_types,
+                    field_type,
+                    row.default.read(cx).value().trim(),
+                )
+            })
+            .collect();
+        let bad_default = wrong.iter().any(Option::is_some);
         let theme = cx.theme();
         let danger = theme.danger;
         let toolbar = chrome::toolbar(cx)
@@ -527,25 +542,16 @@ impl Render for TypeEditor {
                     .primary()
                     .small()
                     .label(t!("Blueprint.Types.Save").to_string())
-                    .disabled(self.load_error.is_some() || !self.dirty)
+                    .disabled(self.load_error.is_some() || !self.dirty || bad_default)
                     .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
             );
         let problem = self.load_error.clone().or_else(|| self.save_error.clone());
-        let mut bad_default = false;
         let rows: Vec<AnyElement> = self
             .rows
             .iter()
-            .map(|row| {
+            .zip(wrong)
+            .map(|(row, wrong)| {
                 let id = row.id;
-                let wrong = row.field_type.as_ref().and_then(|dropdown| {
-                    let field_type = dropdown.read(cx).selected_value()?;
-                    default_problem(
-                        &self.user_types,
-                        field_type,
-                        row.default.read(cx).value().trim(),
-                    )
-                });
-                bad_default |= wrong.is_some();
                 let line = ui::h_flex()
                     .gap_2()
                     .items_center()
