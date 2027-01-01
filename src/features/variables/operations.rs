@@ -7,7 +7,7 @@
 //! - Drag and drop handling
 //! - Type enumeration
 
-use super::types::{ClassVariable, TypeItem, VariableDrag};
+use super::types::{ClassVariable, TypeItem};
 use crate::editor::graph_canvas_panel::GraphCanvasPanel;
 use crate::editor::panel::BlueprintEditorPanel;
 use crate::features::undo::class::{EditedValue, Part};
@@ -28,10 +28,7 @@ impl BlueprintEditorPanel {
 
         let mut available_types = self.get_available_types();
         available_types.extend(self.user_type_names());
-        let type_items: Vec<TypeItem> = available_types
-            .into_iter()
-            .map(|type_str| TypeItem::new(type_str))
-            .collect();
+        let type_items: Vec<TypeItem> = available_types.into_iter().map(TypeItem::new).collect();
 
         self.variable_type_dropdown.update(cx, |dropdown, cx| {
             dropdown.set_items(type_items, window, cx);
@@ -314,7 +311,7 @@ pub(crate) fn write_vars_module(
     if needs_refcell {
         code.push_str("use std::cell::RefCell;\n");
     }
-    code.push_str("\n");
+    code.push('\n');
 
     for (name, rust_type, default_value) in &sanitized_vars {
         let default = if let Some(d) = default_value {
@@ -362,96 +359,12 @@ pub(crate) fn write_vars_module(
     Ok(())
 }
 
-// ── Canvas-side variable operations (drag, node creation) ──────────────────────
+// ── Canvas-side variable operations (drag) ──────────────────────
 impl GraphCanvasPanel {
-    /// Finish dragging variable and show Get/Set context menu
-    pub fn finish_dragging_variable(&mut self, drop_position: Point<f32>, cx: &mut Context<Self>) {
-        if self.dragging_variable.is_some() {
-            self.variable_drop_menu_position = Some(drop_position);
-            cx.notify();
-        }
-    }
-
     /// Cancel dragging variable
     pub fn cancel_dragging_variable(&mut self, cx: &mut Context<Self>) {
         self.dragging_variable = None;
         self.variable_drop_menu_position = None;
-        cx.notify();
-    }
-
-    /// Create a getter node for a variable at the specified position
-    pub fn create_getter_node(
-        &mut self,
-        var_name: String,
-        var_type: String,
-        position: graphy_render::Vec2,
-        cx: &mut Context<Self>,
-    ) {
-        use crate::features::macros::operations::pin_instance;
-        let mut node = graphy::NodeInstance::new(
-            format!("get_{}_node_{}", var_name, uuid::Uuid::new_v4()),
-            format!("get_{}", var_name),
-            graphy::Position::new(f64::from(position.x), f64::from(position.y)),
-        );
-        node.outputs.push(pin_instance(
-            "value",
-            &var_name,
-            crate::canvas_profile::datatype_from_str(&var_type),
-            graphy::PinType::Output,
-        ));
-        self.add_node(node, cx);
-        self.cancel_dragging_variable(cx);
-    }
-
-    /// Create a setter node for a variable at the specified position
-    pub fn create_setter_node(
-        &mut self,
-        var_name: String,
-        var_type: String,
-        position: graphy_render::Vec2,
-        cx: &mut Context<Self>,
-    ) {
-        use crate::features::macros::operations::pin_instance;
-        let mut node = graphy::NodeInstance::new(
-            format!("set_{}_node_{}", var_name, uuid::Uuid::new_v4()),
-            format!("set_{}", var_name),
-            graphy::Position::new(f64::from(position.x), f64::from(position.y)),
-        );
-        node.inputs.push(pin_instance(
-            "exec",
-            "",
-            graphy::DataType::Exec,
-            graphy::PinType::Input,
-        ));
-        node.inputs.push(pin_instance(
-            "value",
-            &var_name,
-            crate::canvas_profile::datatype_from_str(&var_type),
-            graphy::PinType::Input,
-        ));
-        node.outputs.push(pin_instance(
-            "exec_out",
-            "",
-            graphy::DataType::Exec,
-            graphy::PinType::Output,
-        ));
-        self.add_node(node, cx);
-        self.cancel_dragging_variable(cx);
-    }
-
-    /// Start dragging a variable
-    pub fn start_dragging_variable(
-        &mut self,
-        var_index: usize,
-        var_name: String,
-        var_type: String,
-        cx: &mut Context<Self>,
-    ) {
-        self.dragging_variable = Some(VariableDrag {
-            var_index,
-            var_name,
-            var_type,
-        });
         cx.notify();
     }
 }

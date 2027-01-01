@@ -48,11 +48,11 @@ impl BuiltinEditorProvider for BlueprintEditorBuiltinProvider {
     }
 
     fn ai_tools(&self) -> Vec<AiToolDefinition> {
-        crate::BlueprintEditorPlugin::default().ai_tools()
+        crate::BlueprintEditorPlugin.ai_tools()
     }
 
     fn capabilities_for_file(&self, file_path: &Path) -> Vec<String> {
-        crate::BlueprintEditorPlugin::default().capabilities_for_file(file_path)
+        crate::BlueprintEditorPlugin.capabilities_for_file(file_path)
     }
 
     fn execute_ai_tool(

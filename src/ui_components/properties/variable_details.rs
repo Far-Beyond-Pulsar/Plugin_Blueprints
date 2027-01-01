@@ -113,7 +113,7 @@ impl PropertiesRenderer {
         let options = std::iter::once((None, nothing)).chain(events).collect();
         Self::variable_choice(
             "variable-on-change",
-            &rust_i18n::t!("Blueprint.Properties.OnChange").to_string(),
+            rust_i18n::t!("Blueprint.Properties.OnChange").as_ref(),
             (options, var.on_change.clone()),
             &var.id,
             |var, choice| var.on_change = choice,

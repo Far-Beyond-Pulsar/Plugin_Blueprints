@@ -206,6 +206,23 @@ pub(crate) fn apply_to_doc(doc: &mut TabDoc, commands: &[GraphCommand]) {
     }
 }
 
+/// Whether the graph `from` is `target` or calls it, directly or through the
+/// graphs it calls. `calls` lists the subgraphs a graph has call nodes of. A
+/// call of `from` placed in `target` would then contain itself.
+fn macro_reaches(from: &str, target: &str, calls: impl Fn(&str) -> Vec<String>) -> bool {
+    let mut seen = std::collections::HashSet::new();
+    let mut open = vec![from.to_string()];
+    while let Some(id) = open.pop() {
+        if id == target {
+            return true;
+        }
+        if seen.insert(id.clone()) {
+            open.extend(calls(&id));
+        }
+    }
+    false
+}
+
 impl BlueprintEditorPanel {
     // ─── Queries ──────────────────────────────────────────────────────────────
 
@@ -217,11 +234,6 @@ impl BlueprintEditorPanel {
         } else {
             None
         }
-    }
-
-    /// True when the given macro would be nested inside itself in the active tab.
-    pub fn would_nest_macro(&self, macro_id: &str) -> bool {
-        self.current_editing_macro_id() == Some(macro_id)
     }
 
     // ─── Opening macros ───────────────────────────────────────────────────────
@@ -273,29 +285,6 @@ impl BlueprintEditorPanel {
         self.graph_workspace_tabs_dirty = true;
         self.refresh_graph_workspace_tabs(window, cx);
         cx.notify();
-    }
-
-    /// Open a global/engine library macro.
-    pub fn open_global_macro(
-        &mut self,
-        macro_id: String,
-        macro_name: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(index) = self.open_tabs.iter().position(|tab| tab.id == macro_id) {
-            self.switch_to_tab(index, window, cx);
-            return;
-        }
-        if let Some(lib_id) = self.get_macro_library_id(&macro_id) {
-            self.request_open_engine_library(
-                lib_id,
-                "Engine Library".to_string(),
-                Some(macro_id),
-                Some(macro_name),
-                cx,
-            );
-        }
     }
 
     /// Open the graph backing a placed macro instance.
@@ -731,6 +720,10 @@ impl GraphCanvasPanel {
                 .cloned()
         });
         let Some(macro_def) = macro_def else { return };
+        if self.would_nest_macro(&macro_id, cx) {
+            tracing::warn!("A macro cannot contain itself: '{}'", macro_def.name);
+            return;
+        }
         let (inputs, outputs) = call_node_pins(&macro_def);
         let mut node = NodeInstance::new(
             uuid::Uuid::new_v4().to_string(),
@@ -742,6 +735,28 @@ impl GraphCanvasPanel {
         self.add_node(node, cx);
     }
 
+    /// Whether a call of `macro_id` in this graph would make a macro contain
+    /// itself.
+    pub(crate) fn would_nest_macro(&self, macro_id: &str, cx: &App) -> bool {
+        let Some(panel) = self.panel.upgrade().filter(|_| !self.is_main) else {
+            return false;
+        };
+        let panel = panel.read(cx);
+        macro_reaches(macro_id, &self.id, |id| {
+            // An open tab may be ahead of what was last saved.
+            let open = panel.tab_authored_graph(id, cx);
+            let saved = || panel.subgraphs.iter().find(|s| s.id == id);
+            let Some(graph) = open.as_ref().or_else(|| saved().map(|s| &s.graph)) else {
+                return Vec::new();
+            };
+            let nodes = graph.nodes.values();
+            nodes
+                .filter_map(|node| SubGraphReference::decode(&node.node_type, &panel.subgraphs))
+                .map(|reference| reference.id)
+                .collect()
+        })
+    }
+
     /// Called when the user drops a `MacroDrag` payload onto this canvas.
     pub fn finish_dragging_macro(&mut self, window_pos: Point<Pixels>, cx: &mut Context<Self>) {
         let Some(drag) = self.dragging_macro.take() else {
@@ -750,10 +765,25 @@ impl GraphCanvasPanel {
         let graph_pos = self.canvas.read(cx).window_to_graph(window_pos);
         self.create_macro_instance_node(drag.macro_id, graph_pos, cx);
     }
+}
 
-    /// Cancel a pending macro drag without creating a node.
-    pub fn cancel_dragging_macro(&mut self, cx: &mut Context<Self>) {
-        self.dragging_macro = None;
-        cx.notify();
+#[cfg(test)]
+mod nesting_tests {
+    use super::macro_reaches;
+
+    #[test]
+    fn a_macro_is_not_placed_where_it_would_contain_itself() {
+        // `outer` calls `middle`, which calls `inner`; `loop` calls itself.
+        let calls = |id: &str| match id {
+            "outer" => vec!["middle".to_string()],
+            "middle" => vec!["inner".to_string()],
+            "loop" => vec!["loop".to_string()],
+            _ => Vec::new(),
+        };
+        assert!(macro_reaches("inner", "inner", calls));
+        assert!(macro_reaches("outer", "inner", calls));
+        assert!(!macro_reaches("inner", "outer", calls));
+        // A file that already holds a cycle ends the search.
+        assert!(!macro_reaches("loop", "inner", calls));
     }
 }

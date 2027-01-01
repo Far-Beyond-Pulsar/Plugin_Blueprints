@@ -5,7 +5,6 @@
 
 use crate::core::graph::{CustomEventField, EventDefinition};
 use crate::core::types::NodeType;
-use crate::editor::graph_canvas_panel::GraphCanvasPanel;
 use crate::editor::panel::BlueprintEditorPanel;
 use crate::features::macros::operations::{apply_to_doc, pin_instance};
 use crate::features::undo::class::Part;
@@ -371,31 +370,5 @@ impl BlueprintEditorPanel {
             });
         }
         cx.notify();
-    }
-}
-
-impl GraphCanvasPanel {
-    /// Create a Dispatch node for an event definition (called from palette).
-    pub fn create_custom_event_dispatch_node(
-        &mut self,
-        uid: String,
-        position: graphy_render::Vec2,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(panel) = self.panel.upgrade() else {
-            return;
-        };
-        let inputs = panel.read(cx).find_event_def(&uid).map_or_else(
-            || vec![pin_instance("exec", "", DataType::Exec, PinType::Input)],
-            BlueprintEditorPanel::event_dispatch_input_pins,
-        );
-        let mut node = NodeInstance::new(
-            Uuid::new_v4().to_string(),
-            format!("custom_event_dispatch:{uid}"),
-            Position::new(f64::from(position.x), f64::from(position.y)),
-        );
-        node.inputs = inputs;
-        node.set_property("event_uid", uid);
-        self.add_node(node, cx);
     }
 }

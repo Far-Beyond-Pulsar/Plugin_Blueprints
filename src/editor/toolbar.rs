@@ -11,6 +11,7 @@ use ui::{
     menu::DropdownMenu as _,
     ActiveTheme, Disableable, Icon, IconName, Sizable as _,
 };
+use ui_common::{chrome, tokens};
 
 use crate::core::types::CompilationState;
 use crate::editor::panel::BlueprintEditorPanel;
@@ -104,17 +105,9 @@ impl ToolbarRenderer {
             rust_i18n::t!("Blueprint.Toolbar.ElectronicConnections").to_string()
         };
 
-        h_flex()
-            .w_full()
-            .h(px(44.0))
-            .px_2()
-            .gap_1()
-            .items_center()
-            .bg(cx.theme().sidebar.opacity(0.98))
-            .border_b_1()
-            .border_color(cx.theme().border.opacity(0.8))
+        chrome::toolbar(cx)
             .child(menus)
-            .child(toolbar_separator(cx))
+            .child(chrome::divider(cx))
             .child(
                 Button::new("toolbar-save")
                     .ghost()
@@ -156,7 +149,7 @@ impl ToolbarRenderer {
                     CompilationState::Idle => button,
                 }
             })
-            .child(toolbar_separator(cx))
+            .child(chrome::divider(cx))
             .child(
                 Button::new("toolbar-add-comment")
                     .ghost()
@@ -200,7 +193,7 @@ impl ToolbarRenderer {
                 let all = rust_i18n::t!("Blueprint.Debug.AllObjects").to_string();
                 let chosen = debug_object.clone().unwrap_or_else(|| all.clone());
                 let panel = debug_entity.clone();
-                toolbar.child(toolbar_separator(cx)).child(
+                toolbar.child(chrome::divider(cx)).child(
                     Button::new("toolbar-debug-object")
                         .ghost()
                         .small()
@@ -247,14 +240,14 @@ impl ToolbarRenderer {
                     .icon(IconName::Settings)
                     .tooltip(rust_i18n::t!("Blueprint.Toolbar.MoreTooltip").to_string())
                     .popup_menu_with_anchor(Corner::BottomRight, move |menu, _, _| {
-                        let mut menu = menu
+                        let menu = menu
                             .menu_handler_with_icon(
                                 rust_i18n::t!("Blueprint.Toolbar.Reload").to_string(),
                                 IconName::Refresh,
                                 {
                                     let panel = panel_entity.clone();
                                     move |window, cx| {
-                                        let _ = panel.update(cx, |panel, cx| {
+                                        panel.update(cx, |panel, cx| {
                                             panel.request_reload(window, cx)
                                         });
                                     }
@@ -267,7 +260,7 @@ impl ToolbarRenderer {
                                 {
                                     let panel = panel_entity.clone();
                                     move |_, cx| {
-                                        let _ = panel.update(cx, |panel, cx| {
+                                        panel.update(cx, |panel, cx| {
                                             panel.compile_mode = panel.compile_mode.toggle();
                                             cx.notify();
                                         });
@@ -278,7 +271,7 @@ impl ToolbarRenderer {
                             .menu_handler_with_icon(show_minimap_label.clone(), IconName::Map, {
                                 let panel = panel_entity.clone();
                                 move |_, cx| {
-                                    let _ = panel.update(cx, |panel, cx| {
+                                    panel.update(cx, |panel, cx| {
                                         panel.show_minimap = !panel.show_minimap;
                                         cx.notify();
                                     });
@@ -287,7 +280,7 @@ impl ToolbarRenderer {
                             .menu_handler_with_icon(show_debug_label.clone(), IconName::Bug, {
                                 let panel = panel_entity.clone();
                                 move |_, cx| {
-                                    let _ = panel.update(cx, |panel, cx| {
+                                    panel.update(cx, |panel, cx| {
                                         panel.show_debug_overlay = !panel.show_debug_overlay;
                                         cx.notify();
                                     });
@@ -299,7 +292,7 @@ impl ToolbarRenderer {
                                 {
                                     let panel = panel_entity.clone();
                                     move |_, cx| {
-                                        let _ = panel.update(cx, |panel, cx| {
+                                        panel.update(cx, |panel, cx| {
                                             panel.show_graph_controls = !panel.show_graph_controls;
                                             cx.notify();
                                         });
@@ -312,7 +305,7 @@ impl ToolbarRenderer {
                                 {
                                     let panel = panel_entity.clone();
                                     move |_, cx| {
-                                        let _ = panel.update(cx, |panel, cx| {
+                                        panel.update(cx, |panel, cx| {
                                             if let Some(canvas) = panel.active_canvas().cloned() {
                                                 canvas.update(cx, |canvas, cx| {
                                                     canvas.toggle_angular_wires(cx);
@@ -338,14 +331,14 @@ impl ToolbarRenderer {
                         .child(status_text),
                 )
             })
-            .child(toolbar_separator(cx))
+            .child(chrome::divider(cx))
             .child(
                 h_flex()
                     .max_w(px(220.0))
                     .gap_2()
                     .items_center()
                     .overflow_hidden()
-                    .child(Icon::new(IconName::Component).size(px(14.0)))
+                    .child(Icon::new(IconName::Component).size(tokens::ICON_BUTTON))
                     .child(
                         div()
                             .overflow_hidden()
@@ -366,13 +359,4 @@ impl ToolbarRenderer {
                     }),
             )
     }
-}
-
-fn toolbar_separator(cx: &mut Context<BlueprintEditorPanel>) -> impl IntoElement {
-    div()
-        .h_6()
-        .w_px()
-        .mx_1()
-        .bg(cx.theme().border.opacity(0.5))
-        .flex_shrink_0()
 }

@@ -63,10 +63,10 @@ impl HierarchyItem for VariableHierarchyItem {
                 a: 1.0,
             }
             .blend(Hsla {
-                h: pin_color[0] as f32 * 360.0,
-                s: pin_color[1] as f32,
-                l: pin_color[2] as f32,
-                a: pin_color[3] as f32,
+                h: pin_color[0] * 360.0,
+                s: pin_color[1],
+                l: pin_color[2],
+                a: pin_color[3],
             }),
         )
     }

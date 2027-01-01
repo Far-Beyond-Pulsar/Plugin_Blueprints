@@ -16,7 +16,7 @@ use ui::{
 };
 
 use super::tabs::{GraphTab, TabDoc};
-use crate::core::{events::*, types::*};
+use crate::core::types::*;
 use crate::editor::graph_canvas_panel::GraphCanvasPanel;
 use crate::editor::viewport_panel::ViewportPanel;
 use crate::editor::workspace_panels::FindPanel;
@@ -52,10 +52,10 @@ pub struct BlueprintEditorPanel {
         Entity<SearchableList<crate::features::traits::TraitAssetSummary>>,
 
     // Workspace with full docking support
-    pub(super) workspace: Option<Entity<ui::workspace::Workspace>>,
+    pub(crate) workspace: Option<Entity<ui::workspace::Workspace>>,
     pub(super) find_panel: Option<Entity<FindPanel>>,
     /// Told when the editor's tab is left, which the inner dock is not.
-    pub(super) viewport_panel: Option<Entity<ViewportPanel>>,
+    pub(crate) viewport_panel: Option<Entity<ViewportPanel>>,
 
     // File I/O
     pub current_class_path: Option<std::path::PathBuf>,
@@ -96,6 +96,11 @@ pub struct BlueprintEditorPanel {
     pub prefab_collapsed_categories: HashSet<(usize, String)>,
     pub prefab_expanded_categories: HashSet<(usize, String)>,
     pub selected_prefab_component: Option<usize>,
+    /// Slot ids of the components whose children the tree hides.
+    pub collapsed_prefab_components: HashSet<String>,
+    /// Slot id of the component whose parents were last opened for being
+    /// selected, so that they can be closed again while it stays selected.
+    pub revealed_prefab_component: Option<String>,
 
     // Subscriptions
     pub subscriptions: Vec<Subscription>,
@@ -140,6 +145,8 @@ pub struct BlueprintEditorPanel {
     pub open_tabs: Vec<GraphTab>,
     pub active_tab_index: usize,
     pub graph_panels: Vec<(String, Entity<GraphCanvasPanel>)>,
+    /// Whether the editor's tab is in front. The inner dock is not told when it is not.
+    pub(crate) editor_shown: bool,
     pub graph_workspace_tabs_dirty: bool,
 
     // Overlay toggles
@@ -620,6 +627,8 @@ impl BlueprintEditorPanel {
             prefab_collapsed_categories: HashSet::new(),
             prefab_expanded_categories: HashSet::new(),
             selected_prefab_component: None,
+            collapsed_prefab_components: HashSet::new(),
+            revealed_prefab_component: None,
             subscriptions: vec![focus_kept],
             compilation_status: CompilationStatus::default(),
             compilation_history: Vec::new(),
@@ -651,6 +660,7 @@ impl BlueprintEditorPanel {
             open_tabs: vec![GraphTab::new_main(main_doc)],
             active_tab_index: 0,
             graph_panels: Vec::new(),
+            editor_shown: true,
             graph_workspace_tabs_dirty: true,
             show_debug_overlay: true,
             show_minimap: true,
@@ -832,7 +842,7 @@ impl BlueprintEditorPanel {
 
     /// Takes every tab's canvas panel out of the dock (a new document is loading).
     pub(crate) fn remove_graph_panels(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let previous: Vec<_> = self.graph_panels.drain(..).collect();
+        let previous: Vec<_> = std::mem::take(&mut self.graph_panels);
         if let Some(workspace) = self.workspace.clone() {
             for (_, panel) in previous {
                 workspace.update(cx, |workspace, cx| {
@@ -972,19 +982,15 @@ impl BlueprintEditorPanel {
                     cx: &mut App,
                 ) -> bool {
                     match item {
-                        DockItem::Tabs { view, .. } => {
-                            let found = view.update(cx, |tab_panel, cx| {
-                                if let Some(ix) =
-                                    tab_panel.index_of_panel_by_entity_id(panel_entity_id)
-                                {
-                                    tab_panel.set_active_tab(ix, window, cx);
-                                    true
-                                } else {
-                                    false
-                                }
-                            });
-                            found
-                        }
+                        DockItem::Tabs { view, .. } => view.update(cx, |tab_panel, cx| {
+                            if let Some(ix) = tab_panel.index_of_panel_by_entity_id(panel_entity_id)
+                            {
+                                tab_panel.set_active_tab(ix, window, cx);
+                                true
+                            } else {
+                                false
+                            }
+                        }),
                         DockItem::Split { items, .. } => {
                             for child in items.iter_mut() {
                                 if activate_tab_item(child, panel_entity_id, window, cx) {
@@ -1080,17 +1086,4 @@ impl BlueprintEditorPanel {
     // ============================================================================
     // Menu Operations
     // ============================================================================
-
-    /// Show node picker at graph position
-    pub fn show_node_picker(
-        &mut self,
-        graph_pos: Point<f32>,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        // Emit event to request node picker from global palette
-        cx.emit(ShowNodePickerRequest {
-            graph_position: graph_pos,
-        });
-    }
 }

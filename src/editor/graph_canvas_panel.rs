@@ -70,6 +70,8 @@ pub struct GraphCanvasPanel {
     /// knows its document.
     pub history: plugin_editor_api::SharedHistory<Command>,
     pub focus_handle: FocusHandle,
+    /// Whether this graph is the tab in front in its group of the dock.
+    pub(crate) tab_shown: bool,
 
     // ── Runtime / debug ────────────────────────────────────────────────────
     pub breakpoints: HashSet<String>,
@@ -112,7 +114,7 @@ pub struct GraphCanvasPanel {
 }
 
 impl GraphCanvasPanel {
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     pub fn new(
         panel: WeakEntity<BlueprintEditorPanel>,
         id: String,
@@ -243,6 +245,7 @@ impl GraphCanvasPanel {
             profile_data,
             history: crate::features::undo::new_history(),
             focus_handle: cx.focus_handle(),
+            tab_shown: false,
             breakpoints: HashSet::new(),
             debug: None,
             debug_step: None,
@@ -348,7 +351,7 @@ impl GraphCanvasPanel {
         if let Some(length) = length {
             let focused = input.read(cx).focus_handle(cx).is_focused(window);
             let value = format!("{length:.1}");
-            if !focused && input.read(cx).text().to_string() != value {
+            if !focused && *input.read(cx).text() != value {
                 input.update(cx, |input, cx| input.set_value(value, window, cx));
             }
         }
@@ -750,6 +753,9 @@ impl GraphCanvasPanel {
                 })
         };
         if let Some(macro_def) = reference {
+            if self.would_nest_macro(&macro_def.id, cx) {
+                return None;
+            }
             let (inputs, outputs) = crate::features::macros::operations::call_node_pins(&macro_def);
             let mut node = NodeInstance::new(
                 id,
@@ -1167,7 +1173,7 @@ impl GraphCanvasPanel {
         let Some(text) = self.graph(cx).comments.get(index).map(|c| c.text.clone()) else {
             return;
         };
-        if self.comment_text_input.read(cx).text().to_string() != text {
+        if *self.comment_text_input.read(cx).text() != text {
             self.comment_text_input
                 .update(cx, |input, cx| input.set_value(text, window, cx));
         }
@@ -1205,6 +1211,10 @@ impl Panel for GraphCanvasPanel {
             self.name.clone()
         };
         title.into_any_element()
+    }
+
+    fn set_active(&mut self, active: bool, _window: &mut Window, _cx: &mut App) {
+        self.tab_shown = active;
     }
 }
 
