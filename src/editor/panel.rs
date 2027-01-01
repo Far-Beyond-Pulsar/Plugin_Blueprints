@@ -313,6 +313,23 @@ impl crate::ai_tools::LiveCanvas for EditorCanvas {
     ) -> Result<crate::features::compilation::compiler::CompileAsk, String> {
         self.with_editor(|editor, cx| editor.compile_for_tool(start, cx))
     }
+
+    fn with_panel(&mut self, work: crate::ai_tools::PanelWork) -> Result<(), String> {
+        let (editor, window) = (self.editor.clone(), self.window);
+        self.cx
+            .update_window(window, |_, window, cx| {
+                editor.update(cx, |editor, cx| {
+                    if editor.file_loading {
+                        return Err(STILL_LOADING.to_string());
+                    }
+                    work(editor, window, cx);
+                    Ok(())
+                })
+            })
+            .and_then(|inner| inner)
+            .map_err(|error| error.to_string())
+            .and_then(|result| result)
+    }
 }
 
 impl BlueprintEditorPanel {
