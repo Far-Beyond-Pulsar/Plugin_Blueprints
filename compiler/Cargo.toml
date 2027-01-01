@@ -10,6 +10,8 @@ graphy-blueprint = { workspace = true }
 graphy = { workspace = true }
 pulsar_script_vm = { workspace = true }
 serde_json = { workspace = true }
+# A graph chains any number of nodes; the walk over them grows its stack.
+stacker = { workspace = true }
 # The struct and enum assets a game maker defines.
 ui_types_common = { workspace = true }
 

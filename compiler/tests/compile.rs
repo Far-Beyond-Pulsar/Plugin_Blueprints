@@ -7,15 +7,15 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use blueprint_compiler::user_types::UserTypes;
-use blueprint_compiler::{compile, compile_with_types, ClassSource, Diagnostic, VariableSource};
+use blueprint_compiler::{ClassSource, Diagnostic, VariableSource, compile, compile_with_types};
 use graphy::{
     Connection, ConnectionType, DataType, GraphDescription, NodeInstance, Pin, PinInstance,
     PinType, Position,
 };
 use pulsar_reflection::Reflectable;
-use pulsar_scenedb::{component_methods, Entity, World};
+use pulsar_scenedb::{Entity, World, component_methods};
 use pulsar_script_vm::{
-    script_component, Budget, Host, Instance, Module, NativeFn, NativeRegistry, Program, Value, Vm,
+    Budget, Host, Instance, Module, NativeFn, NativeRegistry, Program, Value, Vm, script_component,
 };
 use serde_json::json;
 use ui_types_common::{EnumAsset, StructAsset};
@@ -1256,9 +1256,11 @@ fn palette_lists_methods_by_reference_type_and_globally() {
     use blueprint_compiler::palette::{methods_for, native_nodes};
     let nodes = native_nodes(&natives());
     // pulsar_std functions keep their own nodes.
-    assert!(nodes
-        .iter()
-        .all(|n| !n.node_type.starts_with("native::std::")));
+    assert!(
+        nodes
+            .iter()
+            .all(|n| !n.node_type.starts_with("native::std::"))
+    );
 
     let health: Vec<_> = methods_for(&nodes, "Health")
         .map(|n| n.node_type.as_str())
@@ -1297,9 +1299,11 @@ fn palette_lists_methods_by_reference_type_and_globally() {
         .unwrap();
     assert_eq!(of.category, "Components/Health");
     assert!(of.receiver.is_none());
-    assert!(nodes
-        .iter()
-        .any(|n| n.node_type == "native::math::sin" && n.category == "Math"));
+    assert!(
+        nodes
+            .iter()
+            .any(|n| n.node_type == "native::math::sin" && n.category == "Math")
+    );
 }
 
 #[test]
@@ -1903,8 +1907,8 @@ fn other_flow_nodes_jump_where_their_selector_says() {
 
 mod engine_events {
     use super::*;
-    use blueprint_compiler::palette::{event_nodes, PaletteEvent};
     use blueprint_compiler::EventSource;
+    use blueprint_compiler::palette::{PaletteEvent, event_nodes};
     use pulsar_script_vm::{
         EventCatalog, EventField, EventRef, EventSignature, EventSink, EventTarget,
         SubscriptionScope, Type,
@@ -2624,10 +2628,12 @@ mod engine_events {
             ],
             "one subscription per exec output; Completed has no pin and is not heard"
         );
-        assert!(module
-            .subscriptions
-            .iter()
-            .all(|s| s.scope == SubscriptionScope::Self_));
+        assert!(
+            module
+                .subscriptions
+                .iter()
+                .all(|s| s.scope == SubscriptionScope::Self_)
+        );
         assert_ne!(
             module.subscriptions[0].handler, module.subscriptions[1].handler,
             "each phase is its own handler"
@@ -3278,7 +3284,7 @@ mod conformance_fixtures {
 /// event's fields by its `lowering` property.
 mod family_nodes {
     use super::*;
-    use blueprint_compiler::{compile, ClassSource, Diagnostic};
+    use blueprint_compiler::{ClassSource, Diagnostic, compile};
     use pulsar_script_math as _;
     use pulsar_script_vm::{EventField, EventSignature, Type};
 
@@ -3353,10 +3359,12 @@ mod family_nodes {
                 .any(|i| matches!(i, pulsar_script_vm::Instr::CallNative { .. })),
             "Vec2::new is called"
         );
-        assert!(triggered
-            .code
-            .iter()
-            .any(|i| matches!(i, pulsar_script_vm::Instr::StoreVar { .. })));
+        assert!(
+            triggered
+                .code
+                .iter()
+                .any(|i| matches!(i, pulsar_script_vm::Instr::StoreVar { .. }))
+        );
         assert!(
             module.imports.iter().any(|i| i.name == "Vec2::new"),
             "the native is imported"
@@ -3433,7 +3441,7 @@ mod family_nodes {
 
 mod family_component_scope {
     use super::*;
-    use blueprint_compiler::{compile, ClassSource};
+    use blueprint_compiler::{ClassSource, compile};
     use pulsar_script_vm::{EventField, EventSignature, SubscriptionScope, Type};
 
     /// A family node has a `component_ref` pin; wired it listens to that component's
@@ -3548,7 +3556,7 @@ mod family_component_scope {
 
 mod unwired_arms {
     use super::*;
-    use blueprint_compiler::{compile, ClassSource};
+    use blueprint_compiler::{ClassSource, compile};
     use pulsar_script_vm::{EventField, EventSignature, Type};
 
     /// A node offers every phase of an action; only the exec outputs something
@@ -3612,7 +3620,7 @@ mod replication {
 
     use super::*;
     use blueprint_compiler::EventSource;
-    use pulsar_script_vm::{Instr, ReplicateTo, Replicated, RunsOn, REMOTE_NATIVE};
+    use pulsar_script_vm::{Instr, REMOTE_NATIVE, ReplicateTo, Replicated, RunsOn};
 
     fn compile_with(
         open: VariableSource,
@@ -3977,4 +3985,103 @@ fn a_struct_of_billions_of_values_is_refused_not_built() {
     assert!(why.contains("too many values"), "{why}");
     assert!(types.variable_default("S0", None).is_err());
     assert!(types.script_type("S6").is_ok(), "420 values are fine");
+}
+
+/// Each `sequence` runs the next one twice, so the paths double at every node
+/// while no instruction is made.
+#[test]
+fn sequences_that_double_the_paths_are_refused_not_walked() {
+    let mut g = Graph::default();
+    g.event("bp", "begin_play");
+    let pins = [P::ExecIn, P::ExecOut("Then0"), P::ExecOut("Then1")];
+    for n in 0..60 {
+        g.node(&format!("s{n}"), "sequence", &pins);
+    }
+    g.exec("bp", "Body", "s0");
+    for n in 0..59 {
+        let (from, to) = (format!("s{n}"), format!("s{}", n + 1));
+        g.exec(&from, "Then0", &to).exec(&from, "Then1", &to);
+    }
+    let d = errors(&g, &[]);
+    assert!(d.iter().any(|d| d.message.contains("too large")), "{d:?}");
+}
+
+#[test]
+fn a_chain_of_values_of_any_length_does_not_use_up_the_stack() {
+    let mut g = Graph::default();
+    g.event("bp", "begin_play").set_var("set", "count", "i64");
+    for n in 0..30_000 {
+        g.add(&format!("n{n}"));
+        g.prop(&format!("n{n}"), "b", json!(1));
+        if n > 0 {
+            g.data(&format!("n{}", n - 1), "result", &format!("n{n}"), "a");
+        }
+    }
+    g.prop("n0", "a", json!(0));
+    g.data("n29999", "result", "set", "value");
+    g.exec("bp", "Body", "set");
+    let built = g.build();
+    let source = ClassSource {
+        name: "Test",
+        graph: &built,
+        variables: &log_vars(),
+        events: &[],
+        known_events: &[],
+        version: 0,
+    };
+    // What the default thread of a compile has.
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(2 << 20)
+            .spawn_scoped(scope, || {
+                let _ = compile(&source, &natives());
+            })
+            .expect("a thread")
+            .join()
+            .expect("no overflow");
+    });
+}
+
+/// A graph of hundreds of nodes compiles and runs. Run with `--nocapture` to
+/// read how long each takes.
+#[test]
+fn a_large_graph_compiles_and_runs() {
+    use std::time::Instant;
+
+    for steps in [100usize, 300, 1000] {
+        // `count = count + 1`, `steps` times in a row: three nodes each.
+        let mut g = Graph::default();
+        g.event("tick", "on_tick");
+        let mut last = ("tick".to_string(), "Body");
+        for i in 0..steps {
+            let (get, add, set) = (format!("get{i}"), format!("add{i}"), format!("set{i}"));
+            g.get_var(&get, "count", "i64")
+                .add(&add)
+                .set_var(&set, "count", "i64");
+            g.prop(&add, "b", json!(1))
+                .data(&get, "value", &add, "a")
+                .data(&add, "result", &set, "value");
+            g.exec(&last.0, last.1, &set);
+            last = (set, "exec_out");
+        }
+
+        let started = Instant::now();
+        let mut run = Run::new(&g, &log_vars());
+        let compiled = started.elapsed();
+
+        let mut instance = run.program.instantiate();
+        let mut ticks = Vec::new();
+        for _ in 0..101 {
+            let started = Instant::now();
+            run.call(&mut instance, "tick", &[Value::Float(0.016)]);
+            ticks.push(started.elapsed());
+        }
+        ticks.sort();
+        assert_eq!(run.var(&instance, "count"), Value::Int(101 * steps as i64));
+        println!(
+            "{} nodes: compile and link {compiled:?}, tick {:?}",
+            steps * 3 + 1,
+            ticks[50]
+        );
+    }
 }
