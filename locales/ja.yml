@@ -279,6 +279,7 @@ Blueprint.Validation.Errors: エラー %{count} 件
 Blueprint.Compile.NoClass: クラスが読み込まれていないため、コンパイルできません
 Blueprint.Compile.ScriptFailed: "スクリプトモジュールのコンパイルに失敗しました:\n%{errors}"
 Blueprint.Compile.NoEvents: グラフにイベントノードがありません
+Blueprint.Compile.FindingHint: 修正してから、クラスをもう一度コンパイルしてください。
 Blueprint.Compile.EventsDirFailed: "events ディレクトリを作成できませんでした: %{error}"
 Blueprint.Compile.WriteFailed: "%{file} を書き込めませんでした: %{error}"
 Blueprint.Task.RecordAssets: Blueprint クラスのアセットを記録

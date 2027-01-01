@@ -883,7 +883,7 @@ impl GraphCanvasPanel {
     }
 
     /// A Problems panel button of this canvas was pressed.
-    fn run_node_request(&mut self, request: NodeRequest, cx: &mut Context<Self>) {
+    pub(crate) fn run_node_request(&mut self, request: NodeRequest, cx: &mut Context<Self>) {
         match request {
             NodeRequest::Show { node } => {
                 if self.graph(cx).nodes.contains_key(&node) {

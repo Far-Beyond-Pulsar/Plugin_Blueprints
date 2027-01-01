@@ -123,7 +123,7 @@ impl GraphNames {
     fn mentioned<'a>(&'a self, message: &str) -> Option<&'a str> {
         self.0
             .keys()
-            .filter_map(|id| find_word(message, id, 0).map(|at| (at, id.len(), id.as_str())))
+            .filter_map(|id| find_id(message, id).map(|at| (at, id.len(), id.as_str())))
             .min_by_key(|(at, length, _)| (*at, usize::MAX - *length))
             .map(|(_, _, id)| id)
     }
@@ -152,6 +152,25 @@ impl GraphNames {
         }
         text
     }
+}
+
+/// Where `message` names the node `id`. An id can be an ordinary word
+/// (`print`, `begin`), so a short one counts only where it is set off as an id:
+/// quoted, or followed by `:`. Generated ids (a UUID, or a macro node's
+/// `<call>__<node>`) count anywhere.
+fn find_id(message: &str, id: &str) -> Option<usize> {
+    let generated = id.len() >= 12 || id.contains("__");
+    let mut from = 0;
+    while let Some(at) = find_word(message, id, from) {
+        let before = message[..at].chars().next_back();
+        let after = message[at + id.len()..].chars().next();
+        let quoted = matches!(before, Some('`' | '\'' | '"')) && before == after;
+        if generated || quoted || after == Some(':') {
+            return Some(at);
+        }
+        from = at + id.len();
+    }
+    None
 }
 
 /// Where `word` stands on its own in `text`, at or after `from`.
@@ -324,6 +343,9 @@ mod tests {
             "n"
         );
         assert_eq!(names.problem(None, "nothing").at, None);
+        // A short id as a word of the sentence is not that node.
+        assert_eq!(names.problem(None, "n is not a number").at, None);
+        assert_eq!(names.problem(None, "n: no value").at.unwrap().node, "n");
     }
 
     #[test]

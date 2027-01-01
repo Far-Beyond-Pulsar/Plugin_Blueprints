@@ -279,6 +279,7 @@ Blueprint.Validation.Errors: "%{count} 个错误"
 Blueprint.Compile.NoClass: 未加载类，无法编译
 Blueprint.Compile.ScriptFailed: "脚本模块编译失败：\n%{errors}"
 Blueprint.Compile.NoEvents: 图表中没有事件节点
+Blueprint.Compile.FindingHint: 修复后重新编译该类。
 Blueprint.Compile.EventsDirFailed: 无法创建 events 目录：%{error}
 Blueprint.Compile.WriteFailed: 无法写入 %{file}：%{error}
 Blueprint.Task.RecordAssets: 记录 Blueprint 类的资源

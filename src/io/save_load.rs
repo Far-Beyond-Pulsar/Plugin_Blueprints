@@ -188,7 +188,7 @@ impl BlueprintSaveSnapshot {
     }
 }
 
-fn serialize_blueprint_asset(asset: &formats::BlueprintAsset) -> Result<String, String> {
+pub(crate) fn serialize_blueprint_asset(asset: &formats::BlueprintAsset) -> Result<String, String> {
     formats::serialize_blueprint_with_header(asset)
 }
 

@@ -279,6 +279,7 @@ Blueprint.Validation.Errors: "%{count} Fehler"
 Blueprint.Compile.NoClass: Keine Klasse geladen — Kompilieren nicht möglich
 Blueprint.Compile.ScriptFailed: "Kompilierung des Skriptmoduls fehlgeschlagen:\n%{errors}"
 Blueprint.Compile.NoEvents: Im Graphen wurden keine Ereignisknoten gefunden
+Blueprint.Compile.FindingHint: Beheben Sie den Fehler und kompilieren Sie die Klasse erneut.
 Blueprint.Compile.EventsDirFailed: "Das events-Verzeichnis konnte nicht erstellt werden: %{error}"
 Blueprint.Compile.WriteFailed: "%{file} konnte nicht geschrieben werden: %{error}"
 Blueprint.Task.RecordAssets: Assets einer Blueprint-Klasse werden erfasst

@@ -279,6 +279,7 @@ Blueprint.Validation.Errors: "%{count} erreurs"
 Blueprint.Compile.NoClass: Aucune classe chargée — compilation impossible
 Blueprint.Compile.ScriptFailed: "Échec de la compilation du module de script :\n%{errors}"
 Blueprint.Compile.NoEvents: Aucun nœud d'événement dans le graphe
+Blueprint.Compile.FindingHint: Corrigez le problème, puis recompilez la classe.
 Blueprint.Compile.EventsDirFailed: "Impossible de créer le dossier events : %{error}"
 Blueprint.Compile.WriteFailed: "Impossible d'écrire %{file} : %{error}"
 Blueprint.Task.RecordAssets: Enregistrement des assets d'une classe Blueprint

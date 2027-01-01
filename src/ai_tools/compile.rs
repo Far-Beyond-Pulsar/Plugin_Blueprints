@@ -22,17 +22,20 @@ const PAGE: usize = 50;
 /// Compile the open Blueprint class with the editor's Compile button and the
 /// target it is set to (script or Rust), and wait for the result. It compiles
 /// what the editor holds, saved or not, and does not save the graph. It writes
-/// the compiled module into the project's store, or for the Rust target the
-/// generated files into the class folder (with the variables file). A script
-/// compile that fails removes the class's earlier module. While a compile runs,
-/// another call waits for that one and starts none. Errors name their graph
-/// and node.
+/// the compiled module into the project's store, or for the Rust target
+/// overwrites the class's `vars/mod.rs`, `events/` and `mod.rs` and its
+/// variables file, and adds the class to the `mod.rs` beside the class folder.
+/// A script compile that finds errors in the class removes its earlier module.
+/// A failed Rust compile may already have written some of the files. None of
+/// this can be undone. While a compile runs, another call waits for that one,
+/// starts none and answers `joined`: the run does not have later edits. Errors
+/// name their graph and node, and are listed in the Problems panel.
 ///
 /// # Arguments
 /// * `wait_seconds` - How long to wait for the compile to end (default 30, at most 60; 0 does not wait).
 /// * `last_result` - True starts no compile: report the one running, or the last one of this editor.
 /// * `offset` - Errors to skip, when there are more than one answer holds.
-#[tool(category = "blueprint", effect = "writes")]
+#[tool(category = "blueprint", effect = "destructive")]
 pub fn blueprint_compile(
     wait_seconds: Option<i64>,
     last_result: Option<bool>,
@@ -46,7 +49,14 @@ pub fn blueprint_compile(
     let (key, route) = live_route()?;
     let file = key.display().to_string();
     match ask(&route, move |canvas| canvas.compile(start))? {
-        CompileAsk::Ended(report) => Ok(answer(&file, &report, offset)),
+        CompileAsk::Ended(report) => {
+            let mut answer = answer(&file, &report, offset);
+            add_note(
+                &mut answer,
+                "This is an earlier compile's result: edits made since are not in it.",
+            );
+            Ok(answer)
+        }
         CompileAsk::Never => Ok(json!({
             "ok": false,
             "status": "not_run",
@@ -54,12 +64,29 @@ pub fn blueprint_compile(
             "message": "This editor has not compiled the class. Call blueprint_compile \
                         without last_result.",
         })),
-        CompileAsk::Running { run, result } => match result.recv_timeout(wait) {
-            Ok(report) => Ok(answer(&file, &report, offset)),
+        CompileAsk::Running {
+            run,
+            result,
+            joined,
+        } => match result.recv_timeout(wait) {
+            Ok(report) => {
+                let mut answer = answer(&file, &report, offset);
+                if joined {
+                    answer["joined"] = json!(true);
+                    add_note(
+                        &mut answer,
+                        "This call joined a compile that was already running, which does \
+                         not have edits made since it began. Call blueprint_compile again \
+                         to compile them.",
+                    );
+                }
+                Ok(answer)
+            }
             Err(mpsc::RecvTimeoutError::Timeout) => Ok(json!({
                 "ok": false,
                 "status": "running",
                 "run": run,
+                "joined": joined,
                 "file": file,
                 "message": format!(
                     "The compile had not ended after {wait:?}. It goes on: call \
@@ -72,6 +99,12 @@ pub fn blueprint_compile(
             )),
         },
     }
+}
+
+/// Puts `note` before the answer's message.
+fn add_note(answer: &mut Value, note: &str) {
+    let message = format!("{note} {}", answer["message"].as_str().unwrap_or_default());
+    answer["message"] = json!(message.trim_end());
 }
 
 fn problem_json(problem: &CompileProblem) -> Value {
@@ -191,11 +224,13 @@ mod tests {
             CompileAsk::Running {
                 run: runs.run(),
                 result: runs.wait(),
+                joined: true,
             },
             json!({ "wait_seconds": 0 }),
         );
         assert_eq!(answer["status"], "running");
         assert_eq!(answer["run"], 1);
+        assert_eq!(answer["joined"], true);
 
         runs.finish(report(true, Vec::new()));
         let answer = call(
@@ -205,6 +240,22 @@ mod tests {
         );
         assert_eq!(answer["status"], "compiled");
         assert_eq!(answer["run"], 1);
+    }
+
+    #[test]
+    fn the_last_result_of_an_editor_that_never_compiled_is_not_run() {
+        let answer = call(
+            "bp_compile_never",
+            CompileAsk::Never,
+            json!({ "last_result": true }),
+        );
+        assert_eq!(answer["status"], "not_run");
+    }
+
+    #[test]
+    fn a_class_that_is_not_open_is_refused() {
+        let class = std::env::temp_dir().join("bp_compile_closed.class");
+        assert!(execute_compiled_tool(&class, "blueprint_compile", json!({})).is_err());
     }
 
     #[test]
