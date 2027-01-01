@@ -272,6 +272,16 @@ impl EditorCanvas {
             .map_err(|error| error.to_string())
             .and_then(|result| result)
     }
+
+    fn on_editor(&mut self, work: crate::ai_tools::EditorWork) -> crate::ai_tools::EditorAnswer {
+        let registered = self.registered.clone();
+        self.with_editor(|editor, cx| {
+            if editor.current_class_path != registered {
+                return Err(rust_i18n::t!("Blueprint.Error.NotLoaded").into_owned());
+            }
+            work(editor, cx)
+        })
+    }
 }
 
 impl crate::ai_tools::LiveCanvas for EditorCanvas {

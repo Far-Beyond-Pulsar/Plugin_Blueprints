@@ -26,9 +26,11 @@ impl BlueprintEditorPanel {
                 .placeholder(rust_i18n::t!("Blueprint.Variables.NamePlaceholder").to_string())
         });
 
-        let mut available_types = self.get_available_types();
-        available_types.extend(self.user_type_names());
-        let type_items: Vec<TypeItem> = available_types.into_iter().map(TypeItem::new).collect();
+        let type_items: Vec<TypeItem> = self
+            .variable_types()
+            .into_iter()
+            .map(TypeItem::new)
+            .collect();
 
         self.variable_type_dropdown.update(cx, |dropdown, cx| {
             dropdown.set_items(type_items, window, cx);
@@ -164,6 +166,13 @@ impl BlueprintEditorPanel {
         self.select_items(selected);
     }
 
+    /// The types a new variable can have, as the Add menu lists them.
+    pub(crate) fn variable_types(&self) -> Vec<String> {
+        let mut types = self.get_available_types();
+        types.extend(self.user_type_names());
+        types
+    }
+
     /// The project's structs and enums, as the Add menu has them.
     fn user_type_names(&self) -> Vec<String> {
         let data = self.profile_data.read().unwrap_or_else(|e| e.into_inner());
@@ -211,6 +220,11 @@ impl BlueprintEditorPanel {
 
     /// Save variables to vars_save.json
     pub(crate) fn save_variables_to_class(&self) -> Result<(), String> {
+        self.write_variables(&self.class_variables)
+    }
+
+    /// Save `variables` as the class's.
+    pub(crate) fn write_variables(&self, variables: &[ClassVariable]) -> Result<(), String> {
         let class_path = self
             .current_class_path
             .as_ref()
@@ -218,8 +232,52 @@ impl BlueprintEditorPanel {
 
         let mut writes = vars_writes();
         *writes.entry(class_path.clone()).or_default() += 1;
-        write_vars_file(class_path, &self.class_variables)
+        write_vars_file(class_path, variables)
     }
+}
+
+/// Whether the editor has a field for the default of a variable of this type.
+pub(crate) fn has_written_default(var_type: &str) -> bool {
+    crate::core::types::is_text(var_type)
+        || matches!(
+            var_type,
+            "bool"
+                | "i8"
+                | "i16"
+                | "i32"
+                | "i64"
+                | "isize"
+                | "u8"
+                | "u16"
+                | "u32"
+                | "u64"
+                | "usize"
+                | "f32"
+                | "f64"
+        )
+}
+
+/// Why `text` is no default of a variable of type `var_type`, if it is none.
+pub(crate) fn default_problem(var_type: &str, text: &str) -> Option<String> {
+    if !has_written_default(var_type) {
+        return Some(format!("a `{var_type}` variable has no written default."));
+    }
+    let text_type = crate::core::types::is_text(var_type);
+    let trimmed = text.trim();
+    let valid = match var_type {
+        _ if text_type => true,
+        "bool" => trimmed.parse::<bool>().is_ok(),
+        "i8" => trimmed.parse::<i8>().is_ok(),
+        "i16" => trimmed.parse::<i16>().is_ok(),
+        "i32" => trimmed.parse::<i32>().is_ok(),
+        "i64" | "isize" => trimmed.parse::<i64>().is_ok(),
+        "u8" => trimmed.parse::<u8>().is_ok(),
+        "u16" => trimmed.parse::<u16>().is_ok(),
+        "u32" => trimmed.parse::<u32>().is_ok(),
+        "u64" | "usize" => trimmed.parse::<u64>().is_ok(),
+        _ => trimmed.parse::<f64>().is_ok_and(f64::is_finite),
+    };
+    (!valid).then(|| format!("`{text}` is not a valid {var_type}."))
 }
 
 /// How many times this process has saved each class's `vars_save.json`. Locked

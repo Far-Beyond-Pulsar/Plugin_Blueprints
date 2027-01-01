@@ -1,0 +1,256 @@
+//! `blueprint_inspect` and `blueprint_edit`: the class beside its graphs, in
+//! the editor that has it open.
+
+use anyhow::Result;
+use gpui::Context;
+use serde_json::{json, Map, Value};
+use tool_registry_macros::tool;
+
+use super::class_steps::{self, Class};
+use super::{ask, limits, live_route, LiveCanvas, EDITS};
+use crate::editor::panel::BlueprintEditorPanel;
+use crate::features::prefabs;
+use crate::features::undo::class::Part;
+
+/// Work on the editor itself, done on the UI thread.
+pub(crate) type EditorWork = Box<
+    dyn FnOnce(&mut BlueprintEditorPanel, &mut Context<BlueprintEditorPanel>) -> EditorAnswer + Send,
+>;
+
+pub(crate) type EditorAnswer = Result<Value, String>;
+
+/// Have the editor of the call's Blueprint do `work`.
+fn on_editor(
+    work: impl FnOnce(&mut BlueprintEditorPanel, &mut Context<BlueprintEditorPanel>) -> EditorAnswer
+        + Send
+        + 'static,
+) -> Result<Value> {
+    let (file, route) = live_route()?;
+    let mut answer = ask(&route, move |canvas: &mut dyn LiveCanvas| {
+        canvas.on_editor(Box::new(work))
+    })?;
+    answer["file"] = json!(file.display().to_string());
+    Ok(answer)
+}
+
+/// Read a Blueprint class beside its graph: its variables, its components with
+/// their values, and its custom events. For the graph use blueprint_query_graph.
+///
+/// # Arguments
+/// * `component` - Id (or class, if the class has one of it) of one component: its properties are then listed with their types. Omit to list every component with its values.
+#[tool(category = "blueprint", effect = "read_only")]
+pub fn blueprint_inspect(component: Option<String>) -> Result<Value> {
+    on_editor(move |panel, cx| panel.inspect_class(component.as_deref(), cx))
+}
+
+/// Change the variables and components of an open Blueprint class. All steps
+/// are checked first: a wrong one changes nothing and is named. The steps of
+/// one call are one undo step. A changed variable is written to the class's
+/// vars_save.json at once, before the class is saved; undo writes it back.
+/// Components and the rest of the class are written by blueprint_save.
+///
+/// # Arguments
+/// * `steps` - Changes done in order, each an object with one key:
+///   {"add_variable": {"name", "type", "default"?, "replicated"?: "off"|"everyone"|"owner", "saved"?: bool, "on_change"?: custom event name}},
+///   {"set_variable": {"name", "default"?, "replicated"?, "saved"?, "on_change"?}} (null clears default or on_change; a name or type is changed by removing and adding),
+///   {"remove_variable": {"name"}},
+///   {"add_component": {"class", "properties"?: {name: value}, "enabled"?, "parent"?: component}},
+///   {"set_component": {"component", "properties"?, "enabled"?, "parent"?: component or null}},
+///   {"remove_component": {"component"}}.
+///   A component is named by its id, or by its class if the class has one of it. blueprint_inspect gives the ids, property names and variable types.
+#[tool(category = "blueprint", effect = "destructive")]
+pub fn blueprint_edit(steps: Vec<Value>) -> Result<Value> {
+    let _edit = EDITS.try_lock_for(limits().editor).ok_or_else(|| {
+        anyhow::anyhow!(
+            "Another edit of a Blueprint is still running. Nothing was changed; retry the call."
+        )
+    })?;
+    on_editor(move |panel, cx| panel.edit_class_steps(&steps, cx))
+}
+
+impl BlueprintEditorPanel {
+    fn class_copy(&self) -> Class {
+        let types_loading = self
+            .profile_data
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .catalog_loading;
+        Class {
+            variables: self.class_variables.clone(),
+            prefab: self.prefab_asset.clone(),
+            events: self.local_event_defs.clone(),
+            types: self.variable_types(),
+            types_loading,
+            parent_class: self.blueprint_metadata.parent_class.clone(),
+        }
+    }
+
+    /// Do `steps`, all or none, as one undo step.
+    pub(crate) fn edit_class_steps(
+        &mut self,
+        steps: &[Value],
+        cx: &mut Context<Self>,
+    ) -> EditorAnswer {
+        if let Some(error) = &self.load_error {
+            return Err(format!(
+                "The class could not be loaded, so nothing was changed: {error}"
+            ));
+        }
+        let mut class = self.class_copy();
+        let done = class_steps::apply(&mut class, steps)
+            .map_err(|error| format!("{error} Nothing was changed."))?;
+
+        let variables_changed = class.variables != self.class_variables;
+        // Written first: a write that fails leaves the class as it was.
+        if variables_changed {
+            self.write_variables(&class.variables)
+                .map_err(|error| format!("{error}. Nothing was changed."))?;
+        }
+        let selected = self.selected_items();
+        let edit = self.edit_class(
+            "Blueprint.Undo.AiEdit",
+            None,
+            &[Part::Variables, Part::Components],
+            cx,
+            |panel| {
+                panel.class_variables = class.variables;
+                panel.prefab_asset.components = class.prefab.components;
+            },
+        );
+        if edit.is_some() {
+            self.select_items(selected);
+            // The property editors are addressed by position.
+            self.prefab_property_state.clear();
+            self.variable_default_of = None;
+            self.refresh_catalog(cx);
+            cx.notify();
+        }
+        Ok(json!({
+            "ok": true,
+            "steps": done,
+            "undo_steps": usize::from(edit.is_some()),
+            "variables_written": variables_changed,
+            "unsaved_changes": self.has_unsaved_changes(cx),
+            "message": if variables_changed {
+                "Variables were written to the class's vars_save.json at once. Call \
+                 blueprint_save to save the class, components included."
+            } else {
+                "Call blueprint_save to save the class."
+            },
+        }))
+    }
+
+    /// What `blueprint_inspect` answers.
+    pub(crate) fn inspect_class(
+        &self,
+        component: Option<&str>,
+        cx: &mut Context<Self>,
+    ) -> EditorAnswer {
+        if let Some(error) = &self.load_error {
+            return Err(format!("The class could not be loaded: {error}"));
+        }
+        let components = &self.prefab_asset.components;
+        let parent_of = |c: &pulsar_class::prefab::PrefabComponent| {
+            prefabs::parent_index(c)
+                .and_then(|at| components.get(at))
+                .map(|parent| parent.slot_id.clone())
+        };
+        let entry = |c: &pulsar_class::prefab::PrefabComponent, typed: bool| {
+            let properties = prefabs::component_properties(c);
+            let properties = if typed {
+                json!(properties
+                    .into_iter()
+                    .map(|(name, type_name, value)| {
+                        json!({ "name": name, "type": type_name, "value": value })
+                    })
+                    .collect::<Vec<_>>())
+            } else {
+                Value::Object(
+                    properties
+                        .into_iter()
+                        .map(|(name, _, value)| (name.to_owned(), value))
+                        .collect::<Map<_, _>>(),
+                )
+            };
+            json!({
+                "id": c.slot_id,
+                "class": c.class_name,
+                "enabled": c.enabled,
+                "parent": parent_of(c),
+                "properties": properties,
+            })
+        };
+        if let Some(named) = component {
+            let of_class = components.iter().filter(|c| c.class_name == named);
+            let found = components
+                .iter()
+                .find(|c| c.slot_id == named)
+                .or_else(|| {
+                    let mut of_class = of_class.clone();
+                    of_class.next().filter(|_| of_class.next().is_none())
+                })
+                .ok_or_else(|| {
+                    let have: Vec<String> = components
+                        .iter()
+                        .map(|c| format!("{} {}", c.class_name, c.slot_id))
+                        .collect();
+                    format!(
+                        "`{named}` names no one component of this class. Components: [{}].",
+                        have.join(", ")
+                    )
+                })?;
+            return Ok(json!({ "ok": true, "component": entry(found, true) }));
+        }
+
+        let event_name = |uid: &String| {
+            self.local_event_defs
+                .iter()
+                .find(|e| &e.uid == uid)
+                .map(|e| e.name.clone())
+        };
+        let variables: Vec<Value> = self
+            .class_variables
+            .iter()
+            .map(|v| {
+                json!({
+                    "id": v.id,
+                    "name": v.name,
+                    "type": v.var_type,
+                    "default": v.default_value,
+                    "description": v.description,
+                    "replicated": v.replicated,
+                    "saved": !v.dont_save,
+                    "on_change": v.on_change.as_ref().and_then(event_name),
+                })
+            })
+            .collect();
+        let events: Vec<Value> = self
+            .local_event_defs
+            .iter()
+            .map(|e| {
+                json!({
+                    "id": e.uid,
+                    "name": e.name,
+                    "fields": e.fields.iter()
+                        .map(|f| json!({ "name": f.name, "type": f.type_name }))
+                        .collect::<Vec<_>>(),
+                    "return_type": e.return_type,
+                    "runs_on": e.runs_on,
+                    "unreliable": e.unreliable,
+                })
+            })
+            .collect();
+        Ok(json!({
+            "ok": true,
+            "unsaved_changes": self.has_unsaved_changes(cx),
+            "parent_class": self.blueprint_metadata.parent_class,
+            "variables": { "count": variables.len(), "items": variables },
+            "variable_types": self.variable_types(),
+            "components": {
+                "count": components.len(),
+                "items": components.iter().map(|c| entry(c, false)).collect::<Vec<_>>(),
+            },
+            "events": { "count": events.len(), "items": events },
+        }))
+    }
+}
