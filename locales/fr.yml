@@ -232,6 +232,9 @@ Blueprint.Orphan.RetargetTo: Réaffecter à %{target}
 Blueprint.Orphan.RetargetMenu: Réaffecter `%{name}` à
 Blueprint.Orphan.ActionSubtitle: action disparue
 Blueprint.Orphan.ComponentSubtitle: composant disparu
+Blueprint.Event.Gone: "L’événement envoyé par ce nœud n’existe plus"
+Blueprint.Event.GoneDetail: "Un nœud Dispatch envoie un événement personnalisé que la classe n’a plus. Supprimez le nœud ou annulez la suppression de l’événement."
+Blueprint.Event.GoneSubtitle: "événement absent"
 Blueprint.Menu.ToggleBreakpoint: Activer/désactiver le point d'arrêt  ⏹
 Blueprint.Menu.Uncollapse: Développer le nœud
 Blueprint.Menu.Collapse: Réduire en un nœud

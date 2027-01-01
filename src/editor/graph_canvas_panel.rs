@@ -24,6 +24,7 @@ use crate::canvas_profile::{
 };
 use crate::editor::panel::BlueprintEditorPanel;
 use crate::editor::tabs::TabDoc;
+use crate::features::events::follow;
 use crate::features::events::retarget::{self, NodeRequest};
 use crate::features::undo::class::GraphStep;
 use crate::features::undo::Command;
@@ -927,18 +928,31 @@ impl GraphCanvasPanel {
         let _ = self.apply("Blueprint.Undo.RetargetEvent", commands, cx);
     }
 
-    /// Lists this graph's orphaned event nodes in the Problems panel.
+    /// Lists this graph's orphaned event nodes in the Problems panel: family
+    /// nodes that lost their source, and Dispatch nodes of deleted events.
     fn publish_node_problems(&mut self, cx: &mut Context<Self>) {
         let found = {
             let data = self.profile_data.read().unwrap_or_else(|e| e.into_inner());
             match &data.class_dir {
-                Some(class_dir) if data.families_loaded => retarget::findings(
-                    self.graph(cx),
-                    &data.event_families,
-                    class_dir,
-                    &self.id,
-                    &self.node_problems.send,
-                ),
+                Some(class_dir) if data.families_loaded => {
+                    let graph = self.graph(cx);
+                    let send = &self.node_problems.send;
+                    let mut found = retarget::findings(
+                        graph,
+                        &data.event_families,
+                        class_dir,
+                        &self.id,
+                        send,
+                    );
+                    found.extend(follow::findings(
+                        graph,
+                        &data.event_names,
+                        class_dir,
+                        &self.id,
+                        send,
+                    ));
+                    found
+                }
                 _ => Vec::new(),
             }
         };

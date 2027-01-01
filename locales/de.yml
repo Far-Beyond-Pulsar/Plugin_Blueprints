@@ -232,6 +232,9 @@ Blueprint.Orphan.RetargetTo: Neu zuweisen an %{target}
 Blueprint.Orphan.RetargetMenu: "`%{name}` neu zuweisen an"
 Blueprint.Orphan.ActionSubtitle: Aktion fehlt
 Blueprint.Orphan.ComponentSubtitle: Komponente fehlt
+Blueprint.Event.Gone: "Das gesendete Ereignis ist nicht mehr vorhanden"
+Blueprint.Event.GoneDetail: "Ein Dispatch-Knoten sendet ein eigenes Ereignis, das die Klasse nicht mehr hat. Löschen Sie den Knoten oder machen Sie das Löschen des Ereignisses rückgängig."
+Blueprint.Event.GoneSubtitle: "Ereignis fehlt"
 Blueprint.Menu.ToggleBreakpoint: Haltepunkt umschalten  ⏹
 Blueprint.Menu.Uncollapse: Knoten ausklappen
 Blueprint.Menu.Collapse: Zu Knoten einklappen
