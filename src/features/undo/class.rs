@@ -23,6 +23,7 @@ pub(crate) enum Part {
     Variables,
     Events,
     Macros,
+    Traits,
 }
 
 /// One of the lists: each item's id and what it holds.

@@ -1,5 +1,7 @@
 use crate::editor::panel::BlueprintEditorPanel;
-use gpui::{Context, Window};
+use crate::features::undo::class::Part;
+use gpui::Context;
+use graphy_blueprint::BlueprintMetadata;
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -14,12 +16,7 @@ impl BlueprintEditorPanel {
             return;
         }
         self.implemented_trait_catalog_refresh_pending = false;
-        let root = self.project_root.clone().or_else(|| {
-            self.current_class_path
-                .as_deref()
-                .and_then(crate::features::class_dirs::project_root_of)
-        });
-        let Some(root) = root else {
+        let Some(root) = self.trait_project_root() else {
             self.implemented_trait_catalog.clear();
             self.implemented_trait_catalog_error =
                 Some(rust_i18n::t!("Blueprint.Traits.NoProjectRoot").to_string());
@@ -33,7 +30,7 @@ impl BlueprintEditorPanel {
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { load_trait_catalog(&root) })
+                .spawn(async move { load_trait_index(&root).map(|index| catalog_of(&index)) })
                 .await;
             let _ = this.update(cx, |editor, cx| {
                 editor.implemented_trait_catalog_loading = false;
@@ -85,12 +82,7 @@ impl BlueprintEditorPanel {
         changed: Option<std::path::PathBuf>,
         cx: &mut Context<Self>,
     ) {
-        let root = self.project_root.clone().or_else(|| {
-            self.current_class_path
-                .as_deref()
-                .and_then(crate::features::class_dirs::project_root_of)
-        });
-        let Some(root) = root else {
+        let Some(root) = self.trait_project_root() else {
             self.implemented_trait_catalog_loaded = false;
             self.refresh_implemented_trait_catalog(cx);
             return;
@@ -118,14 +110,10 @@ impl BlueprintEditorPanel {
         .detach();
     }
 
-    /// Assign the trait with this id. Both the id (authoritative) and the
-    /// trait's current path (a hint for readers that predate ids) are stored.
-    pub fn add_implemented_trait(
-        &mut self,
-        trait_id: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    /// Assign the trait with this id, as one undo step. Both the id
+    /// (authoritative) and the trait's current path (a hint for readers that
+    /// predate ids) are stored. Nothing is saved.
+    pub fn add_implemented_trait(&mut self, trait_id: &str, cx: &mut Context<Self>) {
         let Some(asset) = self
             .implemented_trait_catalog
             .iter()
@@ -139,55 +127,72 @@ impl BlueprintEditorPanel {
             cx.notify();
             return;
         };
-
-        let metadata = &mut self.blueprint_metadata;
-        if metadata
-            .implemented_trait_ids
-            .iter()
-            .any(|id| id == &asset.id)
-        {
-            return;
+        let added = self.edit_class(
+            "Blueprint.Undo.AddTrait",
+            None,
+            &[Part::Traits],
+            cx,
+            |panel| assign_trait(&mut panel.blueprint_metadata, &asset.id, &asset.path),
+        );
+        if added.is_some() {
+            self.trait_assignments_changed(cx);
         }
-        metadata.implemented_trait_ids.push(asset.id.clone());
-        metadata.implemented_trait_ids.sort();
-        if is_trait_file(&asset.path) && !metadata.implemented_traits.contains(&asset.path) {
-            metadata.implemented_traits.push(asset.path.clone());
-            metadata.implemented_traits.sort();
-        }
-        self.sync_implemented_trait_picker(cx);
-        self.refresh_trait_palette();
-        self.persist_trait_assignments(window, cx);
     }
 
-    /// Remove an assigned trait. `trait_ref` is a trait id, or the path of a
-    /// reference that names no trait any more.
-    pub fn remove_implemented_trait(
-        &mut self,
-        trait_ref: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    /// Remove an assigned trait, as one undo step. `trait_ref` is a trait id,
+    /// or the path of a reference that names no trait any more. Nothing is
+    /// saved.
+    pub fn remove_implemented_trait(&mut self, trait_ref: &str, cx: &mut Context<Self>) {
         let current_path = self
             .implemented_trait_catalog
             .iter()
             .find(|asset| asset.id == trait_ref)
             .map(|asset| asset.path.clone());
-        let metadata = &mut self.blueprint_metadata;
-        metadata.implemented_trait_ids.retain(|id| id != trait_ref);
-        metadata
-            .implemented_traits
-            .retain(|path| path != trait_ref && Some(path) != current_path.as_ref());
+        let removed = self.edit_class(
+            "Blueprint.Undo.RemoveTrait",
+            None,
+            &[Part::Traits],
+            cx,
+            |panel| {
+                unassign_trait(
+                    &mut panel.blueprint_metadata,
+                    trait_ref,
+                    current_path.as_deref(),
+                )
+            },
+        );
+        if removed.is_some() {
+            self.trait_assignments_changed(cx);
+        }
+    }
+
+    /// Bring the panel, the Add menu and the note about orphaned nodes in step
+    /// with the assigned traits, after an edit of them or an undo of one.
+    pub(crate) fn trait_assignments_changed(&mut self, cx: &mut Context<Self>) {
         self.sync_implemented_trait_picker(cx);
         self.refresh_trait_palette();
-        self.persist_trait_assignments(window, cx);
         let orphans = self.orphaned_trait_event_nodes(cx);
-        if !orphans.is_empty() {
-            self.implemented_trait_status = Some((
-                rust_i18n::t!("Blueprint.Traits.Orphaned", count = orphans.len()).to_string(),
-                false,
-            ));
-            cx.notify();
-        }
+        self.implemented_trait_status = (!orphans.is_empty()).then(|| {
+            let message = rust_i18n::t!("Blueprint.Traits.Orphaned", count = orphans.len());
+            (message.to_string(), false)
+        });
+        cx.notify();
+    }
+
+    /// The project whose traits this class can implement.
+    pub(crate) fn trait_project_root(&self) -> Option<std::path::PathBuf> {
+        self.project_root.clone().or_else(|| {
+            self.current_class_path
+                .as_deref()
+                .and_then(crate::features::class_dirs::project_root_of)
+        })
+    }
+
+    /// Take a trait index that was just read as the catalog of the panel.
+    pub(crate) fn show_trait_index(&mut self, index: &pulsar_traits::TraitIndex) {
+        self.implemented_trait_catalog = catalog_of(index);
+        self.implemented_trait_catalog_loaded = true;
+        self.implemented_trait_catalog_error = None;
     }
 
     /// What the traits panel lists: the ids of assigned traits, then the
@@ -262,36 +267,6 @@ impl BlueprintEditorPanel {
             .collect();
         self.implemented_trait_picker
             .update(cx, |picker, cx| picker.set_items(available, cx));
-    }
-
-    /// Persist a trait change without blocking the UI.
-    ///
-    /// Adding or removing a trait only edits the Blueprint's metadata; the
-    /// Add menu entries are derived from the catalog already in memory
-    /// ([`refresh_trait_palette`](Self::refresh_trait_palette)). The save goes
-    /// through the background `plugin_save` task (serialize, write, then
-    /// `BlueprintTraitIndex::update_path` for this one file). Nothing here
-    /// reads the project, rescans traits or compiles.
-    fn persist_trait_assignments(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.is_dirty = true;
-        if self.get_graph_file_path().is_none() {
-            self.implemented_trait_status = Some((
-                rust_i18n::t!("Blueprint.Traits.NoFilePath").to_string(),
-                true,
-            ));
-        } else if self.is_saving {
-            // The running save does not include this change; the Blueprint
-            // stays dirty, so autosave or the next save writes it.
-            self.implemented_trait_status = Some((
-                rust_i18n::t!("Blueprint.Traits.SavedNext").to_string(),
-                false,
-            ));
-        } else {
-            self.implemented_trait_status =
-                Some((rust_i18n::t!("Blueprint.Traits.Saving").to_string(), false));
-            self.plugin_save(window, cx);
-        }
-        cx.notify();
     }
 
     /// The methods the Blueprint's declared traits require, from the
@@ -397,18 +372,21 @@ fn is_trait_catalog_event_path(path: &Path, project_root: Option<&Path>) -> bool
     normalized.ends_with(".trait.json")
 }
 
-/// The project's traits from the trait index (which also gives any trait
-/// that lacks one a stable id).
-fn load_trait_catalog(
-    root: &Path,
-) -> Result<Vec<crate::features::traits::TraitAssetSummary>, String> {
+/// The project's trait index (which also gives any trait that lacks one a
+/// stable id). Reads files: not for the UI thread.
+pub(crate) fn load_trait_index(root: &Path) -> Result<pulsar_traits::TraitIndex, String> {
     // The persisted index is current: saves and trait events update it. A
     // project without one (or from an older engine) is scanned once.
-    let index = pulsar_traits::TraitIndex::load(root)
+    pulsar_traits::TraitIndex::load(root)
         .or_else(|_| pulsar_traits::TraitIndex::rebuild(root))
         .map_err(|error| {
             rust_i18n::t!("Blueprint.Traits.ScanFailed", error = format!("{error:#}")).to_string()
-        })?;
+        })
+}
+
+fn catalog_of(
+    index: &pulsar_traits::TraitIndex,
+) -> Vec<crate::features::traits::TraitAssetSummary> {
     let mut assets: Vec<_> = index
         .traits()
         .iter()
@@ -426,7 +404,33 @@ fn load_trait_catalog(
             .cmp(&right.display_name)
             .then(left.path.cmp(&right.path))
     });
-    Ok(assets)
+    assets
+}
+
+/// Add the trait `id`, stored at `path`, to what `metadata` declares.
+pub(crate) fn assign_trait(metadata: &mut BlueprintMetadata, id: &str, path: &str) {
+    if metadata.implemented_trait_ids.iter().any(|have| have == id) {
+        return;
+    }
+    metadata.implemented_trait_ids.push(id.to_owned());
+    metadata.implemented_trait_ids.sort();
+    if is_trait_file(path) && !metadata.implemented_traits.iter().any(|have| have == path) {
+        metadata.implemented_traits.push(path.to_owned());
+        metadata.implemented_traits.sort();
+    }
+}
+
+/// Take `reference` (an id, or the path of a reference that names nothing) and
+/// `path`, the current path of the trait it names, out of `metadata`.
+pub(crate) fn unassign_trait(
+    metadata: &mut BlueprintMetadata,
+    reference: &str,
+    path: Option<&str>,
+) {
+    metadata.implemented_trait_ids.retain(|id| id != reference);
+    metadata
+        .implemented_traits
+        .retain(|have| have != reference && Some(have.as_str()) != path);
 }
 
 fn is_trait_file(path: &str) -> bool {

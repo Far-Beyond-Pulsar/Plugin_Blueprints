@@ -10,6 +10,7 @@ use serde::{Deserialize, Deserializer};
 use serde_json::{json, Map, Value};
 
 use super::event_steps;
+use super::trait_steps::{TraitStep, Traits};
 use crate::core::graph::EventDefinition;
 use crate::editor::panel::BlueprintEditorPanel;
 use crate::features::prefabs::{self, is_internal_component};
@@ -18,7 +19,7 @@ use crate::features::variables::{default_problem, ClassVariable};
 /// The most steps of one call.
 pub(super) const MAX_STEPS: usize = 200;
 
-/// One change of the class's variables, components or custom events.
+/// One change of the class's variables, components, custom events or traits.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum Step {
@@ -37,6 +38,8 @@ pub(super) enum Step {
     SetField(event_steps::SetField),
     MoveField(event_steps::MoveField),
     RemoveField(event_steps::RemoveField),
+    AddTrait(TraitStep),
+    RemoveTrait(TraitStep),
 }
 
 #[derive(Debug, Deserialize)]
@@ -115,6 +118,7 @@ pub(super) struct Class {
     pub types_loading: bool,
     /// The class this one names as its parent, if it names one.
     pub parent_class: Option<String>,
+    pub traits: Traits,
 }
 
 /// Read every step, and do them in order on `class`. The first that cannot be
@@ -173,6 +177,8 @@ impl Class {
             Step::SetField(step) => self.set_field(step),
             Step::MoveField(step) => self.move_field(step),
             Step::RemoveField(step) => self.remove_field(step),
+            Step::AddTrait(step) => self.traits.add(step),
+            Step::RemoveTrait(step) => self.traits.remove(step),
         }
     }
 
@@ -348,12 +354,15 @@ impl Class {
             [at] => Ok(at),
             [] => {
                 let have: Vec<String> = components.iter().map(describe).collect();
-                let parent = self.parent_class.as_deref().map_or_else(String::new, |parent| {
-                    format!(
-                        " A class takes no components from its parent class (`{parent}`): \
+                let parent = self
+                    .parent_class
+                    .as_deref()
+                    .map_or_else(String::new, |parent| {
+                        format!(
+                            " A class takes no components from its parent class (`{parent}`): \
                          open that class to change its components."
-                    )
-                });
+                        )
+                    });
                 Err(format!(
                     "`{named}` is not a component of this class. Components: [{}].{parent}",
                     have.join(", ")
@@ -419,7 +428,11 @@ fn default_text(var_type: &str, value: Option<Value>) -> Result<Option<String>, 
         None => return Ok(None),
         Some(Value::String(text)) => text,
         Some(value @ (Value::Bool(_) | Value::Number(_))) => value.to_string(),
-        Some(other) => return Err(format!("a default is text, a number or a switch, not {other}.")),
+        Some(other) => {
+            return Err(format!(
+                "a default is text, a number or a switch, not {other}."
+            ))
+        }
     };
     if text.is_empty() {
         return Ok(None);

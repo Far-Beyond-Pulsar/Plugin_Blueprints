@@ -91,6 +91,8 @@ Blueprint.Viewport.Snap: Snap 0.25 m
 Blueprint.Undo.MoveComponent: Move component
 Blueprint.Undo.EditComponent: Edit component
 Blueprint.Undo.AiEdit: AI edit
+Blueprint.Undo.AddTrait: "Add trait"
+Blueprint.Undo.RemoveTrait: "Remove trait"
 Blueprint.Undo.AddComponent: Add component
 Blueprint.Undo.RemoveComponent: Remove component
 Blueprint.Undo.EnableComponent: Turn component on
@@ -218,9 +220,6 @@ Blueprint.Traits.NoneImplemented: No traits are implemented yet.
 Blueprint.Traits.Missing: "Missing trait: %{reference}"
 Blueprint.Traits.NotAvailable: Trait '%{id}' is not available in this project
 Blueprint.Traits.Orphaned: Trait removed. %{count} placed event node(s) it provided are orphaned and will not compile until deleted or the trait is added back.
-Blueprint.Traits.NoFilePath: Cannot save trait selection without a Blueprint file path
-Blueprint.Traits.SavedNext: Trait selection changed; it will be saved with the next save
-Blueprint.Traits.Saving: Trait selection saving…
 Blueprint.Traits.NoProjectRoot: The project root is not available for trait discovery
 Blueprint.Traits.ScanFailed: "Could not scan project traits: %{error}"
 Blueprint.Orphan.ActionGone: "`%{name}` is gone"
