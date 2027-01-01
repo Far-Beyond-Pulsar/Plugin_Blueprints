@@ -143,13 +143,14 @@ impl BlueprintEditorPanel {
     }
 
     /// Takes the last edit of the class back, or makes it again. Returns
-    /// whether it could.
+    /// whether it could; `Err` when it did, but what it writes to disk at once
+    /// could not be written.
     pub(crate) fn step_class(
         &mut self,
         forward: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> bool {
+    ) -> Result<bool, String> {
         let (old_events, old_subgraphs) = (self.local_event_defs.clone(), self.subgraphs.clone());
         let old_variables = self.class_variables.clone();
         let old_traits = self.items(Part::Traits);
@@ -180,9 +181,10 @@ impl BlueprintEditorPanel {
         };
         if stepped.is_none() {
             cx.notify();
-            return false;
+            return Ok(false);
         }
 
+        let mut unsaved = None;
         self.select_items(selected);
         // The property editors are addressed by position.
         self.prefab_property_state.clear();
@@ -190,6 +192,7 @@ impl BlueprintEditorPanel {
             self.variable_default_of = None;
             if let Err(e) = self.save_variables_to_class() {
                 tracing::error!("Failed to save variables: {e}");
+                unsaved = Some(e);
             }
         }
         self.refresh_definition_inputs(&old_events, &old_subgraphs, window, cx);
@@ -203,7 +206,7 @@ impl BlueprintEditorPanel {
         }
         self.is_dirty = true;
         cx.notify();
-        true
+        unsaved.map_or(Ok(true), Err)
     }
 
     /// Deferred: the canvases tell this editor of the change. A graph without a

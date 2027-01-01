@@ -41,7 +41,8 @@ impl crate::editor::panel::BlueprintEditorPanel {
         match self.timeline(cx).to_undo() {
             Some(Which::Graph) => self.step_graph(false, cx),
             Some(Which::Class) => {
-                self.step_class(false, window, cx);
+                // A failed write is logged there.
+                let _ = self.step_class(false, window, cx);
             }
             None => {}
         }
@@ -52,7 +53,7 @@ impl crate::editor::panel::BlueprintEditorPanel {
         match self.timeline(cx).to_redo() {
             Some(Which::Graph) => self.step_graph(true, cx),
             Some(Which::Class) => {
-                self.step_class(true, window, cx);
+                let _ = self.step_class(true, window, cx);
             }
             None => {}
         }
@@ -148,8 +149,8 @@ impl crate::editor::panel::BlueprintEditorPanel {
     }
 }
 
-/// Where the histories stand, and the class itself: traits, and what others
-/// change in a shared session, reach no history.
+/// Where the histories stand, and the class itself: what others change in a
+/// shared session reaches no history.
 type Seen = (Vec<(String, usize, u64)>, Option<serde_json::Value>);
 
 /// What this editor hands to the host: its Undo and Redo of the whole class.
@@ -213,7 +214,14 @@ impl EditorUndo for HandOver {
             return Err("there is nothing to step; nothing was changed".to_owned());
         };
         let done = match target {
-            Target::Class => editor.update(cx, |editor, cx| editor.step_class(forward, window, cx)),
+            Target::Class => editor
+                .update(cx, |editor, cx| editor.step_class(forward, window, cx))
+                .map_err(|error| {
+                    format!(
+                        "\"{label}\" was stepped in the editor, but the variables could not be \
+                         written to disk, which still has the old ones: {error}"
+                    )
+                }),
             // Updated from outside the editor, so the canvas can tell it at once.
             Target::Graph(tab) => {
                 let canvas = editor
@@ -222,7 +230,7 @@ impl EditorUndo for HandOver {
                     .iter()
                     .find(|(id, _)| *id == tab)
                     .map(|(_, canvas)| canvas.clone());
-                canvas.is_some_and(|canvas| {
+                Ok(canvas.is_some_and(|canvas| {
                     canvas.update(cx, |canvas, cx| {
                         if forward {
                             canvas.redo(cx)
@@ -230,15 +238,16 @@ impl EditorUndo for HandOver {
                             canvas.undo(cx)
                         }
                     })
-                })
+                }))
             }
         };
-        if done {
+        if done? {
             Ok(())
         } else {
             Err(format!(
-                "\"{label}\" could not be made: what it changed was changed around it since. \
-                 The Blueprint is as it was; read its revision again before the next step."
+                "\"{label}\" changed nothing: what it changed was changed around it since. The \
+                 Blueprint's content is as it was, but the history has moved past that step; \
+                 read its revision again before the next one."
             ))
         }
     }
@@ -763,6 +772,78 @@ mod tests {
         cx.update(|window, cx| handed.step(step, window, cx))
             .expect("a step");
         cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn a_loading_class_is_not_stepped(cx: &mut gpui::TestAppContext) {
+        use plugin_editor_api::UndoStep::Undo;
+        let (panel, cx) = open(cx, |_, _| {});
+        let handed = hand_over(&panel, cx);
+        panel.update(cx, add_lamp);
+        cx.run_until_parked();
+        panel.update(cx, |panel, _| panel.file_loading = true);
+
+        let read = cx.update(|_, cx| handed.state(cx));
+        assert!(read.expect_err("still loading").contains("loading"));
+        let stepped = cx.update(|window, cx| handed.step(Undo, window, cx));
+        assert!(stepped.expect_err("still loading").contains("loading"));
+        assert_eq!(lamps(&panel, cx), 1);
+    }
+
+    #[gpui::test]
+    fn a_step_whose_variables_cannot_be_written_says_so(cx: &mut gpui::TestAppContext) {
+        use plugin_editor_api::UndoStep::Undo;
+        let (panel, cx) = open(cx, |_, _| {});
+        // A file where the class folder should be: nothing can be written in it.
+        let file = std::env::temp_dir().join(format!("blueprint-undo-{}", uuid::Uuid::new_v4()));
+        std::fs::write(&file, "").expect("a file");
+        panel.update(cx, |panel, _| {
+            panel.current_class_path = Some(file.clone());
+        });
+        let handed = hand_over(&panel, cx);
+        panel.update(cx, |panel, cx| {
+            let variable = BlueprintEditorPanel::new_variable("health".into(), "f32".into());
+            panel.add_variable(variable, cx);
+        });
+        cx.run_until_parked();
+
+        let stepped = cx.update(|window, cx| handed.step(Undo, window, cx));
+        std::fs::remove_file(&file).ok();
+        assert!(stepped.expect_err("not written").contains("disk"));
+        panel.read_with(cx, |panel, _| assert!(panel.class_variables.is_empty()));
+    }
+
+    #[gpui::test]
+    fn a_restored_macro_has_lost_its_own_history(cx: &mut gpui::TestAppContext) {
+        use plugin_editor_api::UndoStep::{Redo, Undo};
+        let (panel, id, cx) = open_with_macro(cx);
+        // The class is read whole once it has a folder.
+        panel.update(cx, |panel, _| {
+            panel.current_class_path = Some(std::path::PathBuf::from("Lamp"));
+        });
+        let handed = hand_over(&panel, cx);
+        add_comment_to(&panel, &id, cx);
+        panel.update_in(cx, |panel, window, cx| {
+            panel.delete_local_macro(&id, window, cx)
+        });
+        cx.run_until_parked();
+        let macros =
+            |cx: &gpui::VisualTestContext| panel.read_with(cx, |panel, _| panel.subgraphs.len());
+        tool_step(&handed, cx, Undo);
+        assert_eq!(macros(cx), 1);
+
+        // It has no tab, and is read from its definition: the same every time.
+        let restored = state(&handed, cx);
+        assert_eq!(state(&handed, cx), restored);
+
+        // The comment's entry went with the tab, so the next step is the older
+        // one that made the macro.
+        let add = rust_i18n::t!("Blueprint.Undo.AddMacro").to_string();
+        assert_eq!(restored.undo, Some(add));
+        tool_step(&handed, cx, Undo);
+        assert_eq!(macros(cx), 0);
+        tool_step(&handed, cx, Redo);
+        assert_eq!(macros(cx), 1);
     }
 
     /// A class with a macro, whose graph is open but not in front.
