@@ -149,6 +149,8 @@ pub struct ClassEdit {
     at: Instant,
     /// Its place among the editor's edits ([`super::next_order`]).
     pub(crate) order: u64,
+    /// When it was last taken back, in the same count; 0 before that.
+    pub(crate) undone: u64,
     lists: Vec<ListEdit>,
     pub(crate) graphs: Vec<GraphStep>,
 }
@@ -175,6 +177,7 @@ impl ClassEdit {
             value,
             at: Instant::now(),
             order: super::next_order(),
+            undone: 0,
             lists,
             graphs: Vec::new(),
         })

@@ -151,6 +151,7 @@ impl BlueprintEditorPlugin {
     fn create_blueprint_editor(
         &'static self,
         file_path: PathBuf,
+        undo: &plugin_editor_api::UndoService,
         window: &mut Window,
         cx: &mut App,
     ) -> Result<Arc<dyn PanelView>, PluginError> {
@@ -179,6 +180,8 @@ impl BlueprintEditorPlugin {
             }
         });
 
+        panel.update(cx, |panel, cx| panel.set_undo_service(undo.clone(), cx));
+
         log::info!("Created blueprint editor for {:?}", file_path);
 
         Ok(Arc::new(panel))
@@ -187,9 +190,13 @@ impl BlueprintEditorPlugin {
 
 impl EditorPluginEditor for BlueprintEditorPlugin {
     fn register_editors(&'static self, registry: &mut EditorFactoryRegistry) {
-        registry.register_fn(
+        // A dynamically loaded plugin gets the host's undo service through
+        // the settings snapshot.
+        registry.register_fn_with_settings(
             EditorId::new("blueprint-editor"),
-            |file_path, window, cx| self.create_blueprint_editor(file_path, window, cx),
+            |file_path, settings, window, cx| {
+                self.create_blueprint_editor(file_path, &settings.services().undo, window, cx)
+            },
         );
         registry.register_fn(
             EditorId::new(features::types::EDITOR_ID),

@@ -175,6 +175,9 @@ pub struct BlueprintEditorPanel {
 
     /// The host's undo histories (Pulsar-Native#931), once given them.
     pub undo_service: Option<plugin_editor_api::UndoService>,
+    /// This editor's Undo and Redo as handed to the host, which holds no more
+    /// than a weak hold of it.
+    pub(crate) undo_hand_over: Option<std::sync::Arc<dyn plugin_editor_api::EditorUndo>>,
     /// The edits of the class beside its graphs, whichever part made them.
     pub(crate) class_history:
         plugin_editor_api::SharedHistory<crate::features::undo::class::ClassEdit>,
@@ -694,6 +697,7 @@ impl BlueprintEditorPanel {
             is_saving: false,
             save_waiters: Vec::new(),
             undo_service: None,
+            undo_hand_over: None,
             class_history: Default::default(),
             document_id: None,
             ai_loading: None,

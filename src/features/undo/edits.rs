@@ -85,7 +85,10 @@ impl BlueprintEditorPanel {
         if last
             .is_some_and(|last| edit.takes_back(last) && !self.graph_edited_since(last.order, cx))
         {
-            history.undo(|_| true);
+            history.undo(|taken| {
+                taken.undone = super::next_order();
+                true
+            });
             return None;
         }
         let order = edit.order;
@@ -117,13 +120,14 @@ impl BlueprintEditorPanel {
         }
     }
 
-    /// Takes the last edit of the class back, or makes it again.
+    /// Takes the last edit of the class back, or makes it again. Returns
+    /// whether it could.
     pub(crate) fn step_class(
         &mut self,
         forward: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
         let (old_events, old_subgraphs) = (self.local_event_defs.clone(), self.subgraphs.clone());
         let old_variables = self.class_variables.clone();
         let selected = self.selected_items();
@@ -141,6 +145,9 @@ impl BlueprintEditorPanel {
                 self.put_items(part, items);
             }
             graphs = edit.graphs.clone();
+            if !forward {
+                edit.undone = super::next_order();
+            }
             true
         };
         let stepped = if forward {
@@ -150,7 +157,7 @@ impl BlueprintEditorPanel {
         };
         if stepped.is_none() {
             cx.notify();
-            return;
+            return false;
         }
 
         self.select_items(selected);
@@ -170,6 +177,7 @@ impl BlueprintEditorPanel {
         self.step_graphs(graphs, forward, cx);
         self.is_dirty = true;
         cx.notify();
+        true
     }
 
     /// Deferred: the canvases tell this editor of the change.

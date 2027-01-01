@@ -1,7 +1,10 @@
 //! Undo/redo wiring between the editor and the host's histories.
 
-use crate::features::undo::{Command, Timeline, Which};
+use crate::editor::panel::BlueprintEditorPanel;
+use crate::features::undo::{next_order, ClassHistories, Command, Target, Timeline, Which};
 use gpui::*;
+use plugin_editor_api::{EditorUndo, EditorUndoState, UndoStep};
+use ui::collab::SharedModel as _;
 
 impl crate::editor::panel::BlueprintEditorPanel {
     /// What Undo and Redo act on: the graph in front, and the rest of
@@ -37,7 +40,9 @@ impl crate::editor::panel::BlueprintEditorPanel {
     pub fn undo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.timeline(cx).to_undo() {
             Some(Which::Graph) => self.step_graph(false, cx),
-            Some(Which::Class) => self.step_class(false, window, cx),
+            Some(Which::Class) => {
+                self.step_class(false, window, cx);
+            }
             None => {}
         }
     }
@@ -46,7 +51,9 @@ impl crate::editor::panel::BlueprintEditorPanel {
     pub fn redo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.timeline(cx).to_redo() {
             Some(Which::Graph) => self.step_graph(true, cx),
-            Some(Which::Class) => self.step_class(true, window, cx),
+            Some(Which::Class) => {
+                self.step_class(true, window, cx);
+            }
             None => {}
         }
     }
@@ -59,19 +66,44 @@ impl crate::editor::panel::BlueprintEditorPanel {
         cx.defer(move |cx| {
             canvas.update(cx, |canvas, cx| {
                 if forward {
-                    canvas.redo(cx)
+                    canvas.redo(cx);
                 } else {
-                    canvas.undo(cx)
+                    canvas.undo(cx);
                 }
             });
         });
     }
 
     /// Use the host's undo histories (Pulsar-Native#931): each graph's
-    /// history is registered there under that graph of this blueprint.
-    pub fn set_undo_service(&mut self, service: plugin_editor_api::UndoService, cx: &mut App) {
+    /// history is registered there under that graph of this blueprint. The
+    /// editor's own Undo and Redo go there too, for the `editor_undo` and
+    /// `editor_redo` tools.
+    pub fn set_undo_service(
+        &mut self,
+        service: plugin_editor_api::UndoService,
+        cx: &mut Context<Self>,
+    ) {
+        let undo: std::sync::Arc<dyn EditorUndo> = std::sync::Arc::new(HandOver {
+            editor: cx.weak_entity(),
+            seen: Default::default(),
+        });
+        service.register_editor(cx.entity_id(), &undo);
+        self.undo_hand_over = Some(undo);
         self.undo_service = Some(service);
         self.adopt_graph_histories(cx);
+    }
+
+    /// The histories of every graph of the class that is open, and of the rest
+    /// of it. A library's macro is no part of the class.
+    fn class_histories(&self, cx: &App) -> ClassHistories {
+        let graphs = self.graph_panels.iter().filter_map(|(id, canvas)| {
+            let canvas = canvas.read(cx);
+            (!canvas.is_library_macro).then(|| (id.clone(), canvas.history.clone()))
+        });
+        ClassHistories {
+            graphs: graphs.collect(),
+            class: self.class_history.clone(),
+        }
     }
 
     /// [`Self::adopt_graph_history`] for every graph there is, and the same
@@ -112,6 +144,102 @@ impl crate::editor::panel::BlueprintEditorPanel {
             };
             let part = plugin_editor_api::DocumentId::new(format!("{blueprint}#{part}"));
             service.adopt(&part, history);
+        }
+    }
+}
+
+/// Where the histories stand, and the class itself: traits, and what others
+/// change in a shared session, reach no history.
+type Seen = (Vec<(String, usize, u64)>, Option<serde_json::Value>);
+
+/// What this editor hands to the host: its Undo and Redo of the whole class.
+struct HandOver {
+    editor: WeakEntity<BlueprintEditorPanel>,
+    /// The class as last seen, and the revision it was given then. A class
+    /// has several histories and no number for all of them, so one is made.
+    seen: std::sync::Mutex<(Seen, u64)>,
+}
+
+impl HandOver {
+    fn editor(&self, cx: &App) -> Result<Entity<BlueprintEditorPanel>, String> {
+        let editor = self
+            .editor
+            .upgrade()
+            .ok_or_else(|| "the editor was closed; nothing was changed".to_owned())?;
+        let panel = editor.read(cx);
+        if panel.file_loading {
+            return Err(
+                "the Blueprint is still loading from disk; nothing was changed, retry \
+                        in a moment"
+                    .to_owned(),
+            );
+        }
+        if let Some(error) = &panel.load_error {
+            return Err(format!(
+                "the Blueprint could not be loaded, so nothing was changed: {error}"
+            ));
+        }
+        Ok(editor)
+    }
+}
+
+impl EditorUndo for HandOver {
+    fn state(&self, cx: &mut App) -> Result<EditorUndoState, String> {
+        let editor = self.editor(cx)?;
+        let editor = editor.read(cx);
+        let histories = editor.class_histories(cx);
+        let stamp = (histories.stamp(), editor.shared_snapshot(cx));
+        let mut seen = self.seen.lock().unwrap_or_else(|p| p.into_inner());
+        if seen.0 != stamp {
+            *seen = (stamp, next_order());
+        }
+        Ok(EditorUndoState {
+            revision: seen.1,
+            undo: histories.last_edit().map(|(_, label)| label),
+            redo: histories.last_undone().map(|(_, label)| label),
+        })
+    }
+
+    fn step(&self, step: UndoStep, window: &mut Window, cx: &mut App) -> Result<(), String> {
+        let editor = self.editor(cx)?;
+        let histories = editor.read(cx).class_histories(cx);
+        let forward = step == UndoStep::Redo;
+        let next = if forward {
+            histories.last_undone()
+        } else {
+            histories.last_edit()
+        };
+        let Some((target, label)) = next else {
+            return Err("there is nothing to step; nothing was changed".to_owned());
+        };
+        let done = match target {
+            Target::Class => editor.update(cx, |editor, cx| editor.step_class(forward, window, cx)),
+            // Updated from outside the editor, so the canvas can tell it at once.
+            Target::Graph(tab) => {
+                let canvas = editor
+                    .read(cx)
+                    .graph_panels
+                    .iter()
+                    .find(|(id, _)| *id == tab)
+                    .map(|(_, canvas)| canvas.clone());
+                canvas.is_some_and(|canvas| {
+                    canvas.update(cx, |canvas, cx| {
+                        if forward {
+                            canvas.redo(cx)
+                        } else {
+                            canvas.undo(cx)
+                        }
+                    })
+                })
+            }
+        };
+        if done {
+            Ok(())
+        } else {
+            Err(format!(
+                "\"{label}\" could not be made: what it changed was changed around it since. \
+                 The Blueprint is as it was; read its revision again before the next step."
+            ))
         }
     }
 }
@@ -607,5 +735,168 @@ mod tests {
         cx.run_until_parked();
         let events = panel.read_with(cx, |panel, _| panel.local_event_defs.len());
         assert_eq!(events, 1, "the event comes back");
+    }
+
+    /// What the editor hands to the host, as the tools reach it.
+    fn hand_over(
+        panel: &gpui::Entity<BlueprintEditorPanel>,
+        cx: &mut gpui::VisualTestContext,
+    ) -> std::sync::Arc<dyn plugin_editor_api::EditorUndo> {
+        let service = plugin_editor_api::UndoService::new();
+        panel.update(cx, |panel, cx| panel.set_undo_service(service.clone(), cx));
+        cx.run_until_parked();
+        service.editor(panel.entity_id()).expect("handed over")
+    }
+
+    fn state(
+        handed: &std::sync::Arc<dyn plugin_editor_api::EditorUndo>,
+        cx: &mut gpui::VisualTestContext,
+    ) -> plugin_editor_api::EditorUndoState {
+        cx.update(|_, cx| handed.state(cx)).expect("a state")
+    }
+
+    fn tool_step(
+        handed: &std::sync::Arc<dyn plugin_editor_api::EditorUndo>,
+        cx: &mut gpui::VisualTestContext,
+        step: plugin_editor_api::UndoStep,
+    ) {
+        cx.update(|window, cx| handed.step(step, window, cx))
+            .expect("a step");
+        cx.run_until_parked();
+    }
+
+    /// A class with a macro, whose graph is open but not in front.
+    fn open_with_macro(
+        cx: &mut gpui::TestAppContext,
+    ) -> (
+        gpui::Entity<BlueprintEditorPanel>,
+        String,
+        &mut gpui::VisualTestContext,
+    ) {
+        let (panel, cx) = open(cx, |_, _| {});
+        panel.update_in(cx, |panel, window, cx| {
+            panel.create_new_local_macro(window, cx)
+        });
+        cx.run_until_parked();
+        let id = panel.update_in(cx, |panel, window, cx| {
+            panel.switch_to_tab(0, window, cx);
+            panel.subgraphs[0].id.clone()
+        });
+        cx.run_until_parked();
+        (panel, id, cx)
+    }
+
+    /// Comments in the main graph and in the graph of the macro `id`.
+    fn comments_in(
+        panel: &gpui::Entity<BlueprintEditorPanel>,
+        id: &str,
+        cx: &gpui::VisualTestContext,
+    ) -> (usize, usize) {
+        panel.read_with(cx, |panel, cx| {
+            let count = |main: bool| {
+                let (_, canvas) = panel
+                    .graph_panels
+                    .iter()
+                    .find(|(tab, _)| (tab == id) != main)
+                    .expect("its graph");
+                canvas.read(cx).graph(cx).comments.len()
+            };
+            (count(true), count(false))
+        })
+    }
+
+    fn add_comment_to(
+        panel: &gpui::Entity<BlueprintEditorPanel>,
+        id: &str,
+        cx: &mut gpui::VisualTestContext,
+    ) {
+        panel.update(cx, |panel, cx| {
+            let canvas = panel.graph_panels.iter().find(|(tab, _)| tab == id);
+            let canvas = canvas.expect("its graph").1.clone();
+            canvas.update(cx, |canvas, cx| {
+                canvas.add_comment(graphy_render::Vec2::new(0.0, 0.0), cx)
+            });
+        });
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn a_tool_takes_back_the_last_edit_wherever_it_was_made(cx: &mut gpui::TestAppContext) {
+        use plugin_editor_api::UndoStep::{Redo, Undo};
+        let (panel, id, cx) = open_with_macro(cx);
+        let handed = hand_over(&panel, cx);
+        panel.update(cx, |panel, cx| {
+            add_lamp(panel, cx);
+            let variable = BlueprintEditorPanel::new_variable("health".into(), "f32".into());
+            panel.add_variable(variable, cx);
+            add_comment(panel, cx);
+        });
+        cx.run_until_parked();
+        add_comment_to(&panel, &id, cx);
+        assert_eq!(comments_in(&panel, &id, cx), (1, 1));
+        let variables = |cx: &gpui::VisualTestContext| {
+            panel.read_with(cx, |panel, _| panel.class_variables.len())
+        };
+
+        // The graph that is not in front was edited last.
+        tool_step(&handed, cx, Undo);
+        assert_eq!(comments_in(&panel, &id, cx), (1, 0));
+        tool_step(&handed, cx, Undo);
+        assert_eq!(comments_in(&panel, &id, cx), (0, 0));
+        tool_step(&handed, cx, Undo);
+        assert_eq!((variables(cx), lamps(&panel, cx)), (0, 1));
+        tool_step(&handed, cx, Undo);
+        assert_eq!(lamps(&panel, cx), 0);
+
+        // Forward again, what was taken back last first.
+        tool_step(&handed, cx, Redo);
+        assert_eq!((lamps(&panel, cx), variables(cx)), (1, 0));
+        tool_step(&handed, cx, Redo);
+        assert_eq!(variables(cx), 1);
+        tool_step(&handed, cx, Redo);
+        assert_eq!(comments_in(&panel, &id, cx), (1, 0));
+        tool_step(&handed, cx, Redo);
+        assert_eq!(comments_in(&panel, &id, cx), (1, 1));
+        assert_eq!(state(&handed, cx).redo, None);
+    }
+
+    #[gpui::test]
+    fn the_revision_moves_with_every_edit_and_a_new_edit_ends_redo(cx: &mut gpui::TestAppContext) {
+        use plugin_editor_api::UndoStep::Undo;
+        let (panel, id, cx) = open_with_macro(cx);
+        let handed = hand_over(&panel, cx);
+        let before = state(&handed, cx);
+        assert_eq!(state(&handed, cx), before, "reading it changes nothing");
+
+        add_comment_to(&panel, &id, cx);
+        let edited = state(&handed, cx);
+        assert!(edited.revision > before.revision, "a graph not in front");
+        panel.update(cx, add_lamp);
+        cx.run_until_parked();
+        let component = state(&handed, cx);
+        assert!(component.revision > edited.revision, "a component");
+        tool_step(&handed, cx, Undo);
+        tool_step(&handed, cx, Undo);
+        let undone = state(&handed, cx);
+        assert!(undone.revision > component.revision && undone.redo.is_some());
+
+        // The class is read whole once it has a folder.
+        panel.update(cx, |panel, _| {
+            panel.current_class_path = Some(std::path::PathBuf::from("Lamp"));
+        });
+        let before_metadata = state(&handed, cx);
+        panel.update(cx, |panel, _| {
+            panel.blueprint_metadata.description = "a lamp".into();
+        });
+        assert!(
+            state(&handed, cx).revision > before_metadata.revision,
+            "a change no history holds"
+        );
+
+        // The macro's history still holds its comment, but the edit of the
+        // main graph came after it was taken back.
+        panel.update(cx, |panel, cx| add_comment(panel, cx));
+        cx.run_until_parked();
+        assert_eq!(state(&handed, cx).redo, None);
     }
 }

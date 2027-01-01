@@ -23,6 +23,8 @@ pub struct Command {
     pub changes: ChangeSet,
     /// Its place among the editor's edits ([`next_order`]).
     order: u64,
+    /// When it was last taken back, in the same count; 0 before that.
+    pub(crate) undone: u64,
 }
 
 impl Command {
@@ -32,6 +34,7 @@ impl Command {
             commands,
             changes,
             order: next_order(),
+            undone: 0,
         }
     }
 }
@@ -157,6 +160,91 @@ impl HistoryView for Timeline {
             .filter_map(|which| self.view(which))
             .map(HistoryView::revision)
             .sum()
+    }
+}
+
+/// Every history of a class: its open graphs and the rest of it. Where
+/// [`Timeline`] follows the graph in front, this one takes the last edit of the
+/// class wherever it was made, which is what a tool steps through.
+pub(crate) struct ClassHistories {
+    /// By the id of the graph's tab.
+    pub(crate) graphs: Vec<(String, SharedHistory<Command>)>,
+    pub(crate) class: SharedHistory<ClassEdit>,
+}
+
+/// The history a step of [`ClassHistories`] acts on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Target {
+    Graph(String),
+    Class,
+}
+
+/// The next entry of one history: where it stands, when it was taken back, and
+/// what it is called.
+struct Next {
+    target: Target,
+    order: u64,
+    undone: u64,
+    label: String,
+}
+
+impl ClassHistories {
+    /// The entry each history would give next, to Redo when `forward`.
+    fn next(&self, forward: bool) -> Vec<Next> {
+        use plugin_editor_api::UndoEntry as _;
+        let graphs = self.graphs.iter().filter_map(|(id, history)| {
+            let history = lock(history);
+            let entry = if forward {
+                history.redo_entries().next()
+            } else {
+                history.undo_entries().next_back()
+            };
+            entry.map(|entry| Next {
+                target: Target::Graph(id.clone()),
+                order: entry.order,
+                undone: entry.undone,
+                label: entry.label(),
+            })
+        });
+        let history = lock(&self.class);
+        let entry = if forward {
+            history.redo_entries().next()
+        } else {
+            history.undo_entries().next_back()
+        };
+        let class = entry.map(|entry| Next {
+            target: Target::Class,
+            order: entry.order,
+            undone: entry.undone,
+            label: entry.label(),
+        });
+        graphs.chain(class).collect()
+    }
+
+    /// The last edit of the class: what Undo takes back, and its label.
+    pub(crate) fn last_edit(&self) -> Option<(Target, String)> {
+        let last = self.next(false).into_iter().max_by_key(|next| next.order)?;
+        Some((last.target, last.label))
+    }
+
+    /// What was taken back last, unless an edit was made since: a history
+    /// other than the one of that edit still holds it, but it is past.
+    pub(crate) fn last_undone(&self) -> Option<(Target, String)> {
+        let last = self.next(true).into_iter().max_by_key(|next| next.undone)?;
+        let edited = self.next(false).iter().any(|next| next.order > last.undone);
+        (!edited).then_some((last.target, last.label))
+    }
+
+    /// Which histories there are and where each stands: another value after
+    /// every edit.
+    pub(crate) fn stamp(&self) -> Vec<(String, usize, u64)> {
+        let graphs = self.graphs.iter().map(|(id, history)| {
+            let address = std::sync::Arc::as_ptr(history) as usize;
+            (id.clone(), address, lock(history).revision())
+        });
+        let address = std::sync::Arc::as_ptr(&self.class) as usize;
+        let class = (String::new(), address, lock(&self.class).revision());
+        graphs.chain([class]).collect()
     }
 }
 

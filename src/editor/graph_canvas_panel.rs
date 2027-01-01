@@ -983,10 +983,11 @@ impl GraphCanvasPanel {
 
     // ── Undo / redo ────────────────────────────────────────────────────────
 
-    /// Undo the last operation
-    pub fn undo(&mut self, cx: &mut Context<Self>) {
+    /// Undo the last operation. Returns whether the graph changed by it.
+    pub fn undo(&mut self, cx: &mut Context<Self>) -> bool {
         let history = self.history.clone();
         let canvas = self.canvas.clone();
+        let mut changed = true;
         let undone = plugin_editor_api::undo::lock(&history)
             .undo(|command| {
                 canvas.update(cx, |canvas, cx| {
@@ -994,11 +995,13 @@ impl GraphCanvasPanel {
                     // still as this edit left it.
                     if ui::collab::Shared::get(cx).is_some() {
                         let own = command.changes.still_mine(canvas.graph());
+                        changed = !own.changes.is_empty();
                         canvas.undo_changes(&own, cx)
                     } else {
                         canvas.undo_changes(&command.changes, cx)
                     }
                 });
+                command.undone = crate::features::undo::next_order();
                 true
             })
             .is_some();
@@ -1006,10 +1009,11 @@ impl GraphCanvasPanel {
             self.notify_editor_changed(cx);
             cx.notify();
         }
+        undone && changed
     }
 
-    /// Redo the last undone operation
-    pub fn redo(&mut self, cx: &mut Context<Self>) {
+    /// Redo the last undone operation. Returns whether it was made again.
+    pub fn redo(&mut self, cx: &mut Context<Self>) -> bool {
         let history = self.history.clone();
         let canvas = self.canvas.clone();
         let redone = plugin_editor_api::undo::lock(&history)
@@ -1023,6 +1027,7 @@ impl GraphCanvasPanel {
             self.notify_editor_changed(cx);
             cx.notify();
         }
+        redone
     }
 
     /// Push a command to the undo stack
