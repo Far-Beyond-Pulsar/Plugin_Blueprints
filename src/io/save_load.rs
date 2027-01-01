@@ -1426,6 +1426,8 @@ mod tests {
                 })
             })
             .unwrap();
+        // No palette is loading until the class is read.
+        until_read(&panel, cx);
         let data = panel.read_with(cx, |panel, _| panel.profile_data.clone());
         for _ in 0..1000 {
             cx.run_until_parked();
