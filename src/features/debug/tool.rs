@@ -582,7 +582,7 @@ mod tests {
     use crate::features::compilation::report::GraphNames;
     use std::collections::HashMap;
 
-    fn graph(nodes: &[(&str, &str)]) -> graphy::GraphDescription {
+    fn graph(nodes: &[(&str, &str)]) -> graphy_blueprint::GraphDescription {
         let nodes: serde_json::Map<String, serde_json::Value> = nodes
             .iter()
             .map(|(id, node_type)| {
