@@ -1715,10 +1715,6 @@ pub(crate) mod fake {
             Err("this editor has no panel".to_owned())
         }
 
-        fn on_editor(&mut self, _work: EditorWork) -> EditorAnswer {
-            Err("this editor has no panel".to_owned())
-        }
-
         fn on_canvas(&mut self, _graph: Option<&str>, _work: NodeWork) -> Result<Value, String> {
             Err("this editor places no nodes".to_owned())
         }

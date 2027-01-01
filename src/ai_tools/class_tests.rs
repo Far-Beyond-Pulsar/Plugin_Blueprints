@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use crate::ai_tools::execute_compiled_tool;
 use crate::core::graph::EventDefinition;
 use crate::editor::panel::BlueprintEditorPanel;
-use crate::io::formats::{serialize_blueprint_asset, BlueprintAsset};
+use crate::io::formats::BlueprintAsset;
 
 pub(super) struct Open {
     class: PathBuf,
@@ -31,7 +31,7 @@ impl Open {
         std::fs::create_dir_all(&class).unwrap();
         std::fs::write(
             class.join("graph_save.json"),
-            serialize_blueprint_asset(&BlueprintAsset::new()).unwrap(),
+            crate::io::save_load::serialize_blueprint_asset(&BlueprintAsset::new()).unwrap(),
         )
         .unwrap();
         let window = cx.add_window(|_, _| gpui::Empty);

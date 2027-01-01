@@ -573,7 +573,7 @@ mod tests {
         });
         let before = nodes(&canvas, cx);
         let call = crate::core::subgraph_ref::SubGraphReference::new(
-            "mine".into(),
+            "mine",
             graphy_blueprint::SubGraphKind::Macro,
         )
         .encode();

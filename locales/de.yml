@@ -204,8 +204,8 @@ Blueprint.Variables.Empty: "Noch keine Variablen\nKlicken Sie auf +, um eine zu 
 Blueprint.Variables.New: Neue Variable
 Blueprint.Variables.Cancel: Abbrechen
 Blueprint.Variables.Create: Erstellen
-Blueprint.Variables.GetNode: %{name} holen
-Blueprint.Variables.SetNode: %{name} setzen
+Blueprint.Variables.GetNode: "%{name} holen"
+Blueprint.Variables.SetNode: "%{name} setzen"
 Blueprint.Components.Add: Komponente hinzufügen
 Blueprint.Components.Empty: "Keine Komponenten\nKlicken Sie auf +, um eine hinzuzufügen"
 Blueprint.Components.Delete: Komponente löschen
