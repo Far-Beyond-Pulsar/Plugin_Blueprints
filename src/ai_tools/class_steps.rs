@@ -179,7 +179,7 @@ impl Class {
             Step::MoveField(step) => self.move_field(step),
             Step::RemoveField(step) => self.remove_field(step),
             Step::AddTrait(step) => self.traits.add(step),
-            Step::RemoveTrait(step) => self.traits.remove(step),
+            Step::RemoveTrait(step) => self.traits.remove(step, &self.events),
         }
     }
 

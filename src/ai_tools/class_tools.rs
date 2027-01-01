@@ -81,7 +81,9 @@ fn check_edit_target() -> Result<()> {
 /// Read a Blueprint class beside its graph: its variables, components and
 /// custom events, and its traits with their methods and which of them the class
 /// handles, plus the traits there are to add. For the graph use
-/// blueprint_query_graph.
+/// blueprint_query_graph. A project with no trait index yet is scanned for its
+/// traits first, which writes the index and gives an id to a trait file that
+/// has none.
 ///
 /// # Arguments
 /// * `component` - Id (or class, if the class has one of it) of one component: its properties are then listed with their types. Omit to list the class, with its components without their properties.
@@ -130,7 +132,7 @@ pub fn blueprint_inspect(component: Option<String>) -> Result<Value> {
 ///   {"move_field": {"event", "field", "to": position from 0}},
 ///   {"remove_field": {"event", "field"}},
 ///   {"add_trait": {"trait": id, path or name}},
-///   {"remove_trait": {"trait"}}; its answer names the event nodes, custom events and macros that used it.
+///   {"remove_trait": {"trait"}}; its answer names the event nodes, custom events, macros and trait calls that used it.
 ///   An event is named by its name or id.
 ///   A component is named by its id, or by its class if the class has one of it. blueprint_inspect gives the ids, property names and variable types.
 ///   Steps for macros and collapsed nodes are given in a call of their own. They are all checked first, and each is one undo step.
@@ -218,7 +220,7 @@ impl BlueprintEditorPanel {
         let traits_changed = traits.implemented_trait_ids
             != self.blueprint_metadata.implemented_trait_ids
             || traits.implemented_traits != self.blueprint_metadata.implemented_traits;
-        // Before the edit: its undo pairs each id with its path from here.
+        // Before the edit: the menu and the note on orphaned nodes read it after.
         if let Some(project) = class.traits.project.filter(|_| traits_changed) {
             self.show_trait_index(&project.index);
         }

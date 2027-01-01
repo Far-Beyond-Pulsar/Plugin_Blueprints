@@ -14,8 +14,11 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::class_tools::on_editor;
+use crate::core::graph::EventDefinition;
 use crate::editor::panel::BlueprintEditorPanel;
-use crate::features::traits::{assign_trait, load_trait_index, unassign_trait};
+use crate::features::traits::{
+    assign_trait, load_trait_index, source, unassign_missing_trait, unassign_trait,
+};
 
 /// `add_trait` and `remove_trait`.
 #[derive(Debug, Deserialize)]
@@ -62,7 +65,8 @@ pub(super) fn project_index() -> Result<Option<TraitIndex>> {
         .map_err(|error| anyhow!(error))
 }
 
-/// What one class says a trait method with this name is handled by.
+/// Where a class handles a trait method with this name. Whether that is
+/// enough is the conformance check's to say ([`source::check_blueprint`]).
 #[derive(Default)]
 struct Handlers {
     /// `(graph, node id)` of the placed event nodes of the method.
@@ -71,46 +75,123 @@ struct Handlers {
     function_macro: Option<String>,
 }
 
-impl Handlers {
-    fn any(&self) -> bool {
-        !self.nodes.is_empty() || self.custom_event.is_some() || self.function_macro.is_some()
-    }
+/// Every graph of the class `asset`, the main one as `main`.
+fn graphs(asset: &Value) -> impl Iterator<Item = (&str, &Value)> {
+    let subgraphs = asset["subgraphs"].as_array().into_iter().flatten();
+    std::iter::once(("main", &asset["main_graph"]))
+        .chain(subgraphs.map(|sub| (sub["name"].as_str().unwrap_or_default(), &sub["graph"])))
 }
 
-/// How `asset`, the class `class_name`, handles `method`: by the event node
-/// the Add menu places for it, or by a custom event or macro of that name.
-fn handlers(asset: &Value, class_name: &str, method: &str) -> Handlers {
+/// `(graph, node id, node)` of every node of every graph of `asset`.
+fn nodes(asset: &Value) -> impl Iterator<Item = (&str, &String, &Value)> {
+    graphs(asset).flat_map(|(name, graph)| {
+        let nodes = graph["nodes"].as_object().into_iter().flatten();
+        nodes.map(move |(id, node)| (name, id, node))
+    })
+}
+
+/// Where the class `class_name`, the graphs of `asset` and the custom events
+/// `events`, handles `method`: by the event node the Add menu places for it, or
+/// by a custom event or macro of that name.
+fn handlers(asset: &Value, events: &[EventDefinition], class_name: &str, method: &str) -> Handlers {
     let node_type = format!(
         "event::on::{}",
         blueprint_compiler::qualified_event_name(class_name, method)
     );
     let wanted = normalize_name(method);
-    let named = |entry: &Value| {
-        entry["name"]
-            .as_str()
-            .filter(|name| normalize_name(name) == wanted)
-            .map(str::to_owned)
-    };
-    let list = |key: &str| asset[key].as_array().into_iter().flatten();
+    let in_main = asset["main_graph"]["custom_event_defs"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(_, def)| def["name"].as_str());
+    let event_names: Vec<&str> = events
+        .iter()
+        .map(|e| e.name.as_str())
+        .chain(in_main)
+        .collect();
     let mut found = Handlers {
-        custom_event: list("local_events").find_map(named),
-        function_macro: list("subgraphs")
+        custom_event: event_names
+            .iter()
+            .find(|name| **name == method)
+            .or_else(|| {
+                event_names
+                    .iter()
+                    .find(|name| normalize_name(name) == wanted)
+            })
+            .map(|name| (*name).to_owned()),
+        function_macro: asset["subgraphs"]
+            .as_array()
+            .into_iter()
+            .flatten()
             .filter(|graph| graph["kind"].as_str() != Some("collapsed"))
-            .find_map(named),
-        ..Handlers::default()
+            .filter_map(|graph| graph["name"].as_str())
+            .find(|name| normalize_name(name) == wanted)
+            .map(str::to_owned),
+        nodes: nodes(asset)
+            .filter(|(_, _, node)| node["node_type"].as_str() == Some(node_type.as_str()))
+            .map(|(graph, id, _)| (graph.to_owned(), id.clone()))
+            .collect(),
     };
-    let graphs = std::iter::once(("main", &asset["main_graph"])).chain(
-        list("subgraphs").map(|sub| (sub["name"].as_str().unwrap_or_default(), &sub["graph"])),
-    );
-    for (graph_name, graph) in graphs {
-        for (id, node) in graph["nodes"].as_object().into_iter().flatten() {
-            if node["node_type"].as_str() == Some(node_type.as_str()) {
-                found.nodes.push((graph_name.to_owned(), id.clone()));
-            }
-        }
-    }
     found.nodes.sort();
     found
+}
+
+/// The nodes that call a method of a trait among `gone` (ids, or the
+/// references of traits that are gone), and whether each calls another object.
+fn calls(db: &TraitDb, asset: &Value, gone: &BTreeSet<String>) -> Vec<Value> {
+    let mut found = Vec::new();
+    for (graph_name, graph) in graphs(asset) {
+        let connections = graph["connections"].as_array();
+        for (id, node) in graph["nodes"].as_object().into_iter().flatten() {
+            let Some((reference, method)) = node["node_type"]
+                .as_str()
+                .and_then(|t| t.strip_prefix(blueprint_compiler::TRAIT_CALL_PREFIX))
+                .and_then(|call| call.rsplit_once("::"))
+            else {
+                continue;
+            };
+            let resolved = db.resolve(reference).map(|record| record.id.as_str());
+            if !gone.contains(resolved.unwrap_or(reference)) {
+                continue;
+            }
+            let wired = connections.into_iter().flatten().any(|wire| {
+                wire["target_node"].as_str() == Some(id.as_str())
+                    && wire["target_pin"].as_str() == Some("target")
+            });
+            found.push(json!({
+                "method": method, "graph": graph_name, "node": id, "target_wired": wired,
+            }));
+        }
+    }
+    found.sort_by_key(|call| (call["graph"].to_string(), call["node"].to_string()));
+    found
+}
+
+/// What removing a trait says of the calls and nodes it leaves behind.
+fn removal_message(answer: &mut Value) {
+    let listed = |key: &str| answer[key].as_array().is_some_and(|list| !list.is_empty());
+    let mut message = Vec::new();
+    if listed("orphaned_nodes") {
+        message.push(
+            "The orphaned nodes stay in the graph, and the class does not compile until they \
+             are removed or the trait is added back.",
+        );
+    }
+    if listed("calls") {
+        message.push(
+            "The calls stay. One with no wired target calls this object, which no longer \
+             implements the trait, so it does nothing.",
+        );
+    }
+    if listed("still_missing") {
+        message.push(
+            "Which of the ids and paths in still_missing belong together cannot be told \
+             without the traits: remove each that should go.",
+        );
+    }
+    if !message.is_empty() {
+        answer["message"] = json!(message.join(" "));
+    }
 }
 
 /// The declared traits of `metadata`: the ids that exist, and the references
@@ -196,7 +277,12 @@ impl Traits {
         Ok(json!({ "added_trait": name, "id": id, "methods": methods }))
     }
 
-    pub(super) fn remove(&mut self, step: TraitStep) -> Result<Value, String> {
+    /// `events` are the custom events as the steps before this one leave them.
+    pub(super) fn remove(
+        &mut self,
+        step: TraitStep,
+        events: &[EventDefinition],
+    ) -> Result<Value, String> {
         let project = self.project.as_ref().ok_or_else(|| {
             "this class is in no project, so its traits cannot be read.".to_owned()
         })?;
@@ -217,8 +303,24 @@ impl Traits {
             }
             // A trait that is gone is still listed, and can be taken out.
             if unresolved.contains(&reference) {
-                unassign_trait(&mut self.metadata, &reference, None);
-                return Ok(json!({ "removed_trait": reference, "missing": true }));
+                let before = self.metadata.clone();
+                let left = unassign_missing_trait(
+                    &mut self.metadata,
+                    &reference,
+                    |id| db.get(id).is_some(),
+                    |path| db.id_for_path(path).is_some(),
+                );
+                let gone = taken_out(&before, &self.metadata);
+                let mut answer = json!({
+                    "removed_trait": reference,
+                    "missing": true,
+                    "calls": calls(db, &project.asset, &gone),
+                });
+                if !left.is_empty() {
+                    answer["still_missing"] = json!(left);
+                }
+                removal_message(&mut answer);
+                return Ok(answer);
             }
             let have: Vec<String> = ids
                 .iter()
@@ -241,40 +343,44 @@ impl Traits {
         let (left, _) = declared(db, &self.metadata);
         let still = method_names(db, &left);
         let mut orphaned = Vec::new();
-        let mut events = Vec::new();
+        let mut handled = Vec::new();
         for method in method_names(db, std::slice::from_ref(&id)) {
             if still.contains(&method) {
                 continue;
             }
-            let found = handlers(&project.asset, &project.class_name, &method);
-            // A custom event of the name keeps the node's event declared.
-            if found.custom_event.is_none() {
+            let found = handlers(&project.asset, events, &project.class_name, &method);
+            // A custom event of exactly this name keeps the node's event
+            // declared; the compiler takes no other spelling for it.
+            if !events.iter().any(|event| event.name == method) {
                 orphaned.extend(found.nodes.into_iter().map(
                     |(graph, node)| json!({ "method": method, "graph": graph, "node": node }),
                 ));
             }
             if let Some(event) = found.custom_event {
-                events.push(json!({ "method": method, "custom_event": event }));
+                handled.push(json!({ "method": method, "custom_event": event }));
             }
             if let Some(name) = found.function_macro {
-                events.push(json!({ "method": method, "macro": name }));
+                handled.push(json!({ "method": method, "macro": name }));
             }
         }
+        let with_supers = |ids: &[String]| -> BTreeSet<String> {
+            ids.iter()
+                .flat_map(|id| std::iter::once(id.clone()).chain(db.ancestors(id)))
+                .collect()
+        };
+        let kept = with_supers(&left);
+        let gone: BTreeSet<String> = with_supers(std::slice::from_ref(&id))
+            .into_iter()
+            .filter(|id| !kept.contains(id))
+            .collect();
         let mut answer = json!({
             "removed_trait": record.name,
             "id": id,
             "orphaned_nodes": orphaned,
-            "events": events,
+            "events": handled,
+            "calls": calls(db, &project.asset, &gone),
         });
-        if !answer["orphaned_nodes"]
-            .as_array()
-            .is_some_and(Vec::is_empty)
-        {
-            answer["message"] = json!(
-                "The orphaned nodes stay in the graph, and the class does not compile until \
-                 they are removed or the trait is added back."
-            );
-        }
+        removal_message(&mut answer);
         if let Some(by) = brought_by(db, &left, &id) {
             answer["still_implemented_through"] = json!(name_of(db, by));
         }
@@ -282,8 +388,17 @@ impl Traits {
     }
 }
 
+/// The ids and paths `before` declares and `after` does not.
+fn taken_out(before: &BlueprintMetadata, after: &BlueprintMetadata) -> BTreeSet<String> {
+    let all = |m: &BlueprintMetadata| -> BTreeSet<String> {
+        let ids = m.implemented_trait_ids.iter();
+        ids.chain(&m.implemented_traits).cloned().collect()
+    };
+    all(before).difference(&all(after)).cloned().collect()
+}
+
 /// The traits `blueprint_inspect` answers with.
-fn describe(traits: &Traits) -> Value {
+fn describe(traits: &Traits, events: &[EventDefinition]) -> Value {
     let Some(project) = &traits.project else {
         return json!({
             "unavailable": "this class is in no project",
@@ -292,6 +407,11 @@ fn describe(traits: &Traits) -> Value {
     };
     let db = project.index.db();
     let (ids, missing) = declared(db, &traits.metadata);
+    let provided: BTreeSet<String> = source::provided_methods(&project.asset)
+        .iter()
+        .map(|method| normalize_name(&method.name))
+        .collect();
+    let issues = source::check_blueprint(db, &project.asset);
     let implemented: Vec<Value> = ids
         .iter()
         .filter_map(|id| db.get(id))
@@ -300,13 +420,21 @@ fn describe(traits: &Traits) -> Value {
                 .required_methods(&record.id)
                 .into_iter()
                 .map(|(owner, method)| {
-                    let found = handlers(&project.asset, &project.class_name, &method.name);
+                    let found = handlers(&project.asset, events, &project.class_name, &method.name);
+                    let issue = issues
+                        .iter()
+                        .find(|issue| issue.method.as_deref() == Some(method.name.as_str()));
+                    let given = provided.contains(&normalize_name(&method.name));
                     let mut entry = json!({
                         "name": method.name,
                         "signature": signature_text(method),
                         "required": !method.has_default,
-                        "handled": found.any(),
+                        "handled": given && issue.is_none(),
                     });
+                    // Provided, but not as the trait asks for it.
+                    if let Some(issue) = issue.filter(|_| given) {
+                        entry["problem"] = json!(issue.message);
+                    }
                     if owner.id != record.id {
                         entry["from"] = json!(owner.name);
                     }
@@ -379,7 +507,7 @@ impl BlueprintEditorPanel {
         cx: &Context<Self>,
     ) -> Value {
         match index.and_then(|index| self.trait_copy(index, cx)) {
-            Ok(traits) => describe(&traits),
+            Ok(traits) => describe(&traits, &self.local_event_defs),
             Err(error) => json!({
                 "unavailable": error,
                 "declared": self.blueprint_metadata.implemented_trait_ids,

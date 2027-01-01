@@ -45,11 +45,7 @@ impl BlueprintEditorPanel {
             Part::Variables => values(&self.class_variables, |v| &v.id),
             Part::Events => values(&self.local_event_defs, |d| &d.uid),
             Part::Macros => values(&self.subgraphs, |s| &s.id),
-            Part::Traits => traits::undo::items(&self.blueprint_metadata, |id| {
-                let catalog = &self.implemented_trait_catalog;
-                let found = catalog.iter().find(|asset| asset.id == id);
-                found.map(|asset| asset.path.clone())
-            }),
+            Part::Traits => traits::undo::items(&self.blueprint_metadata),
         }
     }
 
@@ -60,7 +56,22 @@ impl BlueprintEditorPanel {
             Part::Variables => put(&mut self.class_variables, &now, made),
             Part::Events => put(&mut self.local_event_defs, &now, made),
             Part::Macros => put(&mut self.subgraphs, &now, made),
-            Part::Traits => traits::undo::put(&mut self.blueprint_metadata, made),
+            Part::Traits => {
+                let before = self.blueprint_metadata.implemented_trait_ids.clone();
+                traits::undo::put(&mut self.blueprint_metadata, made);
+                // A trait file moved since the edit has its path under a new
+                // name, which goes with its id.
+                let metadata = &mut self.blueprint_metadata;
+                for asset in &self.implemented_trait_catalog {
+                    if before.contains(&asset.id)
+                        && !metadata.implemented_trait_ids.contains(&asset.id)
+                    {
+                        metadata
+                            .implemented_traits
+                            .retain(|path| path != &asset.path);
+                    }
+                }
+            }
         }
     }
 

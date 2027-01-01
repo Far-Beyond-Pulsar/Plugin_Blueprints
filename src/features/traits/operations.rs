@@ -148,17 +148,26 @@ impl BlueprintEditorPanel {
             .iter()
             .find(|asset| asset.id == trait_ref)
             .map(|asset| asset.path.clone());
+        let (ids, paths): (BTreeSet<String>, BTreeSet<String>) = self
+            .implemented_trait_catalog
+            .iter()
+            .map(|asset| (asset.id.clone(), asset.path.clone()))
+            .unzip();
         let removed = self.edit_class(
             "Blueprint.Undo.RemoveTrait",
             None,
             &[Part::Traits],
             cx,
-            |panel| {
-                unassign_trait(
-                    &mut panel.blueprint_metadata,
-                    trait_ref,
-                    current_path.as_deref(),
-                )
+            |panel| match current_path.as_deref() {
+                Some(path) => unassign_trait(&mut panel.blueprint_metadata, trait_ref, Some(path)),
+                None => {
+                    unassign_missing_trait(
+                        &mut panel.blueprint_metadata,
+                        trait_ref,
+                        |id| ids.contains(id),
+                        |path| paths.contains(path),
+                    );
+                }
             },
         );
         if removed.is_some() {
@@ -431,6 +440,40 @@ pub(crate) fn unassign_trait(
     metadata
         .implemented_traits
         .retain(|have| have != reference && Some(have.as_str()) != path);
+}
+
+/// Take `reference`, an id or a path that names no trait any more, out of
+/// `metadata`. A declaration is an id and a path, which cannot be paired
+/// without the trait: the other half goes too when it can only be this one's.
+/// Returns what is still missing.
+pub(crate) fn unassign_missing_trait(
+    metadata: &mut BlueprintMetadata,
+    reference: &str,
+    id_exists: impl Fn(&str) -> bool,
+    path_exists: impl Fn(&str) -> bool,
+) -> Vec<String> {
+    let missing = |list: &[String], exists: &dyn Fn(&str) -> bool| -> Vec<String> {
+        list.iter()
+            .filter(|entry| !exists(entry))
+            .cloned()
+            .collect()
+    };
+    let ids = missing(&metadata.implemented_trait_ids, &id_exists);
+    let paths = missing(&metadata.implemented_traits, &path_exists);
+    let mut out = vec![reference.to_owned()];
+    if ids.len() == 1 && paths.len() == 1 {
+        out.extend(ids.iter().chain(&paths).cloned());
+    }
+    metadata
+        .implemented_trait_ids
+        .retain(|id| !out.contains(id));
+    metadata
+        .implemented_traits
+        .retain(|path| !out.contains(path));
+    ids.into_iter()
+        .chain(paths)
+        .filter(|entry| !out.contains(entry))
+        .collect()
 }
 
 fn is_trait_file(path: &str) -> bool {
