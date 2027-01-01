@@ -26,6 +26,9 @@ pub const SWITCH_DEFAULT: &str = "Default";
 
 /// How deep structs may hold structs.
 const MAX_NESTING: usize = 8;
+/// Values a struct may hold, those of the structs inside it counted. Nesting
+/// alone does not bound it: eight structs of twenty fields hold billions.
+const MAX_PARTS: usize = 4096;
 
 /// A field of a struct, in the order the asset declares them.
 #[derive(Clone, Debug, PartialEq)]
@@ -237,7 +240,31 @@ impl UserTypes {
 
     /// The script type of `type_name`: a builtin one, or one of these.
     pub fn script_type(&self, type_name: &str) -> Result<Type, String> {
+        self.fits(type_name)?;
         self.type_at(type_name, 0)
+    }
+
+    /// Refuses a type of more than [`MAX_PARTS`] values, before it is built.
+    fn fits(&self, name: &str) -> Result<(), String> {
+        let mut left = MAX_PARTS;
+        match self.count(name, 0, &mut left) {
+            true => Ok(()),
+            false => Err(format!("struct `{name}` holds too many values")),
+        }
+    }
+
+    fn count(&self, name: &str, depth: usize, left: &mut usize) -> bool {
+        let Some(rest) = left.checked_sub(1) else {
+            return false;
+        };
+        *left = rest;
+        // Too deep is another error, said where the type is built.
+        match self.structs.get(name) {
+            Some(fields) if depth < MAX_NESTING => fields
+                .iter()
+                .all(|field| self.count(&field.type_name, depth + 1, left)),
+            _ => true,
+        }
     }
 
     fn type_at(&self, name: &str, depth: usize) -> Result<Type, String> {
@@ -280,6 +307,7 @@ impl UserTypes {
                 None => Ok(None),
             };
         }
+        self.fits(type_name)?;
         let constant = self.constant_at(type_name, json, 0)?;
         Ok(constant.filter(|c| !is_zero(c)))
     }

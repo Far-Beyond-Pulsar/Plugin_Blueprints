@@ -375,18 +375,30 @@ impl BlueprintEditorPanel {
 
     /// Save the current blueprint to its file path
     pub fn plugin_save(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        // How it went is in the compiler's status line.
+        drop(self.save_then(false, cx));
+    }
+
+    /// [`Self::plugin_save`], for a caller that waits to hear how it went.
+    /// With `keep_theirs`, a graph file someone else wrote since it was read
+    /// is not replaced.
+    pub(crate) fn save_then(
+        &mut self,
+        keep_theirs: bool,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<(), String>> {
         if let Some(error) = self.load_error.as_deref() {
             self.compilation_status.state = CompilationState::Error;
             self.compilation_status.message =
                 rust_i18n::t!("Blueprint.Save.Blocked", error = error).to_string();
             cx.notify();
-            return;
+            return Task::ready(Err(self.compilation_status.message.clone()));
         }
 
         // Until the class's files arrive the editor holds no document to
         // write: saving now would replace the file with an empty graph.
         if self.is_saving || self.file_loading {
-            return;
+            return Task::ready(Err("the Blueprint is being read or saved".to_owned()));
         }
 
         let file_path = self.get_graph_file_path();
@@ -396,7 +408,7 @@ impl BlueprintEditorPanel {
             self.compilation_status.state = CompilationState::Error;
             self.compilation_status.message = rust_i18n::t!("Blueprint.Save.NoPath").to_string();
             cx.notify();
-            return;
+            return Task::ready(Err(self.compilation_status.message.clone()));
         };
 
         let target_path = Self::resolve_blueprint_path(&path);
@@ -416,6 +428,7 @@ impl BlueprintEditorPanel {
         let (completion_tx, completion_rx) =
             smol::channel::bounded::<Result<Option<String>, String>>(1);
         let task_path = target_path.clone();
+        let seen = self.seen.clone();
         let task_queue = editor_task_queue::global().clone();
         let task_id = task_queue.submit(
             editor_task_queue::TaskDescription::new(
@@ -475,7 +488,11 @@ impl BlueprintEditorPanel {
                         0.45,
                         rust_i18n::t!("Blueprint.Task.WritingGraph").to_string(),
                     );
+                    if keep_theirs {
+                        seen.check(&task_path, content.as_bytes())?;
+                    }
                     persist_blueprint_content(&task_path, &content)?;
+                    seen.note(content.as_bytes());
 
                     if task.is_cancelled() {
                         return Err(rust_i18n::t!("Blueprint.Save.Cancelled").to_string());
@@ -559,6 +576,7 @@ impl BlueprintEditorPanel {
             let _ = snapshot_tx.try_send(Ok((snapshot, prefab_snapshot)));
         }
 
+        let (answer, answered) = smol::channel::bounded(1);
         cx.spawn(async move |this, cx| {
             let save_result = loop {
                 match completion_rx.try_recv() {
@@ -591,6 +609,11 @@ impl BlueprintEditorPanel {
                 }
 
                 smol::Timer::after(std::time::Duration::from_millis(100)).await;
+            };
+            // A class whose sidecar was not written is not saved.
+            let outcome = match &save_result {
+                Ok(None) => Ok(()),
+                Ok(Some(error)) | Err(error) => Err(error.clone()),
             };
             let _ = this.update(cx, |panel, cx| {
                 panel.is_saving = false;
@@ -655,8 +678,15 @@ impl BlueprintEditorPanel {
                 }
                 cx.notify();
             });
+            let _ = answer.try_send(outcome);
         })
         .detach();
+        cx.foreground_executor().spawn(async move {
+            answered
+                .recv()
+                .await
+                .unwrap_or_else(|_| Err("the save did not finish".to_owned()))
+        })
     }
 
     fn report_save_preparation_error(&mut self, error: String, cx: &mut Context<Self>) {
@@ -728,6 +758,7 @@ impl BlueprintEditorPanel {
 
         self.file_loading = true;
         let class = self.current_class_path.clone();
+        let seen = self.seen.clone();
         // A first read has no canvas the tools can reach yet; a reload's bridge
         // refuses by `file_loading`.
         if !self.shown {
@@ -746,6 +777,7 @@ impl BlueprintEditorPanel {
                         crate::ai_tools::normalize_file_key(&class),
                     )
                 });
+                seen.note_file(&Self::resolve_blueprint_path(&path));
                 (
                     Self::read_blueprint_files(&path),
                     crate::io::libraries::load_all(),

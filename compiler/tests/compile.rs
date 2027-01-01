@@ -3916,3 +3916,30 @@ fn a_file_with_a_default_that_does_not_fit_is_reported_and_not_used() {
     assert!(!types.contains("Bad"));
     assert!(types.contains("Good"));
 }
+
+#[test]
+fn a_struct_of_billions_of_values_is_refused_not_built() {
+    let structs: Vec<StructAsset> = (0..8)
+        .map(|n| {
+            let ty = match n {
+                7 => json!({ "kind": "Primitive", "name": "i64" }),
+                _ => json!({ "kind": "Path", "path": format!("S{}", n + 1) }),
+            };
+            let fields: Vec<_> = (0..20)
+                .map(|slot| json!({ "name": format!("f{slot}"), "type": ty, "slot": slot }))
+                .collect();
+            let name = format!("S{n}");
+            serde_json::from_value(json!({
+                "schemaVersion": 1, "typeKind": "struct", "name": name,
+                "displayName": name, "fields": fields,
+            }))
+            .expect("struct")
+        })
+        .collect();
+    let (types, problems) = UserTypes::new(&structs, &[]);
+    assert_eq!(problems, Vec::<String>::new());
+    let why = types.script_type("S0").unwrap_err();
+    assert!(why.contains("too many values"), "{why}");
+    assert!(types.variable_default("S0", None).is_err());
+    assert!(types.script_type("S6").is_ok(), "420 values are fine");
+}

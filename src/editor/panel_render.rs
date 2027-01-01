@@ -41,6 +41,16 @@ impl Panel for BlueprintEditorPanel {
         self.has_unsaved_changes(cx)
     }
 
+    fn can_save_tab(&self, _cx: &App) -> bool {
+        self.load_error.is_none() && !self.file_loading && self.current_class_path.is_some()
+    }
+
+    fn save_tab(&mut self, _: &mut Window, cx: &mut App) -> ui::dock::SaveTab {
+        ui_common::document_io::save_later(self.me.clone(), cx, |panel, cx| {
+            panel.save_then(true, cx)
+        })
+    }
+
     fn set_active(&mut self, active: bool, _window: &mut Window, cx: &mut App) {
         self.editor_shown = active;
         if let Some(viewport) = &self.viewport_panel {
