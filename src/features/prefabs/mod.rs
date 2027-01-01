@@ -109,6 +109,128 @@ pub(crate) fn component_getter_node(
     node
 }
 
+/// Why a component of a class cannot be made.
+pub(crate) enum NewComponent {
+    UnknownClass,
+    CreateFailed,
+}
+
+/// A component of `class_name` with the class's default values.
+pub(crate) fn new_component(
+    class_name: &str,
+) -> Result<pulsar_class::prefab::PrefabComponent, NewComponent> {
+    if !REGISTRY.has_class(class_name) {
+        return Err(NewComponent::UnknownClass);
+    }
+    let instance = REGISTRY
+        .create_instance(class_name)
+        .ok_or(NewComponent::CreateFailed)?;
+
+    let mut values = serde_json::Map::new();
+    for prop in instance.get_properties() {
+        let value = (prop.getter)(instance.as_ref());
+        // Use runtime type registry for serialization
+        let json_value = RUNTIME_TYPE_REGISTRY
+            .serialize_json_for_any(value.as_ref())
+            .unwrap_or_else(|_| serde_json::json!(null));
+        values.insert(prop.name.to_string(), json_value);
+    }
+
+    Ok(pulsar_class::prefab::PrefabComponent {
+        slot_id: pulsar_class::prefab::new_slot_id(),
+        class_name: class_name.to_string(),
+        enabled: true,
+        data: serde_json::Value::Object(values),
+    })
+}
+
+/// The properties of `component` as the properties panel shows them: each
+/// one's name, type and value (the class's default where none is stored).
+pub(crate) fn component_properties(
+    component: &pulsar_class::prefab::PrefabComponent,
+) -> Vec<(&'static str, &'static str, serde_json::Value)> {
+    let Some(instance) = REGISTRY.create_instance(&component.class_name) else {
+        return Vec::new();
+    };
+    let layout = pulsar_class::template::layout(&component.class_name);
+    instance
+        .get_properties()
+        .into_iter()
+        .map(|prop| {
+            let stored = layout.value_in(&component.data, prop.name).cloned();
+            let value = stored.unwrap_or_else(|| {
+                let default = (prop.getter)(instance.as_ref());
+                RUNTIME_TYPE_REGISTRY
+                    .serialize_json_for_any(default.as_ref())
+                    .unwrap_or(serde_json::Value::Null)
+            });
+            (prop.name, prop.type_info.type_name, value)
+        })
+        .collect()
+}
+
+/// Whether `value` can be written to the property `name` of a `class_name`.
+pub(crate) fn check_property(
+    class_name: &str,
+    name: &str,
+    value: &serde_json::Value,
+) -> Result<(), String> {
+    let instance = REGISTRY
+        .create_instance(class_name)
+        .ok_or_else(|| format!("the component class `{class_name}` is not available."))?;
+    let properties = instance.get_properties();
+    let Some(prop) = properties.iter().find(|prop| prop.name == name) else {
+        let names: Vec<&str> = properties.iter().map(|prop| prop.name).collect();
+        return Err(format!(
+            "`{class_name}` has no property `{name}`. Properties: {}.",
+            names.join(", ")
+        ));
+    };
+    RUNTIME_TYPE_REGISTRY
+        .deserialize_json_for_type(prop.type_info, value.clone())
+        .map(drop)
+        .map_err(|error| {
+            format!(
+                "`{value}` is no value of `{class_name}.{name}` ({}): {error}",
+                prop.type_info.type_name
+            )
+        })
+}
+
+pub(crate) fn set_component_value(
+    component: &mut pulsar_class::prefab::PrefabComponent,
+    name: &str,
+    value: serde_json::Value,
+) {
+    pulsar_class::template::layout(&component.class_name).set_value_in(
+        &mut component.data,
+        name,
+        value,
+    );
+}
+
+/// The position of the component that `component` is under.
+pub(crate) fn parent_index(component: &pulsar_class::prefab::PrefabComponent) -> Option<usize> {
+    let index = component.data.get(pulsar_class::PARENT_INDEX_KEY)?;
+    index.as_u64().map(|index| index as usize)
+}
+
+/// Put `component` under the component at `parent`, or under none.
+pub(crate) fn set_parent(
+    component: &mut pulsar_class::prefab::PrefabComponent,
+    parent: Option<usize>,
+) {
+    if parent.is_some() && component.data.is_null() {
+        component.data = serde_json::Value::Object(Default::default());
+    }
+    if let Some(data) = component.data.as_object_mut() {
+        match parent {
+            Some(parent) => data.insert(pulsar_class::PARENT_INDEX_KEY.to_owned(), parent.into()),
+            None => data.remove(pulsar_class::PARENT_INDEX_KEY),
+        };
+    }
+}
+
 impl GraphCanvasPanel {
     /// Create a getter node that outputs a runtime reference to a prefab component instance.
     ///
@@ -191,33 +313,24 @@ impl BlueprintEditorPanel {
             return;
         }
 
-        if !REGISTRY.has_class(class_name) {
-            self.compilation_status.message =
-                rust_i18n::t!("Blueprint.Components.UnknownClass", name = class_name).to_string();
-            return;
-        }
-
-        let Some(instance) = REGISTRY.create_instance(class_name) else {
-            self.compilation_status.message =
-                rust_i18n::t!("Blueprint.Components.CreateFailed", name = class_name).to_string();
-            return;
-        };
-
-        let mut values = serde_json::Map::new();
-        for prop in instance.get_properties() {
-            let value = (prop.getter)(instance.as_ref());
-            // Use runtime type registry for serialization
-            let json_value = RUNTIME_TYPE_REGISTRY
-                .serialize_json_for_any(value.as_ref())
-                .unwrap_or_else(|_| serde_json::json!(null));
-            values.insert(prop.name.to_string(), json_value);
-        }
-
-        let component = pulsar_class::prefab::PrefabComponent {
-            slot_id: pulsar_class::prefab::new_slot_id(),
-            class_name: class_name.to_string(),
-            enabled: true,
-            data: serde_json::Value::Object(values),
+        let component = match new_component(class_name) {
+            Ok(component) => component,
+            Err(NewComponent::UnknownClass) => {
+                self.compilation_status.message = rust_i18n::t!(
+                    "Blueprint.Components.UnknownClass",
+                    name = class_name
+                )
+                .to_string();
+                return;
+            }
+            Err(NewComponent::CreateFailed) => {
+                self.compilation_status.message = rust_i18n::t!(
+                    "Blueprint.Components.CreateFailed",
+                    name = class_name
+                )
+                .to_string();
+                return;
+            }
         };
         self.edit_components("Blueprint.Undo.AddComponent", None, cx, |prefab| {
             prefab.components.push(component);
@@ -284,12 +397,7 @@ impl BlueprintEditorPanel {
             typed: !new_value.is_boolean() && !new_value.is_string(),
         });
         self.edit_components("Blueprint.Undo.EditComponent", value, cx, |prefab| {
-            let component = &mut prefab.components[component_index];
-            pulsar_class::template::layout(&component.class_name).set_value_in(
-                &mut component.data,
-                prop_name,
-                new_value,
-            );
+            set_component_value(&mut prefab.components[component_index], prop_name, new_value);
         });
     }
 
@@ -311,12 +419,8 @@ impl BlueprintEditorPanel {
             if keys.alt && !keys.shift {
                 let component = components.remove(from);
                 components.insert(to, component);
-            } else if let Some(data) = components[from].data.as_object_mut() {
-                if keys.shift {
-                    data.remove(pulsar_class::PARENT_INDEX_KEY);
-                } else {
-                    data.insert(pulsar_class::PARENT_INDEX_KEY.to_owned(), to.into());
-                }
+            } else {
+                set_parent(&mut components[from], (!keys.shift).then_some(to));
             }
         });
     }

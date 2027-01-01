@@ -13,3 +13,4 @@ pub mod types;
 
 // Re-export commonly used types
 pub use types::{ClassVariable, TypeItem, VariableDrag};
+pub(crate) use operations::{default_problem, has_written_default};

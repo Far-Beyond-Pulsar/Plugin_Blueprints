@@ -90,6 +90,7 @@ Blueprint.Viewport.Opening: ビューポートを開いています…
 Blueprint.Viewport.Snap: スナップ 0.25 m
 Blueprint.Undo.MoveComponent: コンポーネントを移動
 Blueprint.Undo.EditComponent: コンポーネントを編集
+Blueprint.Undo.AiEdit: AIによる編集
 Blueprint.Undo.AddComponent: コンポーネントを追加
 Blueprint.Undo.RemoveComponent: コンポーネントを削除
 Blueprint.Undo.EnableComponent: コンポーネントを有効化

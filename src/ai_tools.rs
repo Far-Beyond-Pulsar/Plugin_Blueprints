@@ -22,6 +22,12 @@ use crate::features::macros::operations::type_string;
 use crate::features::prefabs::{component_getter_node, component_getter_type};
 use crate::io::canvas_doc::{connection_id as edge_id, property_string, property_value};
 
+mod class_steps;
+mod class_tools;
+#[cfg(test)]
+mod class_tests;
+pub(crate) use class_tools::{EditorAnswer, EditorWork};
+
 #[derive(Clone)]
 struct BlueprintAiSession {
     file_key: PathBuf,
@@ -64,6 +70,10 @@ pub(crate) trait LiveCanvas {
     ) -> Result<AiGraphUpdateAck, String>;
     /// Start the editor's own Save.
     fn save(&mut self) -> Result<SaveWait, String>;
+    /// Do `work` on the editor itself, for what is not in the graph.
+    fn on_editor(&mut self, _work: EditorWork) -> EditorAnswer {
+        Err("There is no Blueprint editor behind this session.".to_owned())
+    }
 }
 
 /// A tool's request in the editor's queue. A call that gives up takes it back,
@@ -791,11 +801,8 @@ fn sorted_nodes(graph: &GraphDescription) -> Vec<&NodeInstance> {
     nodes
 }
 
-/// Save the open Blueprint to its class folder, like the editor's Save button,
-/// and wait for the result. `saved` is true only if the file holds what the
-/// editor holds; otherwise `message` says why, or the call fails with the reason.
-#[tool(category = "blueprint", effect = "destructive")]
-pub fn blueprint_save() -> Result<Value> {
+/// The Blueprint the call is for, and the way to its editor.
+fn live_route() -> Result<(PathBuf, smol::channel::Sender<LiveJob>)> {
     let requested = {
         let guard = state()
             .lock()
@@ -803,19 +810,25 @@ pub fn blueprint_save() -> Result<Value> {
         requested_file(&guard)?
     };
     refuse_while_loading(&requested)?;
-    // The state lock is released before waiting for the UI thread.
-    let (key, route) = {
-        let guard = state()
-            .lock()
-            .map_err(|_| anyhow!("AI session state lock poisoned"))?;
-        let key =
-            resolve_session_key(&guard, &requested).ok_or_else(|| not_open(&guard, &requested))?;
-        let route =
-            guard.live_editors.get(&key).cloned().ok_or_else(|| {
-                anyhow!("No live Blueprint editor is attached to {}", key.display())
-            })?;
-        (key, route)
-    };
+    let guard = state()
+        .lock()
+        .map_err(|_| anyhow!("AI session state lock poisoned"))?;
+    let key =
+        resolve_session_key(&guard, &requested).ok_or_else(|| not_open(&guard, &requested))?;
+    let route = guard
+        .live_editors
+        .get(&key)
+        .cloned()
+        .ok_or_else(|| anyhow!("No live Blueprint editor is attached to {}", key.display()))?;
+    Ok((key, route))
+}
+
+/// Save the open Blueprint to its class folder, like the editor's Save button,
+/// and wait for the result. `saved` is true only if the file holds what the
+/// editor holds; otherwise `message` says why, or the call fails with the reason.
+#[tool(category = "blueprint", effect = "destructive")]
+pub fn blueprint_save() -> Result<Value> {
+    let (key, route) = live_route()?;
     let saving = ask(&route, |canvas| canvas.save())?;
     let file = key.display().to_string();
     match saving.recv_timeout(limits().save) {
