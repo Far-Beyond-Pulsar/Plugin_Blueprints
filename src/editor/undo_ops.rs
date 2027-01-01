@@ -885,6 +885,7 @@ mod tests {
             panel.current_class_path = Some(std::path::PathBuf::from("Lamp"));
         });
         let before_metadata = state(&handed, cx);
+        assert_eq!(state(&handed, cx), before_metadata);
         panel.update(cx, |panel, _| {
             panel.blueprint_metadata.description = "a lamp".into();
         });
