@@ -453,3 +453,43 @@ fn a_removal_reads_the_events_as_the_steps_before_it_leave_them() {
     assert_eq!(removed["events"], json!([]), "{removed}");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[gpui::test]
+fn the_handed_over_undo_takes_back_a_trait_change(cx: &mut TestAppContext) {
+    use plugin_editor_api::UndoStep::{Redo, Undo};
+    let project = Project::new(cx, "handed", BlueprintAsset::new());
+    let service = plugin_editor_api::UndoService::new();
+    project.panel.update(cx, |panel, cx| {
+        panel.set_undo_service(service.clone(), cx)
+    });
+    cx.run_until_parked();
+    let handed = service
+        .editor(project.panel.entity_id())
+        .expect("handed over");
+    let saved = project.graph_file();
+
+    project
+        .edit(cx, json!([{ "add_trait": { "trait": "Wet" } }]))
+        .unwrap();
+    let added = cx.update(|cx| handed.state(cx)).expect("a state");
+    assert!(added.undo.is_some());
+
+    project
+        .window
+        .update(cx, |_, window, cx| handed.step(Undo, window, cx))
+        .unwrap()
+        .expect("undone");
+    cx.run_until_parked();
+    assert!(project.implemented(cx).is_empty());
+    let undone = cx.update(|cx| handed.state(cx)).expect("a state");
+    assert!(undone.revision > added.revision);
+
+    project
+        .window
+        .update(cx, |_, window, cx| handed.step(Redo, window, cx))
+        .unwrap()
+        .expect("redone");
+    cx.run_until_parked();
+    assert_eq!(project.implemented(cx), ["Wet"]);
+    assert_eq!(project.graph_file(), saved, "nothing is saved");
+}
