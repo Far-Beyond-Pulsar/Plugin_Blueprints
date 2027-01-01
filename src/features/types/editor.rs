@@ -618,6 +618,8 @@ impl Render for TypeEditor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // `gpui::*` above has a `test` attribute of its own.
+    use core::prelude::v1::test;
 
     #[test]
     fn a_default_that_does_not_fit_is_not_saved() {
