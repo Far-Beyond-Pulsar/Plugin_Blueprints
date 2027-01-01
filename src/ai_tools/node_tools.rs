@@ -68,13 +68,25 @@ fn node_answer(graph: &GraphDescription, id: &str) -> Result<Value, String> {
     }))
 }
 
+/// What this Blueprint offers besides the library.
+#[derive(Default)]
+struct Own {
+    /// The definition id of every match.
+    ids: Vec<String>,
+    /// The first `limit` of them, with their pins.
+    items: Vec<Value>,
+}
+
 /// The nodes only this Blueprint's editor offers that match `words`.
-fn own_items(words: Vec<String>) -> Result<Vec<Value>> {
+fn own_items(words: Vec<String>, limit: usize) -> Result<Own> {
     let (_, route) = live_route()?;
     let work = NodeWork::new(move |canvas, cx| {
-        let items = canvas
-            .own_nodes(&words, cx)
+        let found = canvas.own_nodes(&words, cx);
+        let ids: Vec<String> = found.iter().map(|node| node.definition.clone()).collect();
+        // Cut first: this runs on the interface thread.
+        let items: Vec<Value> = found
             .into_iter()
+            .take(limit)
             .map(|node| {
                 let pins = canvas
                     .palette_node(&node.definition, Position::new(0.0, 0.0), cx)
@@ -89,12 +101,13 @@ fn own_items(words: Vec<String>) -> Result<Vec<Value>> {
                 })
             })
             .collect();
-        Ok(Value::Array(items))
+        Ok(json!({ "ids": ids, "items": items }))
     });
-    match ask(&route, move |canvas| canvas.on_canvas(None, work))? {
-        Value::Array(items) => Ok(items),
-        _ => Ok(Vec::new()),
-    }
+    let mut answer = ask(&route, move |canvas| canvas.on_canvas(None, work))?;
+    Ok(Own {
+        ids: serde_json::from_value(answer["ids"].take())?,
+        items: serde_json::from_value(answer["items"].take())?,
+    })
 }
 
 /// The event nodes the editor published, for a Blueprint no canvas answers for.
@@ -151,15 +164,25 @@ pub fn blueprint_search_node_definitions(
         .collect();
     let limit = limit.unwrap_or(40).clamp(1, 200) as usize;
     // With words to narrow it, what this Blueprint offers is listed first.
-    let mut items = if words.is_empty() {
-        Vec::new()
+    let mut note = None;
+    let Own { ids, mut items } = if words.is_empty() {
+        Own::default()
     } else {
-        own_items(words.clone()).unwrap_or_else(|_| published_items(&words))
+        own_items(words.clone(), limit).unwrap_or_else(|error| {
+            note = Some(format!(
+                "This Blueprint's variables, macros, custom event calls and component \
+                 getters are not listed, only its events and the library: {error}"
+            ));
+            let items = published_items(&words);
+            let ids = items
+                .iter()
+                .filter_map(|item| item["definition_id"].as_str().map(str::to_owned))
+                .collect();
+            Own { ids, items }
+        })
     };
-    let own: HashSet<String> = items
-        .iter()
-        .filter_map(|item| item["definition_id"].as_str().map(str::to_owned))
-        .collect();
+    let own_total = ids.len();
+    let own: HashSet<String> = ids.into_iter().collect();
     let matched: Vec<_> = NodeDefinitions::load()
         .categories
         .iter()
@@ -173,7 +196,7 @@ pub fn blueprint_search_node_definitions(
             !own.contains(&node.id) && words.iter().all(|word| haystack.contains(word.as_str()))
         })
         .collect();
-    let total = matched.len() + items.len();
+    let total = matched.len() + own_total;
     let profile = blueprint_profile();
     items.extend(matched.iter().take(limit).map(|(category, node)| {
         let pins = profile
@@ -188,7 +211,11 @@ pub fn blueprint_search_node_definitions(
         })
     }));
     items.truncate(limit);
-    Ok(json!({ "ok": true, "total_matches": total, "items": items }))
+    let mut answer = json!({ "ok": true, "total_matches": total, "items": items });
+    if let Some(note) = note {
+        answer["note"] = json!(note);
+    }
+    Ok(answer)
 }
 
 /// Add a node to the Blueprint's main graph or to the one `graph` names, as the editor's node picker
