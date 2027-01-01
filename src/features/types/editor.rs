@@ -5,6 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
+use blueprint_compiler::user_types::UserTypes;
 use gpui::{prelude::*, *};
 use rust_i18n::t;
 use ui::{
@@ -14,7 +15,7 @@ use ui::{
     input::{InputEvent, InputState, TextInput},
     v_flex, ActiveTheme, Disableable, IconName, IndexPath, Sizable,
 };
-use ui_common::{chrome, document_io};
+use ui_common::{chrome, document_io, tokens};
 use ui_types_common::{
     validate_name, EnumAsset, EnumVariant, StructAsset, StructField, TypeKind, TypeRef,
     VariantPayload, Visibility,
@@ -53,6 +54,8 @@ struct Document {
     /// (name, type, default, slot) or (name, "", "", number).
     rows: Vec<(String, String, String, i64)>,
     types: Vec<String>,
+    /// What field defaults are checked against.
+    user_types: UserTypes,
 }
 
 pub struct TypeEditor {
@@ -64,6 +67,8 @@ pub struct TypeEditor {
     meta: serde_json::Value,
     rows: Vec<Row>,
     types: Vec<String>,
+    user_types: UserTypes,
+    project_root: Option<PathBuf>,
     next_row: u64,
     dirty: bool,
     load_error: Option<String>,
@@ -89,6 +94,8 @@ impl TypeEditor {
             meta: serde_json::Value::Null,
             rows: Vec::new(),
             types: Vec::new(),
+            user_types: UserTypes::default(),
+            project_root: project_root.clone(),
             next_row: 0,
             dirty: false,
             load_error: None,
@@ -118,6 +125,7 @@ impl TypeEditor {
                 self.description = document.description;
                 self.meta = document.meta;
                 self.types = document.types;
+                self.user_types = document.user_types;
                 for (name, field_type, default, number) in document.rows {
                     self.push_row(&name, &field_type, &default, number, window, cx);
                 }
@@ -224,6 +232,7 @@ impl TypeEditor {
                 })
                 .collect(),
             types: Vec::new(),
+            user_types: UserTypes::default(),
         }
     }
 
@@ -232,10 +241,11 @@ impl TypeEditor {
             return;
         }
         let document = self.document(cx);
+        let project_root = self.project_root.clone();
         document_io::write(
             cx,
             self.file_path.clone(),
-            move |path| write_document(path, document),
+            move |path| write_document(path, document, project_root.as_deref()),
             |editor, result, cx| {
                 match result {
                     Ok(()) => editor.dirty = false,
@@ -280,10 +290,12 @@ fn input(
 /// Blocks.
 fn read_document(path: &Path, project_root: Option<&Path>) -> Result<Document, String> {
     let mut types: Vec<String> = BUILTIN_TYPES.map(str::to_owned).to_vec();
+    let mut user_types = UserTypes::default();
     if let Some(root) = project_root {
         let assets = load_project_types(root);
         types.extend(assets.structs.iter().map(|s| s.name.clone()));
         types.extend(assets.enums.iter().map(|e| e.name.clone()));
+        user_types = assets.user_types().0;
     }
     let kind = kind_of(path);
     if kind == TypeKind::Enum {
@@ -310,6 +322,7 @@ fn read_document(path: &Path, project_root: Option<&Path>) -> Result<Document, S
             description: asset.description,
             meta: asset.meta,
             types,
+            user_types,
         });
     }
     let asset: StructAsset = read_asset(path)?;
@@ -339,11 +352,25 @@ fn read_document(path: &Path, project_root: Option<&Path>) -> Result<Document, S
         description: asset.description,
         meta: asset.meta,
         types,
+        user_types,
     })
 }
 
+/// Why a field's default does not fit its type, as the form shows it.
+fn default_problem(types: &UserTypes, field_type: &str, default: &str) -> Option<String> {
+    if default.is_empty() {
+        return None;
+    }
+    let default = serde_json::Value::String(default.to_owned());
+    types.check_default(field_type, &default).err()
+}
+
 /// Check the form and write the file. Blocks.
-fn write_document(path: &Path, document: Document) -> Result<(), String> {
+fn write_document(
+    path: &Path,
+    document: Document,
+    project_root: Option<&Path>,
+) -> Result<(), String> {
     let invalid = |name: &str| t!("Blueprint.Types.BadName", name = name).to_string();
     validate_name(&document.name).map_err(|_| invalid(&document.name))?;
     if blueprint_compiler::script_type(&document.name).is_some() {
@@ -353,6 +380,17 @@ fn write_document(path: &Path, document: Document) -> Result<(), String> {
         validate_name(name).map_err(|_| invalid(name))?;
         if document.rows[..at].iter().any(|(other, ..)| other == name) {
             return Err(t!("Blueprint.Types.Twice", name = name).to_string());
+        }
+    }
+    if document.kind == TypeKind::Struct {
+        // Read again: another type may have changed since this one was opened.
+        let types = project_root
+            .map(|root| load_project_types(root).user_types().0)
+            .unwrap_or_default();
+        for (name, field_type, default, _) in &document.rows {
+            if let Some(why) = default_problem(&types, field_type, default) {
+                return Err(t!("Blueprint.Types.BadDefault", name = name, why = why).to_string());
+            }
         }
     }
     let bytes = match document.kind {
@@ -493,12 +531,22 @@ impl Render for TypeEditor {
                     .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
             );
         let problem = self.load_error.clone().or_else(|| self.save_error.clone());
+        let mut bad_default = false;
         let rows: Vec<AnyElement> = self
             .rows
             .iter()
             .map(|row| {
                 let id = row.id;
-                ui::h_flex()
+                let wrong = row.field_type.as_ref().and_then(|dropdown| {
+                    let field_type = dropdown.read(cx).selected_value()?;
+                    default_problem(
+                        &self.user_types,
+                        field_type,
+                        row.default.read(cx).value().trim(),
+                    )
+                });
+                bad_default |= wrong.is_some();
+                let line = ui::h_flex()
                     .gap_2()
                     .items_center()
                     .child(TextInput::new(&row.name).small().flex_1())
@@ -521,7 +569,21 @@ impl Render for TypeEditor {
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.remove_row(id, window, cx)
                             })),
-                    )
+                    );
+                v_flex()
+                    .gap_1()
+                    .child(line)
+                    .children(wrong.map(|why| {
+                        ui::h_flex()
+                            .gap_2()
+                            .items_center()
+                            .child(
+                                ui::Icon::new(IconName::TriangleAlert)
+                                    .size(tokens::ICON_ROW)
+                                    .text_color(danger),
+                            )
+                            .child(div().text_xs().child(why))
+                    }))
                     .into_any_element()
             })
             .collect();
@@ -550,5 +612,27 @@ impl Render for TypeEditor {
                     .into_any_element()
             })
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_default_that_does_not_fit_is_not_saved() {
+        let document = Document {
+            kind: TypeKind::Struct,
+            name: "Item".to_owned(),
+            description: None,
+            meta: serde_json::Value::Null,
+            rows: vec![("damage".to_owned(), "i64".to_owned(), "abc".to_owned(), 0)],
+            types: Vec::new(),
+            user_types: UserTypes::default(),
+        };
+        // Refused before anything is written.
+        let why =
+            write_document(Path::new("Item.struct.json"), document, None).expect_err("refused");
+        assert!(why.contains("damage"), "{why}");
     }
 }

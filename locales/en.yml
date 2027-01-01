@@ -441,3 +441,4 @@ Blueprint.Types.Payloads: "This enum has variants that carry data, which the edi
 Blueprint.Types.BadName: "\"%{name}\" is not a name: use letters, digits and _, starting with a letter."
 Blueprint.Types.Taken: "The engine already has a type called %{name}. Choose another name."
 Blueprint.Types.Twice: "\"%{name}\" is used twice. Give each row its own name."
+Blueprint.Types.BadDefault: "Field \"%{name}\": %{why}"
