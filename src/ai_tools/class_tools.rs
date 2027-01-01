@@ -2,7 +2,7 @@
 //! the editor that has it open.
 
 use anyhow::Result;
-use gpui::Context;
+use gpui::{Context, Window};
 use serde_json::{json, Map, Value};
 use tool_registry_macros::tool;
 
@@ -14,7 +14,12 @@ use crate::features::undo::class::Part;
 
 /// Work on the editor itself, done on the UI thread.
 pub(crate) type EditorWork = Box<
-    dyn FnOnce(&mut BlueprintEditorPanel, &mut Context<BlueprintEditorPanel>) -> EditorAnswer + Send,
+    dyn FnOnce(
+            &mut BlueprintEditorPanel,
+            &mut Window,
+            &mut Context<BlueprintEditorPanel>,
+        ) -> EditorAnswer
+        + Send,
 >;
 
 pub(crate) type EditorAnswer = Result<Value, String>;
@@ -27,7 +32,7 @@ fn on_editor(
 ) -> Result<Value> {
     let (file, route) = live_route()?;
     let mut answer = ask(&route, move |canvas: &mut dyn LiveCanvas| {
-        canvas.on_editor(Box::new(work))
+        canvas.on_editor(Box::new(move |panel, _, cx| work(panel, cx)))
     })?;
     answer["file"] = json!(file.display().to_string());
     Ok(answer)
@@ -72,6 +77,16 @@ pub fn blueprint_inspect(component: Option<String>) -> Result<Value> {
 ///   {"remove_field": {"event", "field"}}.
 ///   An event is named by its name or id.
 ///   A component is named by its id, or by its class if the class has one of it. blueprint_inspect gives the ids, property names and variable types.
+///   Steps for macros and collapsed nodes are given in a call of their own. They are all checked first, and each is one undo step.
+///   `graph` is a macro's or collapsed node's id or name, as blueprint_query_graph lists it:
+///   {"create_macro": {"name"?, "inputs"?: [{"name", "type"}], "outputs"?: [{"name", "type"}]}} (type "execution" makes a flow pin),
+///   {"rename_macro": {"graph", "name"}},
+///   {"delete_macro": {"graph"}} (its call nodes stay and are named in the answer),
+///   {"add_macro_pin": {"graph", "side": "input"|"output", "name", "type"}},
+///   {"set_macro_pin": {"graph", "side", "pin": id or name, "name"?, "type"?}},
+///   {"remove_macro_pin": {"graph", "side", "pin"}} (wires to it are removed and named in the answer),
+///   {"collapse_nodes": {"nodes": [node id], "graph"?}} (omit graph for the main graph),
+///   {"expand_node": {"node": collapsed node's id, "graph"?}}.
 #[tool(category = "blueprint", effect = "destructive")]
 pub fn blueprint_edit(steps: Vec<Value>) -> Result<Value> {
     let _edit = EDITS.try_lock_for(limits().editor).ok_or_else(|| {
@@ -79,6 +94,9 @@ pub fn blueprint_edit(steps: Vec<Value>) -> Result<Value> {
             "Another edit of a Blueprint is still running. Nothing was changed; retry the call."
         )
     })?;
+    if super::macro_steps::are_macro_steps(&steps) {
+        return super::macro_steps::run(&steps);
+    }
     on_editor(move |panel, cx| panel.edit_class_steps(&steps, cx))
 }
 

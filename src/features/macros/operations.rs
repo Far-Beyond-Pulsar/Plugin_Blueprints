@@ -1,6 +1,7 @@
 //! Macro operations — creating, opening, editing, and placing macro instances.
 
 mod collapsed;
+mod follow;
 
 use crate::core::subgraph_ref::SubGraphReference;
 use crate::editor::graph_canvas_panel::GraphCanvasPanel;
@@ -8,6 +9,8 @@ use crate::editor::panel::BlueprintEditorPanel;
 use crate::editor::tabs::TabDoc;
 use crate::editor::GraphTab;
 use crate::features::undo::class::Part;
+pub(crate) use follow::pin_follow_commands;
+pub(crate) use follow::wires_dropped;
 use gpui::*;
 use graphy::{
     DataType, GraphCommand, GraphDescription, NodeInstance, Pin, PinInstance, PinType, Position,
@@ -61,6 +64,23 @@ pub(crate) fn type_string(data_type: &DataType) -> String {
     match data_type {
         DataType::Exec => "execution".to_string(),
         DataType::Data(info) => info.type_string.clone(),
+    }
+}
+
+/// A pin of a macro's interface.
+pub(crate) fn new_macro_pin(
+    id: String,
+    name: String,
+    type_str: &str,
+) -> graphy_blueprint::SubGraphPin {
+    graphy_blueprint::SubGraphPin {
+        id,
+        name,
+        data_type: graphy_blueprint::DataType::from_type_str(type_str),
+        description: None,
+        default_value: None,
+        is_instance_editable: false,
+        category: None,
     }
 }
 
@@ -209,7 +229,7 @@ pub(crate) fn apply_to_doc(doc: &mut TabDoc, commands: &[GraphCommand]) {
 /// Whether the graph `from` is `target` or calls it, directly or through the
 /// graphs it calls. `calls` lists the subgraphs a graph has call nodes of. A
 /// call of `from` placed in `target` would then contain itself.
-fn macro_reaches(from: &str, target: &str, calls: impl Fn(&str) -> Vec<String>) -> bool {
+pub(crate) fn macro_reaches(from: &str, target: &str, calls: impl Fn(&str) -> Vec<String>) -> bool {
     let mut seen = std::collections::HashSet::new();
     let mut open = vec![from.to_string()];
     while let Some(id) = open.pop() {
@@ -371,17 +391,29 @@ impl BlueprintEditorPanel {
             .count();
         let macro_name = format!("Macro {}", macro_count + 1);
         let macro_id = uuid::Uuid::new_v4().to_string();
+        let interface = graphy_blueprint::SubGraphInterface {
+            inputs: Vec::new(),
+            outputs: Vec::new(),
+        };
+        self.add_local_macro(macro_id.clone(), macro_name.clone(), interface, cx);
+        self.open_local_macro(macro_id, macro_name, window, cx);
+    }
 
+    /// Add an empty local macro to the class, as one undo step.
+    pub(crate) fn add_local_macro(
+        &mut self,
+        macro_id: String,
+        macro_name: String,
+        interface: graphy_blueprint::SubGraphInterface,
+        cx: &mut Context<Self>,
+    ) {
         let macro_def = graphy_blueprint::SubGraph {
             id: macro_id.clone(),
             kind: graphy_blueprint::SubGraphKind::Macro,
             name: macro_name.clone(),
             description: "New macro".to_string(),
             graph: graphy_blueprint::GraphDescription::new(&macro_name),
-            interface: graphy_blueprint::SubGraphInterface {
-                inputs: Vec::new(),
-                outputs: Vec::new(),
-            },
+            interface,
             metadata: graphy_blueprint::SubGraphMetadata {
                 created_at: chrono::Utc::now().to_rfc3339(),
                 modified_at: chrono::Utc::now().to_rfc3339(),
@@ -398,7 +430,6 @@ impl BlueprintEditorPanel {
             cx,
             |panel| panel.subgraphs.push(macro_def),
         );
-        self.open_local_macro(macro_id, macro_name, window, cx);
         self.invalidate_palette(cx);
     }
 
@@ -541,15 +572,8 @@ impl BlueprintEditorPanel {
         is_input: bool,
         cx: &mut Context<Self>,
     ) {
-        let pin = graphy_blueprint::SubGraphPin {
-            id: uuid::Uuid::new_v4().to_string(),
-            name: pin_name,
-            data_type: graphy_blueprint::DataType::from_type_str(&type_str),
-            description: None,
-            default_value: None,
-            is_instance_editable: false,
-            category: None,
-        };
+        let pin_id = uuid::Uuid::new_v4().to_string();
+        let pin = new_macro_pin(pin_id, pin_name, &type_str);
 
         self.edit_macro_pins(macro_id, is_input, |pins| pins.push(pin), cx);
     }
@@ -562,19 +586,37 @@ impl BlueprintEditorPanel {
         edit: impl FnOnce(&mut Vec<graphy_blueprint::SubGraphPin>),
         cx: &mut Context<Self>,
     ) {
-        let step = self.edit_macro(
-            macro_id,
-            |m| {
+        if !self.is_macro(macro_id) {
+            return;
+        }
+        // One class edit for the pins and for the graphs that have no tab.
+        let mut closed = Vec::new();
+        let step = self.edit_class(
+            "Blueprint.Undo.EditMacro",
+            None,
+            &[Part::Macros],
+            cx,
+            |panel| {
+                let Some(m) = panel.subgraphs.iter_mut().find(|m| m.id == macro_id) else {
+                    return;
+                };
+                let before = serde_json::to_value(&m.interface).ok();
                 edit(if is_input {
                     &mut m.interface.inputs
                 } else {
                     &mut m.interface.outputs
-                })
+                });
+                if serde_json::to_value(&m.interface).ok() != before {
+                    closed = panel.follow_pins_in_closed_graphs(macro_id);
+                }
             },
-            cx,
         );
-        self.sync_entry_exit_in_active_graph(macro_id, step, cx);
-        self.sync_all_macro_instances(macro_id, step, cx);
+        if let Some(step) = step {
+            for done in closed {
+                self.graph_followed(step, done);
+            }
+        }
+        self.follow_pins_in_open_graphs(macro_id, step, cx);
         self.invalidate_palette(cx);
     }
 
@@ -594,52 +636,6 @@ impl BlueprintEditorPanel {
         );
     }
 
-    // ─── Entry / Exit synchronisation ────────────────────────────────────────
-
-    /// Ensure the Macro Entry and Macro Exit nodes in the macro's graph reflect
-    /// the current interface of `macro_id`. Only runs when the active tab
-    /// belongs to this macro; user nodes are preserved.
-    pub fn sync_entry_exit_in_active_graph(
-        &mut self,
-        macro_id: &str,
-        edit: Option<u64>,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(tab) = self.open_tabs.get(self.active_tab_index) else {
-            return;
-        };
-        if tab.id != macro_id || tab.is_main {
-            return;
-        }
-        let Some(macro_def) = self
-            .subgraphs
-            .iter()
-            .find(|m| m.id == macro_id && m.kind == graphy_blueprint::SubGraphKind::Macro)
-            .cloned()
-        else {
-            return;
-        };
-        self.sync_profile_data();
-        if let Some(canvas) = self.active_canvas().cloned() {
-            // Called from inside canvas updates (the "Add pin" button), so
-            // defer the canvas edit until the current update has unwound.
-            cx.defer(move |cx| {
-                canvas.update(cx, |canvas, cx| {
-                    let commands = boundary_sync_commands(canvas.graph(cx), &macro_def);
-                    canvas.apply_system(edit, "Sync macro interface", commands, cx);
-                });
-            });
-        } else if let Some(doc) = self
-            .open_tabs
-            .get_mut(self.active_tab_index)
-            .and_then(|tab| tab.pending.as_mut())
-        {
-            let commands = boundary_sync_commands(&doc.graph, &macro_def);
-            apply_to_doc(doc, &commands);
-        }
-        cx.notify();
-    }
-
     // ─── Subgraph call placement ───────────────────────────────────────────────
 
     /// Create a subgraph call node at `position` for the local macro identified
@@ -654,45 +650,6 @@ impl BlueprintEditorPanel {
             cx.defer(move |cx| {
                 canvas.update(cx, |canvas, cx| {
                     canvas.create_macro_instance_node(macro_id, position, cx);
-                });
-            });
-        }
-    }
-
-    /// Update the pins of every macro call node that references `macro_id`
-    /// across all tabs (live canvases and tabs whose canvas does not exist yet).
-    pub fn sync_all_macro_instances(
-        &mut self,
-        macro_id: &str,
-        edit: Option<u64>,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(macro_def) = self
-            .subgraphs
-            .iter()
-            .find(|m| m.id == macro_id && m.kind == graphy_blueprint::SubGraphKind::Macro)
-            .cloned()
-        else {
-            return;
-        };
-        self.sync_profile_data();
-        let subgraphs = self.subgraphs.clone();
-
-        for tab in self.open_tabs.iter_mut() {
-            if let Some(doc) = tab.pending.as_mut() {
-                let commands = instance_sync_commands(&doc.graph, &macro_def, &subgraphs);
-                apply_to_doc(doc, &commands);
-            }
-        }
-
-        // Live canvases: deferred to avoid re-entrancy, as this can be called
-        // from within a canvas update (add/remove macro pin buttons).
-        for (_, canvas) in self.graph_panels.clone() {
-            let (macro_def, subgraphs) = (macro_def.clone(), subgraphs.clone());
-            cx.defer(move |cx| {
-                canvas.update(cx, |canvas, cx| {
-                    let commands = instance_sync_commands(canvas.graph(cx), &macro_def, &subgraphs);
-                    canvas.apply_system(edit, "Sync macro instances", commands, cx);
                 });
             });
         }
