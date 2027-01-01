@@ -16,9 +16,7 @@ use serde_json::{json, Value};
 use super::class_tools::on_editor;
 use crate::core::graph::EventDefinition;
 use crate::editor::panel::BlueprintEditorPanel;
-use crate::features::traits::{
-    assign_trait, load_trait_index, source, unassign_missing_trait, unassign_trait,
-};
+use crate::features::traits::{assign_trait, source, unassign_missing_trait, unassign_trait};
 
 /// `add_trait` and `remove_trait`.
 #[derive(Debug, Deserialize)]
@@ -51,8 +49,10 @@ pub(super) fn changes_traits(steps: &[Value]) -> bool {
 }
 
 /// The trait index of the project of the call's class, `None` when the class
-/// is in no project. Reads files on the calling thread, never on the UI's.
-pub(super) fn project_index() -> Result<Option<TraitIndex>> {
+/// is in no project. `load` reads files on the calling thread, never on the UI's.
+pub(super) fn project_index(
+    load: impl FnOnce(&Path) -> Result<TraitIndex, String>,
+) -> Result<Option<TraitIndex>> {
     let answer = on_editor(|panel, _| {
         let root = panel.trait_project_root();
         Ok(json!({ "root": root.map(|root| root.to_string_lossy().into_owned()) }))
@@ -60,9 +60,19 @@ pub(super) fn project_index() -> Result<Option<TraitIndex>> {
     let Some(root) = answer["root"].as_str() else {
         return Ok(None);
     };
-    load_trait_index(Path::new(root))
+    load(Path::new(root))
         .map(Some)
         .map_err(|error| anyhow!(error))
+}
+
+/// The index as stored: a tool that only reads does not make one.
+pub(super) fn stored_index(root: &Path) -> Result<TraitIndex, String> {
+    TraitIndex::load(root).map_err(|error| {
+        format!(
+            "The project's trait index cannot be read: {error:#}. The editor makes it when it \
+             lists the project's traits; retry the call in a moment."
+        )
+    })
 }
 
 /// Where a class handles a trait method with this name. Whether that is

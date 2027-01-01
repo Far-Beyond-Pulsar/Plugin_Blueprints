@@ -588,12 +588,25 @@ mod tests {
     fn a_refused_call_opens_no_tab(cx: &mut gpui::TestAppContext) {
         let mut editor = editor(cx, "bp_graph_refused");
         let (front, tabs) = (editor.front(), editor.tabs());
-        editor
+        let nodes = editor
+            .call("blueprint_list_nodes", json!({ "graph": "mine" }))
+            .expect("read");
+        for node in nodes["items"].as_array().expect("its entry and exit") {
+            let refused = editor
+                .call(
+                    "blueprint_remove_node",
+                    json!({ "id": node["id"], "graph": "mine" }),
+                )
+                .expect("an answer");
+            assert_eq!(refused["ok"], false, "{refused}");
+        }
+        let error = editor
             .call(
-                "blueprint_remove_node",
-                json!({ "node_id": "macro_entry_mine", "graph": "mine" }),
+                "blueprint_breakpoints",
+                json!({ "set": ["nothing"], "graph": "mine" }),
             )
-            .expect_err("removed the entry");
+            .expect_err("a breakpoint on nothing");
+        assert!(error.contains("nothing"), "{error}");
         editor
             .call(
                 "blueprint_add_node",

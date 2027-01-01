@@ -81,9 +81,7 @@ fn check_edit_target() -> Result<()> {
 /// Read a Blueprint class beside its graph: its variables, components and
 /// custom events, and its traits with their methods and which of them the class
 /// handles, plus the traits there are to add. For the graph use
-/// blueprint_query_graph. A project with no trait index yet is scanned for its
-/// traits first, which writes the index and gives an id to a trait file that
-/// has none.
+/// blueprint_query_graph.
 ///
 /// # Arguments
 /// * `component` - Id (or class, if the class has one of it) of one component: its properties are then listed with their types. Omit to list the class, with its components without their properties.
@@ -92,7 +90,9 @@ pub fn blueprint_inspect(component: Option<String>) -> Result<Value> {
     // One component has no traits; else they are read before the editor is asked.
     let index = match component {
         Some(_) => Ok(None),
-        None => trait_steps::project_index().map_err(|error| error.to_string()),
+        None => {
+            trait_steps::project_index(trait_steps::stored_index).map_err(|error| error.to_string())
+        }
     };
     on_editor(move |panel, cx| {
         let mut answer = panel.inspect_class(component.as_deref(), cx)?;
@@ -157,7 +157,7 @@ pub fn blueprint_edit(steps: Vec<Value>) -> Result<Value> {
         return super::macro_steps::run(&steps);
     }
     let index = if trait_steps::changes_traits(&steps) {
-        trait_steps::project_index()?
+        trait_steps::project_index(crate::features::traits::load_trait_index)?
     } else {
         None
     };

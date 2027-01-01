@@ -60,7 +60,12 @@ fn on_panel<R: Send + 'static>(
     let (tell, told) = mpsc::channel();
     ask(route, move |canvas| {
         canvas.with_panel(Box::new(move |panel, window, cx| {
-            let _ = tell.send(work(panel, window, cx));
+            let answer = work(panel, window, cx);
+            if answer.is_err() {
+                // The canvas only hears that the work ran.
+                panel.end_tool_call(true, window, cx);
+            }
+            let _ = tell.send(answer);
         }))
     })?;
     told.try_recv()
