@@ -198,6 +198,12 @@ pub fn module_is_current(dir: &Path, inputs: &ModuleInputs) -> bool {
         .is_some_and(|(entry, store)| store.is_current(&entry.id, &source_hash(dir, inputs)))
 }
 
+/// Whether `dir` has a compiled module in the project's store.
+pub(crate) fn has_module(dir: &Path) -> bool {
+    class_and_store(dir)
+        .is_some_and(|(entry, store)| engine_fs::virtual_fs::is_file(&store.module_path(&entry.id)))
+}
+
 /// Remove `dir`'s compiled module (its graph no longer compiles: no module
 /// from an older graph is left to run).
 pub fn remove_module(dir: &Path) {

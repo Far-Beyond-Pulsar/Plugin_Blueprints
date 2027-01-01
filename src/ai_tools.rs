@@ -15,6 +15,8 @@ use tool_registry_macros::tool;
 use tracing::debug;
 use ui_common::ui_call::Job;
 
+mod compile;
+
 use crate::canvas_profile::{BlueprintProfile, SharedProfileData};
 use crate::core::definitions::NodeDefinitions;
 use crate::core::subgraph_ref::SubGraphReference;
@@ -93,6 +95,12 @@ pub(crate) trait LiveCanvas {
     fn on_editor(&mut self, _work: EditorWork) -> EditorAnswer {
         Err("There is no Blueprint editor behind this session.".to_owned())
     }
+    /// The toolbar's Compile: join the run in progress or start one, or with
+    /// `start` false hand over the latest run.
+    fn compile(
+        &mut self,
+        start: bool,
+    ) -> Result<crate::features::compilation::compiler::CompileAsk, String>;
 }
 
 /// A tool's request in the editor's queue. A call that gives up takes it back,
@@ -1836,6 +1844,8 @@ pub(crate) mod fake {
         pub asked: Arc<AtomicUsize>,
         /// What the next save reports to.
         pub saving: Option<SaveWait>,
+        /// What the next compile request answers.
+        pub compiling: Option<crate::features::compilation::compiler::CompileAsk>,
     }
 
     impl FakeCanvas {
@@ -1843,6 +1853,7 @@ pub(crate) mod fake {
             Box::new(Self {
                 asked: Default::default(),
                 saving,
+                compiling: None,
             })
         }
     }
@@ -1874,6 +1885,16 @@ pub(crate) mod fake {
             self.saving
                 .take()
                 .ok_or_else(|| "no save was expected".to_owned())
+        }
+
+        fn compile(
+            &mut self,
+            _start: bool,
+        ) -> Result<crate::features::compilation::compiler::CompileAsk, String> {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            self.compiling
+                .take()
+                .ok_or_else(|| "no compile was expected".to_owned())
         }
     }
 }
@@ -1917,6 +1938,7 @@ mod tests {
         let mut canvas: Box<dyn LiveCanvas> = Box::new(FakeCanvas {
             asked: asked.clone(),
             saving: None,
+            compiling: None,
         });
         while let Ok(job) = requests.try_recv() {
             job(&mut canvas);
