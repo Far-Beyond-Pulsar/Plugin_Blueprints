@@ -383,7 +383,24 @@ fn check_event_params(family: &EventFamily, node: &NodeInstance) -> Result<(), S
             }
         }
     }
+    check_scope(node)?;
     (family.resolve)(family, &values).map(|_| ())
+}
+
+/// A `scope` that is set must be one the compiler reads.
+fn check_scope(node: &NodeInstance) -> Result<(), String> {
+    let Some(scope) = node.properties.get("scope") else {
+        return Ok(());
+    };
+    let text = scope
+        .as_str()
+        .map_or_else(|| scope.to_string(), str::to_owned);
+    if text.trim().is_empty() || blueprint_compiler::parse_scope(&text).is_some() {
+        return Ok(());
+    }
+    Err(format!(
+        "`{text}` is no choice of `scope`. Choose from: [self, global, class]."
+    ))
 }
 
 #[cfg(test)]
@@ -473,6 +490,218 @@ mod tests {
             assert!(error.contains(says), "{definition}: {error}");
         }
         assert_eq!(nodes(&canvas, cx), 0);
+    }
+
+    /// A family with one choice parameter, `thing`.
+    fn family() -> engine_backend::EventFamily {
+        let option = |id: &str| engine_backend::FamilyOption {
+            id: id.into(),
+            label: id.into(),
+            detail: String::new(),
+        };
+        engine_backend::EventFamily {
+            id: "thing.pick".into(),
+            label: "Pick".into(),
+            group: "Pickers".into(),
+            description: String::new(),
+            documentation: String::new(),
+            params: vec![engine_backend::FamilyParam {
+                name: "thing".into(),
+                label: "Thing".into(),
+                kind: engine_backend::ParamKind::Choice,
+                options: vec![option("narrow"), option("wide")],
+                default: "narrow".into(),
+            }],
+            events: Vec::new(),
+            resolve: |_, _| Ok(Default::default()),
+        }
+    }
+
+    fn event_node(properties: &[(&str, &str)]) -> graphy::NodeInstance {
+        let mut node =
+            graphy::NodeInstance::new("on", "event::family::thing.pick", Position::zero());
+        for (key, value) in properties {
+            node.set_property(*key, value.to_string());
+        }
+        node
+    }
+
+    #[test]
+    fn an_event_node_takes_only_its_parameters_and_their_choices() {
+        use super::{check_event_keys, check_event_params};
+        let family = family();
+        assert!(check_event_keys(&family, ["thing", "scope"].into_iter()).is_ok());
+        let error = check_event_keys(&family, ["colour"].into_iter()).unwrap_err();
+        assert!(error.contains("`colour`"), "{error}");
+
+        for scope in ["self", "Global", "class", ""] {
+            let node = event_node(&[("thing", "wide"), ("scope", scope)]);
+            assert!(check_event_params(&family, &node).is_ok(), "{scope}");
+        }
+        let node = event_node(&[("scope", "bananas")]);
+        let error = check_event_params(&family, &node).unwrap_err();
+        assert!(error.contains("bananas"), "{error}");
+        let node = event_node(&[("thing", "huge")]);
+        let error = check_event_params(&family, &node).unwrap_err();
+        assert!(error.contains("huge"), "{error}");
+    }
+
+    #[gpui::test]
+    fn a_macro_is_not_placed_inside_itself(cx: &mut gpui::TestAppContext) {
+        let (panel, _, cx) = open(cx);
+        let definition: graphy_blueprint::SubGraph = serde_json::from_value(serde_json::json!({
+            "id": "mine",
+            "kind": "macro",
+            "name": "Blink",
+            "description": "",
+            "graph": graphy_blueprint::GraphDescription::new("Blink"),
+            "interface": { "inputs": [], "outputs": [] },
+            "metadata": { "created_at": "", "modified_at": "" },
+            "macro_config": graphy_blueprint::MacroConfiguration::default(),
+        }))
+        .expect("a definition");
+        cx.update(|window, cx| {
+            panel.update(cx, |panel, cx| {
+                panel.subgraphs.push(definition);
+                panel.open_macro_tab("mine", window, cx);
+            });
+        });
+        cx.run_until_parked();
+        let canvas = panel.read_with(cx, |panel, _| {
+            let found = panel.graph_panels.iter().find(|(id, _)| id == "mine");
+            found.expect("the macro's graph").1.clone()
+        });
+        let before = nodes(&canvas, cx);
+        let call = crate::core::subgraph_ref::SubGraphReference::new(
+            "mine".into(),
+            graphy_blueprint::SubGraphKind::Macro,
+        )
+        .encode();
+        let error = canvas
+            .update(cx, |canvas, cx| {
+                canvas.place_node(&call, Position::zero(), None, Vec::new(), cx)
+            })
+            .unwrap_err();
+        assert!(error.contains("contain itself"), "{error}");
+        assert_eq!(nodes(&canvas, cx), before);
+    }
+
+    /// Run a tool while the editor in `cx` answers it.
+    fn call(
+        class: &std::path::Path,
+        cx: &mut VisualTestContext,
+        tool: &'static str,
+        args: serde_json::Value,
+    ) -> Result<serde_json::Value, String> {
+        let file = class.to_path_buf();
+        let worker = std::thread::spawn(move || {
+            crate::ai_tools::execute_compiled_tool(&file, tool, args)
+                .map_err(|error| error.to_string())
+        });
+        while !worker.is_finished() {
+            cx.run_until_parked();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        cx.run_until_parked();
+        worker.join().expect("the call")
+    }
+
+    #[gpui::test]
+    fn the_tools_place_search_and_change_what_the_editor_holds(cx: &mut gpui::TestAppContext) {
+        use serde_json::json;
+        let (panel, canvas, cx) = open(cx);
+        let class = cx.update(|window, cx| {
+            let handle = window.window_handle();
+            panel.update(cx, |panel, cx| {
+                // A read of the class on disk would replace the test's.
+                panel.reading = None;
+                let class = panel.current_class_path.clone().expect("a class");
+                panel.attach_ai_graph_updates(class.clone(), handle, cx);
+                class
+            })
+        });
+        cx.run_until_parked();
+
+        let found = call(
+            &class,
+            cx,
+            "blueprint_search_node_definitions",
+            json!({ "query": "count", "limit": 1 }),
+        )
+        .unwrap();
+        assert_eq!(found["items"].as_array().map(Vec::len), Some(1));
+        assert!(found["total_matches"].as_u64() >= Some(2), "{found}");
+        assert!(found.get("note").is_none(), "{found}");
+
+        let added = call(
+            &class,
+            cx,
+            "blueprint_add_node",
+            json!({ "definition_id": "set_count", "x": 0.0, "y": 0.0 }),
+        )
+        .unwrap();
+        let id = added["node_id"].as_str().expect("an id").to_owned();
+        assert!(canvas.read_with(cx, |canvas, cx| canvas.graph(cx).nodes.contains_key(&id)));
+
+        // An input event node, as if a component offered its family.
+        canvas.update(cx, |canvas, cx| {
+            {
+                let mut data = canvas
+                    .profile_data
+                    .write()
+                    .unwrap_or_else(|e| e.into_inner());
+                // A catalogue still being read would replace the family.
+                data.catalog_generation += 1;
+                data.catalog_loading = false;
+                data.event_families.insert("thing.pick".into(), family());
+            }
+            let node = event_node(&[("thing", "narrow")]);
+            canvas
+                .apply("Add node", vec![graphy::GraphCommand::AddNode(node)], cx)
+                .unwrap();
+        });
+        cx.run_until_parked();
+        let thing = |cx: &VisualTestContext| {
+            canvas.read_with(cx, |canvas, cx| {
+                let value = canvas.graph(cx).nodes["on"].properties.get("thing");
+                value.and_then(|v| v.as_str()).map(str::to_owned)
+            })
+        };
+        let error = call(
+            &class,
+            cx,
+            "blueprint_update_node",
+            json!({ "id": "on", "properties_merge": { "scope": "bananas" } }),
+        )
+        .unwrap_err();
+        assert!(error.contains("bananas"), "{error}");
+        call(
+            &class,
+            cx,
+            "blueprint_update_node",
+            json!({ "id": "on", "properties_merge": { "thing": "wide" } }),
+        )
+        .unwrap();
+        assert_eq!(thing(cx).as_deref(), Some("wide"));
+        canvas.update(cx, |canvas, cx| canvas.undo(cx));
+        cx.run_until_parked();
+        assert_eq!(thing(cx).as_deref(), Some("narrow"));
+
+        let comment = call(
+            &class,
+            cx,
+            "blueprint_add_comment",
+            json!({ "text": "before", "x": 500.0, "y": 500.0 }),
+        )
+        .unwrap();
+        let changed = call(
+            &class,
+            cx,
+            "blueprint_update_comment",
+            json!({ "comment_id": comment["comment_id"], "text": "after" }),
+        )
+        .unwrap();
+        assert_eq!(changed["comment"]["text"], "after");
     }
 
     #[gpui::test]
