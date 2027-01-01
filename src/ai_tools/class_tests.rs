@@ -25,8 +25,7 @@ impl Open {
     pub(super) fn new(cx: &mut TestAppContext, name: &str) -> Self {
         cx.executor().allow_parking();
         cx.update(ui::init);
-        let class = std::env::temp_dir()
-            .join(format!("blueprint_class_{name}_{}", std::process::id()))
+        let class = crate::features::class_dirs::test_project(&format!("blueprint_class_{name}"))
             .join("Lift.class");
         std::fs::create_dir_all(&class).unwrap();
         std::fs::write(

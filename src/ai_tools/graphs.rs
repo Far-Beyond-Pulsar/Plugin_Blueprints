@@ -426,7 +426,7 @@ mod tests {
         let panel = panel.unwrap();
         cx.update(|window, _| window.activate_window());
         cx.run_until_parked();
-        let class = std::env::temp_dir().join(format!("{name}_{}.class", std::process::id()));
+        let class = crate::features::class_dirs::test_project(name).join("Lift.class");
         cx.update(|window, cx| {
             let handle = window.window_handle();
             panel.update(cx, |panel, cx| {
@@ -580,8 +580,10 @@ mod tests {
         assert!(error.contains("never changed"), "{error}");
 
         let listed = editor.call("blueprint_query_graph", json!({})).unwrap();
-        assert_eq!(listed["graphs"][0]["graph"], "mine");
-        assert_eq!(listed["graphs"][1]["read_only"], true);
+        let graphs = listed["graphs"].as_array().unwrap();
+        assert_eq!(graphs[0]["graph"], "mine");
+        let theirs = graphs.iter().find(|graph| graph["graph"] == "theirs");
+        assert_eq!(theirs.expect("the library's")["read_only"], true);
     }
 
     #[gpui::test]

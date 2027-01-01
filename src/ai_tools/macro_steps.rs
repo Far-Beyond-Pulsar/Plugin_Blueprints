@@ -1111,7 +1111,7 @@ mod tests {
     #[test]
     fn a_wrong_step_is_named_and_says_why() {
         for (step, why) in [
-            (json!({ "create_macro": { "name": "blink" } }), "taken"),
+            (json!({ "create_macro": { "name": "flash" } }), "taken"),
             (json!({ "create_macro": { "name": "  " } }), "not a valid"),
             (
                 json!({ "rename_macro": { "graph": "Wait", "name": "x" } }),

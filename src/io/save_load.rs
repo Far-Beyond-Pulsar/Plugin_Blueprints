@@ -1370,14 +1370,23 @@ mod tests {
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        panic!("the class was never read");
+        let held: Vec<_> = editor_task_queue::global()
+            .snapshots()
+            .into_iter()
+            .filter(|task| {
+                matches!(
+                    task.status,
+                    editor_task_queue::TaskStatus::Queued | editor_task_queue::TaskStatus::Running
+                )
+            })
+            .collect();
+        panic!("the class was never read; the tasks left: {held:#?}");
     }
 
     #[test]
     fn a_class_of_components_alone_opens_with_an_empty_graph() {
-        let class = std::env::temp_dir()
-            .join(format!("blueprint_components_{}", std::process::id()))
-            .join("Room.class");
+        let class =
+            crate::features::class_dirs::test_project("blueprint_components").join("Room.class");
         std::fs::create_dir_all(&class).unwrap();
         let read = || BlueprintEditorPanel::read_blueprint_files(&class.join("graph_save.json"));
         assert!(read().is_err(), "an empty folder is no class");
@@ -1405,9 +1414,8 @@ mod tests {
     fn the_palette_is_read_for_the_class_that_was_opened(cx: &mut gpui::TestAppContext) {
         cx.executor().allow_parking();
         cx.update(ui::init);
-        let class = std::env::temp_dir()
-            .join(format!("blueprint_palette_{}", std::process::id()))
-            .join("Menu.class");
+        let class =
+            crate::features::class_dirs::test_project("blueprint_palette").join("Menu.class");
         std::fs::create_dir_all(&class).unwrap();
         std::fs::write(
             class.join("prefab.json"),
@@ -1444,9 +1452,7 @@ mod tests {
     fn a_class_is_read_in_a_task_when_opened_and_reloaded(cx: &mut gpui::TestAppContext) {
         cx.executor().allow_parking();
         cx.update(ui::init);
-        let class = std::env::temp_dir()
-            .join(format!("blueprint_open_{}", std::process::id()))
-            .join("Door.class");
+        let class = crate::features::class_dirs::test_project("blueprint_open").join("Door.class");
         std::fs::create_dir_all(&class).unwrap();
         let graph_file = class.join("graph_save.json");
         let asset = formats::BlueprintAsset {
@@ -1591,9 +1597,8 @@ mod tests {
     fn a_save_reports_how_it_ended(cx: &mut gpui::TestAppContext) {
         cx.executor().allow_parking();
         cx.update(ui::init);
-        let class = std::env::temp_dir()
-            .join(format!("blueprint_save_report_{}", std::process::id()))
-            .join("Lift.class");
+        let class =
+            crate::features::class_dirs::test_project("blueprint_save_report").join("Lift.class");
         std::fs::create_dir_all(&class).unwrap();
         let graph_file = class.join("graph_save.json");
         std::fs::write(

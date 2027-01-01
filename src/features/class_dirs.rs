@@ -212,6 +212,22 @@ pub fn remove_module(dir: &Path) {
     }
 }
 
+/// A new project folder for a test. A class that is in no project takes the
+/// nearest folder above it with a `Pulsar` folder as its project: for the
+/// system's temporary folder that can be the engine's app data, all of which
+/// is then searched. The folder all of them are in is marked as well, for a task
+/// that runs after its test has removed the project.
+#[cfg(test)]
+pub(crate) fn test_project(name: &str) -> PathBuf {
+    let all = std::env::temp_dir().join("pulsar_blueprint_tests");
+    let root = all.join(format!("{name}_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(all.join("Pulsar.toml"), "").unwrap();
+    std::fs::write(root.join("Pulsar.toml"), "").unwrap();
+    root
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

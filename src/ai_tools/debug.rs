@@ -631,7 +631,7 @@ mod tests {
         });
         let panel = panel.unwrap();
         cx.run_until_parked();
-        let class = std::env::temp_dir().join(format!("{name}_{}.class", std::process::id()));
+        let class = crate::features::class_dirs::test_project(name).join("Lift.class");
         cx.update(|window, cx| {
             let handle = window.window_handle();
             panel.update(cx, |panel, cx| {

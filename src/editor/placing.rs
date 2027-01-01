@@ -433,7 +433,9 @@ mod tests {
         });
         cx.run_until_parked();
         let panel = panel.unwrap();
-        let folder = std::env::temp_dir().join(format!("placing_{}.class", uuid::Uuid::new_v4()));
+        let folder =
+            crate::features::class_dirs::test_project(&format!("placing_{}", uuid::Uuid::new_v4()))
+                .join("Lift.class");
         std::fs::create_dir_all(&folder).unwrap();
         panel.update(cx, |panel, cx| {
             panel.current_class_path = Some(folder);
@@ -452,6 +454,7 @@ mod tests {
     #[gpui::test]
     fn nodes_placed_in_a_row_each_get_an_id_and_an_undo_step(cx: &mut gpui::TestAppContext) {
         let (_, canvas, cx) = open(cx);
+        let before = nodes(&canvas, cx);
         let ids: Vec<String> = canvas.update(cx, |canvas, cx| {
             ["get_count", "set_count", "get_count"]
                 .into_iter()
@@ -467,15 +470,16 @@ mod tests {
             ids.iter().collect::<std::collections::HashSet<_>>().len(),
             3
         );
-        assert_eq!(nodes(&canvas, cx), 3);
+        assert_eq!(nodes(&canvas, cx), before + 3);
         canvas.update(cx, |canvas, cx| canvas.undo(cx));
         cx.run_until_parked();
-        assert_eq!(nodes(&canvas, cx), 2);
+        assert_eq!(nodes(&canvas, cx), before + 2);
     }
 
     #[gpui::test]
     fn what_cannot_be_placed_is_refused_and_changes_nothing(cx: &mut gpui::TestAppContext) {
         let (_, canvas, cx) = open(cx);
+        let before = nodes(&canvas, cx);
         for (definition, says) in [
             ("set_missing", "no variable `missing`"),
             ("custom_event_dispatch:nope", "no custom event"),
@@ -489,7 +493,7 @@ mod tests {
                 .unwrap_err();
             assert!(error.contains(says), "{definition}: {error}");
         }
-        assert_eq!(nodes(&canvas, cx), 0);
+        assert_eq!(nodes(&canvas, cx), before);
     }
 
     /// A family with one choice parameter, `thing`.
@@ -707,6 +711,7 @@ mod tests {
     #[gpui::test]
     fn a_node_follows_its_variable_and_stays_when_it_is_gone(cx: &mut gpui::TestAppContext) {
         let (panel, canvas, cx) = open(cx);
+        let before = nodes(&canvas, cx);
         let id = canvas.update(cx, |canvas, cx| {
             canvas
                 .place_node("get_count", Position::zero(), None, Vec::new(), cx)
@@ -730,6 +735,6 @@ mod tests {
         canvas.update(cx, |canvas, cx| canvas.reconcile_family_nodes(cx));
         cx.run_until_parked();
         assert_eq!(pin(cx).as_deref(), Some("String"));
-        assert_eq!(nodes(&canvas, cx), 1);
+        assert_eq!(nodes(&canvas, cx), before + 1);
     }
 }

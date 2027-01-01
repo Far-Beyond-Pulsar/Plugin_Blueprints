@@ -65,6 +65,8 @@ impl Project {
             crate::io::save_load::serialize_blueprint_asset(&graph).unwrap(),
         )
         .unwrap();
+        // The palette makes it too, a moment after the class opens.
+        pulsar_traits::TraitIndex::rebuild(&root).unwrap();
         let window = cx.add_window(|_, _| gpui::Empty);
         let panel = window
             .update(cx, |_, window, cx| {

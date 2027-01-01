@@ -41,10 +41,8 @@ impl<'a> Open<'a> {
         });
         let panel = made.unwrap();
         cx.run_until_parked();
-        let class = std::env::temp_dir().join(format!(
-            "blueprint_macros_{name}_{}.class",
-            std::process::id()
-        ));
+        let class = crate::features::class_dirs::test_project(&format!("blueprint_macros_{name}"))
+            .join("Lift.class");
         cx.update(|window, cx| {
             let handle = window.window_handle();
             panel.update(cx, |panel, cx| {
@@ -318,6 +316,8 @@ fn the_wires_in_and_out_of_a_collapsed_node_are_kept(cx: &mut TestAppContext) {
     for (at, id) in ["a", "b", "c", "d"].into_iter().enumerate() {
         open.add_to_main(step_node(id, 300.0 * at as f64));
     }
+    // A new class starts with two wired nodes.
+    let sample = open.graph(None).connections.len();
     open.wire_in_main(&[("a", "b"), ("b", "c"), ("c", "d")]);
 
     let made = open
@@ -328,20 +328,20 @@ fn the_wires_in_and_out_of_a_collapsed_node_are_kept(cx: &mut TestAppContext) {
         .unwrap()
         .to_owned();
     let main = open.graph(None);
-    assert_eq!(main.connections.len(), 2);
+    assert_eq!(main.connections.len(), sample + 2);
     assert!(leads(&main, "a", &call) && leads(&main, &call, "d"));
 
     open.edit(json!([{ "expand_node": { "node": call } }]))
         .unwrap();
     let main = open.graph(None);
-    assert_eq!(main.connections.len(), 3);
+    assert_eq!(main.connections.len(), sample + 3);
     assert!(leads(&main, "a", "d"));
 
     open.undo();
     assert!(leads(&open.graph(None), &call, "d"));
     open.undo();
     let main = open.graph(None);
-    assert_eq!(main.connections.len(), 3);
+    assert_eq!(main.connections.len(), sample + 3);
     assert!(leads(&main, "a", "b") && leads(&main, "c", "d"));
 }
 
@@ -416,6 +416,8 @@ fn a_wire_straight_through_a_collapsed_node_joins_its_ends(cx: &mut TestAppConte
     let canvas = open.panel.read_with(open.cx, |panel, _| {
         panel.main_canvas().expect("the main graph").clone()
     });
+    // A new class starts with two wired nodes.
+    let sample = open.graph(None).connections.len();
     let wires = vec![
         GraphCommand::Connect(Connection::execution("a", "out", "call", "out")),
         GraphCommand::Connect(Connection::execution("call", "in", "d", "in")),
@@ -427,7 +429,7 @@ fn a_wire_straight_through_a_collapsed_node_joins_its_ends(cx: &mut TestAppConte
     open.edit(json!([{ "expand_node": { "node": "call" } }]))
         .unwrap();
     let main = open.graph(None);
-    assert_eq!(main.connections.len(), 1);
+    assert_eq!(main.connections.len(), sample + 1);
     assert!(leads(&main, "a", "d"));
 }
 

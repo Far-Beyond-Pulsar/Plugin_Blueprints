@@ -335,7 +335,8 @@ mod tests {
         panel.update_in(cx, |panel, window, cx| {
             let loaded = crate::io::save_load::LoadedBlueprint {
                 // Not a relative path: its project would be this crate's folder.
-                source_path: std::env::temp_dir().join("other/graph_save.json"),
+                source_path: crate::features::class_dirs::test_project("blueprint_undo_other")
+                    .join("Other.class/graph_save.json"),
                 asset: crate::io::formats::BlueprintAsset::new(),
                 prefab: Ok(None),
             };
@@ -795,7 +796,8 @@ mod tests {
         use plugin_editor_api::UndoStep::Undo;
         let (panel, cx) = open(cx, |_, _| {});
         // A file where the class folder should be: nothing can be written in it.
-        let file = std::env::temp_dir().join(format!("blueprint-undo-{}", uuid::Uuid::new_v4()));
+        let file = crate::features::class_dirs::test_project("blueprint_undo_unwritten")
+            .join("Lamp.class");
         std::fs::write(&file, "").expect("a file");
         panel.update(cx, |panel, _| {
             panel.current_class_path = Some(file.clone());
@@ -819,7 +821,10 @@ mod tests {
         let (panel, id, cx) = open_with_macro(cx);
         // The class is read whole once it has a folder.
         panel.update(cx, |panel, _| {
-            panel.current_class_path = Some(std::path::PathBuf::from("Lamp"));
+            panel.current_class_path = Some(
+                crate::features::class_dirs::test_project("blueprint_undo_restored")
+                    .join("Lamp.class"),
+            );
         });
         let handed = hand_over(&panel, cx);
         add_comment_to(&panel, &id, cx);
@@ -906,7 +911,12 @@ mod tests {
         use plugin_editor_api::UndoStep::{Redo, Undo};
         let (panel, id, cx) = open_with_macro(cx);
         let handed = hand_over(&panel, cx);
+        let root = crate::features::class_dirs::test_project("blueprint_undo_everywhere");
+        let class = root.join("Lamp.class");
+        std::fs::create_dir_all(&class).unwrap();
         panel.update(cx, |panel, cx| {
+            // Where the variables are written.
+            panel.current_class_path = Some(class);
             add_lamp(panel, cx);
             let variable = BlueprintEditorPanel::new_variable("health".into(), "f32".into());
             panel.add_variable(variable, cx);
@@ -939,6 +949,7 @@ mod tests {
         tool_step(&handed, cx, Redo);
         assert_eq!(comments_in(&panel, &id, cx), (1, 1));
         assert_eq!(state(&handed, cx).redo, None);
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[gpui::test]
@@ -963,7 +974,10 @@ mod tests {
 
         // The class is read whole once it has a folder.
         panel.update(cx, |panel, _| {
-            panel.current_class_path = Some(std::path::PathBuf::from("Lamp"));
+            panel.current_class_path = Some(
+                crate::features::class_dirs::test_project("blueprint_undo_revision")
+                    .join("Lamp.class"),
+            );
         });
         let before_metadata = state(&handed, cx);
         assert_eq!(state(&handed, cx), before_metadata);
