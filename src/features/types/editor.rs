@@ -104,6 +104,8 @@ pub struct TypeEditor {
     window: AnyWindowHandle,
     /// This editor as tools reach it, once handed over ([`Self::hand_over`]).
     open: Option<Arc<dyn OpenContents>>,
+    /// The types being read again after a tool's replacement.
+    types_read: Option<Task<()>>,
 }
 
 impl TypeEditor {
@@ -137,6 +139,7 @@ impl TypeEditor {
             typed: false,
             window: window.window_handle(),
             open: None,
+            types_read: None,
         };
         let seen = editor.seen.clone();
         editor.loading = Some(document_io::read_in(
@@ -405,9 +408,31 @@ impl TypeEditor {
         };
         self.show(document, window, cx);
         self.dirty = true;
+        // A save that is still writing holds the contents from before.
+        self.edits += 1;
         self.save_error = None;
+        self.read_types_again(window, cx);
         cx.notify();
         Ok(())
+    }
+
+    /// The new contents may name a type made since the tab opened, which the
+    /// form's check of the defaults has to know.
+    fn read_types_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let project_root = self.project_root.clone();
+        self.types_read = Some(document_io::read_in(
+            window,
+            cx,
+            &self.file_path,
+            move |_| project_types(project_root.as_deref()),
+            |editor, (mut types, user_types), _, cx| {
+                let own = editor.name.read(cx).value().to_string();
+                types.retain(|name| *name != own);
+                editor.types = types;
+                editor.user_types = user_types;
+                cx.notify();
+            },
+        ));
     }
 }
 
@@ -423,6 +448,7 @@ impl OpenContents for Handle {
         Ok(OpenContentsState {
             text: editor.contents(cx)?,
             unsaved: editor.dirty,
+            cannot_undo: true,
         })
     }
 
@@ -469,8 +495,9 @@ fn input(
     input
 }
 
+/// The types a field can have here, and what the defaults are checked against.
 /// Blocks.
-fn read_document(path: &Path, project_root: Option<&Path>) -> Result<Document, String> {
+fn project_types(project_root: Option<&Path>) -> (Vec<String>, UserTypes) {
     let mut types: Vec<String> = BUILTIN_TYPES.map(str::to_owned).to_vec();
     let mut user_types = UserTypes::default();
     if let Some(root) = project_root {
@@ -479,6 +506,12 @@ fn read_document(path: &Path, project_root: Option<&Path>) -> Result<Document, S
         types.extend(assets.enums.iter().map(|e| e.name.clone()));
         user_types = assets.user_types().0;
     }
+    (types, user_types)
+}
+
+/// Blocks.
+fn read_document(path: &Path, project_root: Option<&Path>) -> Result<Document, String> {
+    let (types, user_types) = project_types(project_root);
     if kind_of(path) == TypeKind::Enum {
         shown_enum(read_asset(path)?, types, user_types)
     } else {
@@ -889,5 +922,96 @@ mod tests {
         let why =
             write_document(Path::new("Item.struct.json"), document, None).expect_err("refused");
         assert!(why.contains("damage"), "{why}");
+    }
+
+    const ITEM: &str = r#"{
+        "schemaVersion": 1, "typeKind": "struct", "name": "Item", "displayName": "Item",
+        "fields": [{"name": "count", "type": {"kind": "Primitive", "name": "i64"}, "slot": 0}],
+        "meta": {}
+    }"#;
+
+    /// A project with `item.struct.json` open and handed to `undo`.
+    fn open_item<'a>(
+        undo: &UndoService,
+        cx: &'a mut gpui::TestAppContext,
+    ) -> (
+        tempfile::TempDir,
+        Entity<TypeEditor>,
+        &'a mut gpui::VisualTestContext,
+    ) {
+        cx.update(|cx| {
+            ui::init(cx);
+            ui::themes::init(cx);
+        });
+        let dir = tempfile::tempdir().expect("a folder");
+        let path = dir.path().join("item.struct.json");
+        std::fs::write(&path, ITEM).expect("written");
+        let root = dir.path().to_path_buf();
+        let mut editor = None;
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let entity =
+                cx.new(|cx| TypeEditor::open(path.clone(), Some(root.clone()), window, cx));
+            editor = Some(entity.clone());
+            ui::Root::new(entity.into(), window, cx)
+        });
+        let editor = editor.expect("opened");
+        cx.run_until_parked();
+        editor.update(cx, |editor, cx| editor.hand_over(undo, cx));
+        (dir, editor, cx)
+    }
+
+    /// Replace the open copy as a tool does, with the field renamed to `name`.
+    fn replace(
+        undo: &UndoService,
+        path: &Path,
+        name: &str,
+        cx: &mut gpui::VisualTestContext,
+    ) -> Result<(), String> {
+        let open = undo.contents(&DocumentId::for_path(path));
+        let [open] = open.as_slice() else {
+            panic!("the editor is handed over once, not {} times", open.len());
+        };
+        gpui::TestAppContext::update(cx, |cx| {
+            let state = open.state(cx)?;
+            assert!(state.cannot_undo);
+            let mut asset: serde_json::Value =
+                serde_json::from_str(&state.text).expect("the form's JSON");
+            asset["fields"][0]["name"] = name.into();
+            open.replace(&state.text, &asset.to_string(), cx)
+        })
+    }
+
+    fn first_name(editor: &Entity<TypeEditor>, cx: &mut gpui::VisualTestContext) -> String {
+        editor.read_with(cx, |editor, cx| {
+            editor.rows[0].name.read(cx).value().to_string()
+        })
+    }
+
+    #[gpui::test]
+    fn a_replacement_during_a_save_stays_unsaved(cx: &mut gpui::TestAppContext) {
+        let undo = UndoService::default();
+        let (dir, editor, cx) = open_item(&undo, cx);
+        let path = dir.path().join("item.struct.json");
+        replace(&undo, &path, "first", cx).expect("replaced");
+        editor.update(cx, |editor, cx| editor.save(cx));
+        replace(&undo, &path, "second", cx).expect("replaced during the save");
+        cx.run_until_parked();
+        ui_common::document_io::wait_for_writes();
+        cx.run_until_parked();
+
+        assert!(editor.read_with(cx, |editor, _| editor.dirty));
+        assert_eq!(first_name(&editor, cx), "second");
+    }
+
+    #[gpui::test]
+    fn a_replacement_does_not_take_the_persons_unsaved_edits(cx: &mut gpui::TestAppContext) {
+        let undo = UndoService::default();
+        let (dir, editor, cx) = open_item(&undo, cx);
+        let path = dir.path().join("item.struct.json");
+        editor.update(cx, |editor, cx| editor.changed(cx));
+
+        let why = replace(&undo, &path, "lost", cx).expect_err("refused");
+        assert!(why.contains("unsaved"), "{why}");
+        assert_eq!(first_name(&editor, cx), "count");
     }
 }

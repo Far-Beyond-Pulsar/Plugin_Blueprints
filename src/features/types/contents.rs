@@ -10,8 +10,7 @@ use ui_types_common::{EnumAsset, EnumVariant, StructAsset, StructField, Visibili
 use blueprint_compiler::user_types::UserTypes;
 
 use super::check::{
-    assign_numbers, check_enum, check_struct, next_free, numbered, NEXT_SLOT, NEXT_VALUE,
-    SCHEMA_VERSION,
+    assign_numbers, check_enum, check_struct, next_free, NEXT_SLOT, NEXT_VALUE, SCHEMA_VERSION,
 };
 use super::{load_types_except, name_from_file, parse_asset, TypeAssets};
 
@@ -27,10 +26,6 @@ const TOP_KEYS: [&str; 7] = [
 const FIELD_KEYS: [&str; 6] = ["name", "type", "visibility", "doc", "default", "slot"];
 const TYPE_KEYS: [&str; 4] = ["kind", "name", "path", "alias"];
 const VARIANT_KEYS: [&str; 4] = ["name", "value", "payload", "doc"];
-
-/// What an answer says about taking a change back in the editor.
-const NO_UNDO: &str = "the struct and enum editor has no undo: if the file is open there, the \
-     change is not saved, and only closing the tab without saving takes it back";
 
 /// Register both types. `origin` is the plugin's.
 pub(crate) fn registrations(origin: &'static str) -> [AssetContentRegistration; 2] {
@@ -66,8 +61,7 @@ fn describe_struct() -> String {
   "default": optional; text or a JSON value that fits the type. For another struct, a JSON object of its fields.
   "slot": the field's place in saved values. Keep it. Leave it out for a new field, which gets the next free number. To rename a field, give it the old field's slot. A removed field's slot is not used again.
 "meta": keep it as it is.
-Removing or renaming a field is allowed: classes with wires on it no longer compile until the wires are removed or made again.
-{NO_UNDO}."#
+Removing or renaming a field is allowed: classes with wires on it no longer compile until the wires are removed or made again."#
     )
 }
 
@@ -83,8 +77,7 @@ fn describe_enum() -> String {
   "value": the number scripts and saved values hold. Keep it. Leave it out for a new variant, which gets the next free number. To rename a variant, give it the old variant's number. A removed variant's number is not used again.
   Variants carry no data.
 "meta": keep it as it is.
-Removing or renaming a variant is allowed: classes that use it may no longer compile.
-{NO_UNDO}."#
+Removing or renaming a variant is allowed: classes that use it may no longer compile."#
     )
 }
 
@@ -212,6 +205,50 @@ fn meta_of(
         meta.insert(counter.to_owned(), json!(next));
     }
     Ok(Value::Object(meta))
+}
+
+/// The file's entries as (name, number) and the first number it never used,
+/// read from its JSON as it is: a file with a mistake elsewhere keeps the
+/// numbers its saved values use. A file written by hand may leave numbers out,
+/// and then the position counts.
+fn old_numbers(
+    check: &AssetCheck<'_>,
+    old: Option<&Map<String, Value>>,
+    list: &str,
+    key: &str,
+    counter: &str,
+) -> Result<(Vec<(String, i64)>, i64), String> {
+    let unknown = |what: String| {
+        format!(
+            "{what}, so the numbers its saved values use are not known: repair the file by hand"
+        )
+    };
+    let Some(old) = old else {
+        return if check.current.trim().is_empty() {
+            Ok((Vec::new(), 0))
+        } else {
+            Err(unknown("the file is not a JSON object".to_owned()))
+        };
+    };
+    let entries = match old.get(list) {
+        None => &[][..],
+        Some(Value::Array(entries)) => entries,
+        Some(_) => return Err(unknown(format!("the file's `{list}` is not a list"))),
+    };
+    let mut out = Vec::with_capacity(entries.len());
+    for (at, entry) in entries.iter().enumerate() {
+        let number = match entry.get(key) {
+            None | Some(Value::Null) => at as i64,
+            Some(given) => given
+                .as_i64()
+                .ok_or_else(|| unknown(format!("the file's {list}[{at}].{key} is not a number")))?,
+        };
+        let name = entry.get("name").and_then(Value::as_str);
+        out.push((name.unwrap_or_default().to_owned(), number));
+    }
+    let meta = old.get("meta").cloned().unwrap_or_default();
+    let next = next_free(out.iter().map(|(_, n)| *n), &meta, counter);
+    Ok((out, next))
 }
 
 /// The entries of `new[list]`, each kept whole and read as a `T`.
@@ -343,15 +380,7 @@ fn check_struct_contents(check: &AssetCheck<'_>) -> Result<AssetChecked, String>
     )?;
     let fields: Vec<StructField> = entries(&mut new, old.as_ref(), "fields", "slot", &FIELD_KEYS)?;
 
-    let old_fields = before.as_ref().map_or_else(Vec::new, |b| {
-        numbered(
-            b.fields
-                .iter()
-                .map(|f| (f.name.as_str(), f.slot.map(i64::from))),
-        )
-    });
-    let old_meta = before.as_ref().map_or(Value::Null, |b| b.meta.clone());
-    let next = next_free(old_fields.iter().map(|(_, n)| *n), &old_meta, NEXT_SLOT);
+    let (old_fields, next) = old_numbers(check, old.as_ref(), "fields", "slot", NEXT_SLOT)?;
     let given: Vec<_> = fields
         .iter()
         .map(|f| (f.name.clone(), f.slot.map(i64::from)))
@@ -386,7 +415,6 @@ fn check_struct_contents(check: &AssetCheck<'_>) -> Result<AssetChecked, String>
         (was, &[]),
         (std::slice::from_ref(&asset), &[]),
     ));
-    warnings.push(NO_UNDO.to_owned());
     Ok(AssetChecked {
         text: pretty(new)?,
         warnings,
@@ -410,11 +438,7 @@ fn check_enum_contents(check: &AssetCheck<'_>) -> Result<AssetChecked, String> {
     let variants: Vec<EnumVariant> =
         entries(&mut new, old.as_ref(), "variants", "value", &VARIANT_KEYS)?;
 
-    let old_variants = before.as_ref().map_or_else(Vec::new, |b| {
-        numbered(b.variants.iter().map(|v| (v.name.as_str(), v.value)))
-    });
-    let old_meta = before.as_ref().map_or(Value::Null, |b| b.meta.clone());
-    let next = next_free(old_variants.iter().map(|(_, n)| *n), &old_meta, NEXT_VALUE);
+    let (old_variants, next) = old_numbers(check, old.as_ref(), "variants", "value", NEXT_VALUE)?;
     let given: Vec<_> = variants.iter().map(|v| (v.name.clone(), v.value)).collect();
     let (numbers, next) = assign_numbers(&old_variants, &given, next, "variants", "value")
         .map_err(|refusal| refusal.to_string())?;
@@ -446,7 +470,6 @@ fn check_enum_contents(check: &AssetCheck<'_>) -> Result<AssetChecked, String> {
         (&[], was),
         (&[], std::slice::from_ref(&asset)),
     ));
-    warnings.push(NO_UNDO.to_owned());
     Ok(AssetChecked {
         text: pretty(new)?,
         warnings,

@@ -96,7 +96,9 @@ fn fields_keep_their_numbers_and_a_new_one_gets_the_next() {
         let fields = new["fields"].as_array_mut().expect("fields");
         // `count` goes, `label` moves up, without its number, and one is new.
         fields.remove(0);
-        fields[0].as_object_mut().expect("a field").remove("slot");
+        let label = fields[0].as_object_mut().expect("a field");
+        label.remove("slot");
+        label.remove("note");
         fields.insert(
             0,
             json!({"name": "weight", "type": {"kind": "Primitive", "name": "f64"}}),
@@ -108,7 +110,6 @@ fn fields_keep_their_numbers_and_a_new_one_gets_the_next() {
     // What this build does not know stays.
     assert_eq!(value["fields"][1]["note"], "kept");
     assert!(warnings.iter().any(|w| w.contains("`count` is removed")));
-    assert!(warnings.iter().any(|w| w.contains("no undo")));
 }
 
 #[test]
@@ -188,4 +189,36 @@ fn variants_keep_their_numbers() {
         mood(|new| new["variants"][1]["value"] = json!(0)),
         "variants[1].value",
     );
+}
+
+#[test]
+fn a_broken_file_is_repaired_without_renumbering() {
+    let dir = project();
+    let broken = ITEM.replace(r#""name": "i64""#, r#""name": 64"#);
+    assert_ne!(broken, ITEM);
+    let mut new: Value = serde_json::from_str(ITEM).expect("JSON");
+    new["fields"]
+        .as_array_mut()
+        .expect("fields")
+        .push(json!({"name": "weight", "type": {"kind": "Primitive", "name": "f64"}}));
+    let checked = run(
+        dir.path(),
+        "item.struct.json",
+        &broken,
+        &new,
+        check_struct_contents,
+    )
+    .expect("repaired");
+    let written: Value = serde_json::from_str(&checked.text).expect("JSON");
+    assert_eq!(written["fields"][1]["slot"], 1);
+    assert_eq!(written["fields"][2]["slot"], 2);
+
+    let unreadable = run(
+        dir.path(),
+        "item.struct.json",
+        "{ not json",
+        &new,
+        check_struct_contents,
+    );
+    assert!(unreadable.is_err());
 }

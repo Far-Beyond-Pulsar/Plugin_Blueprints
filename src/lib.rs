@@ -198,9 +198,14 @@ impl EditorPluginEditor for BlueprintEditorPlugin {
                 self.create_blueprint_editor(file_path, &settings.services().undo, window, cx)
             },
         );
-        registry.register_fn(
+        registry.register_fn_with_settings(
             EditorId::new(features::types::EDITOR_ID),
-            |file_path, window, cx| Ok(features::types::open_editor(file_path, None, None, window, cx)),
+            |file_path, settings, window, cx| {
+                let undo = Some(&settings.services().undo);
+                Ok(features::types::open_editor(
+                    file_path, None, undo, window, cx,
+                ))
+            },
         );
     }
 }
