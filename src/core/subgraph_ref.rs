@@ -45,10 +45,9 @@ impl SubGraphReference {
                 // definitions. Keep reading those as legacy references too.
                 (rest, None)
             }
-        } else if let Some(id) = definition_id.strip_prefix(LEGACY_PREFIX) {
-            (id, None)
         } else {
-            return None;
+            let id = definition_id.strip_prefix(LEGACY_PREFIX)?;
+            (id, None)
         };
 
         if id.is_empty() {

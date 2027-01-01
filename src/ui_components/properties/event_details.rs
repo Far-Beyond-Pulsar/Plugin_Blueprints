@@ -67,7 +67,7 @@ impl PropertiesRenderer {
                 el.child(Self::render_card(
                     [
                         Self::render_section_header(
-                            &rust_i18n::t!("Blueprint.Properties.ReturnType").to_string(),
+                            rust_i18n::t!("Blueprint.Properties.ReturnType").as_ref(),
                             IconName::ArrowRight,
                             cx,
                         )
@@ -88,7 +88,7 @@ impl PropertiesRenderer {
             .child(Self::render_card(
                 [
                     Self::render_section_header(
-                        &rust_i18n::t!("Blueprint.Properties.EventInfo").to_string(),
+                        rust_i18n::t!("Blueprint.Properties.EventInfo").as_ref(),
                         IconName::Info,
                         cx,
                     )
@@ -195,7 +195,7 @@ impl PropertiesRenderer {
         Self::render_card(
             [
                 Self::render_section_header(
-                    &rust_i18n::t!("Blueprint.Properties.Fields").to_string(),
+                    rust_i18n::t!("Blueprint.Properties.Fields").as_ref(),
                     IconName::List,
                     cx,
                 )

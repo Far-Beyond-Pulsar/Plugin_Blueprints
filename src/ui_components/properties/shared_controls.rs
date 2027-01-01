@@ -191,7 +191,7 @@ impl PropertiesRenderer {
     }
 
     pub(super) fn render_pin_row<T>(pin: &PinView, cx: &mut Context<T>) -> impl IntoElement {
-        let badge_color: gpui::Hsla = rgba_to_hsla(pin.data_type.display_color()).into();
+        let badge_color: gpui::Hsla = rgba_to_hsla(pin.data_type.display_color());
 
         let type_label = if pin.data_type.is_execution() {
             rust_i18n::t!("Blueprint.Properties.Execution").to_string()

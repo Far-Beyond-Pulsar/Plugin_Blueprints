@@ -426,9 +426,7 @@ impl BlueprintEditorPanel {
         };
 
         let item_sizes = std::rc::Rc::new(
-            std::iter::repeat(size(px(0.0), px(36.0)))
-                .take(filtered.len())
-                .collect::<Vec<_>>(),
+            std::iter::repeat_n(size(px(0.0), px(36.0)), filtered.len()).collect::<Vec<_>>(),
         );
 
         let panel_entity = cx.entity().clone();

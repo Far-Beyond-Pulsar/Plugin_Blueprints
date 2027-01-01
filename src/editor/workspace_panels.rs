@@ -328,7 +328,7 @@ impl Render for PrefabHierarchyPanel {
             div()
                 .size_full()
                 .bg(cx.theme().sidebar)
-                .child(editor.update(cx, |editor, cx| PrefabHierarchyRenderer::render(editor, cx)))
+                .child(editor.update(cx, PrefabHierarchyRenderer::render))
         } else {
             div().child(rust_i18n::t!("Blueprint.Panel.EditorUnavailable").to_string())
         }

@@ -59,7 +59,7 @@ impl PinDataType {
         if self.type_name.len() == 1 && self.type_name.chars().next().unwrap().is_uppercase() {
             return true;
         }
-        self.runtime_type().map_or(false, |info| info.is_wildcard())
+        self.runtime_type().is_some_and(|info| info.is_wildcard())
     }
 
     /// Resolve to the canonical reflection type info, if registered.

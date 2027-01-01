@@ -545,7 +545,7 @@ impl PropertiesRenderer {
             .child(Self::render_card(
                 [
                     Self::render_section_header(
-                        &rust_i18n::t!("Blueprint.Properties.VariableInfo").to_string(),
+                        rust_i18n::t!("Blueprint.Properties.VariableInfo").as_ref(),
                         IconName::Info,
                         cx,
                     )
@@ -557,7 +557,7 @@ impl PropertiesRenderer {
                         .p_3()
                         .gap_2p5()
                         .child(Self::render_info_row(
-                            &rust_i18n::t!("Blueprint.Common.Type").to_string(),
+                            rust_i18n::t!("Blueprint.Common.Type").as_ref(),
                             &var.var_type,
                             cx,
                         ))
@@ -592,7 +592,7 @@ impl PropertiesRenderer {
             fields.push(PropDesc::graph_field(
                 "parameters",
                 rust_i18n::t!("Blueprint.Properties.EventParameters").to_string(),
-                &rust_i18n::t!("Blueprint.Common.Event").to_string(),
+                rust_i18n::t!("Blueprint.Common.Event").as_ref(),
                 0,
                 false,
             ));
@@ -601,7 +601,7 @@ impl PropertiesRenderer {
             PropDesc::graph_field(
                 &pin.id,
                 Self::format_property_name(&pin.name),
-                &rust_i18n::t!("Blueprint.Common.Inputs").to_string(),
+                rust_i18n::t!("Blueprint.Common.Inputs").as_ref(),
                 1,
                 false,
             )
@@ -610,7 +610,7 @@ impl PropertiesRenderer {
             PropDesc::graph_field(
                 &pin.id,
                 Self::format_property_name(&pin.name),
-                &rust_i18n::t!("Blueprint.Common.Outputs").to_string(),
+                rust_i18n::t!("Blueprint.Common.Outputs").as_ref(),
                 2,
                 true,
             )
@@ -625,7 +625,7 @@ impl PropertiesRenderer {
             PropDesc::graph_field(
                 key,
                 Self::format_property_name(key),
-                &rust_i18n::t!("Blueprint.Panel.Properties").to_string(),
+                rust_i18n::t!("Blueprint.Panel.Properties").as_ref(),
                 3,
                 false,
             )
@@ -755,7 +755,7 @@ impl PropertiesRenderer {
         Self::render_card(
             [
                 Self::render_section_header(
-                    &rust_i18n::t!("Blueprint.Properties.ZipTie").to_string(),
+                    rust_i18n::t!("Blueprint.Properties.ZipTie").as_ref(),
                     IconName::Link,
                     cx,
                 )
@@ -782,12 +782,12 @@ impl PropertiesRenderer {
                             .child(div().w_full().child(input)),
                     )
                     .child(Self::render_info_row(
-                        &rust_i18n::t!("Blueprint.Properties.ClampedWires").to_string(),
+                        rust_i18n::t!("Blueprint.Properties.ClampedWires").as_ref(),
                         &wire_count.to_string(),
                         cx,
                     ))
                     .child(Self::render_info_row(
-                        &rust_i18n::t!("Blueprint.Common.Position").to_string(),
+                        rust_i18n::t!("Blueprint.Common.Position").as_ref(),
                         &format!("({:.1}, {:.1})", position.0, position.1),
                         cx,
                     ))
@@ -871,7 +871,7 @@ impl PropertiesRenderer {
             // Comment Properties card
             .child(Self::render_card(
                 [
-                    Self::render_section_header(&rust_i18n::t!("Blueprint.Properties.CommentProperties").to_string(), IconName::Settings, cx)
+                    Self::render_section_header(rust_i18n::t!("Blueprint.Properties.CommentProperties").as_ref(), IconName::Settings, cx)
                         .px_3()
                         .pt_3()
                         .into_any_element(),
@@ -953,7 +953,7 @@ impl PropertiesRenderer {
             // Comment Info card
             .child(Self::render_card(
                 [
-                    Self::render_section_header(&rust_i18n::t!("Blueprint.Properties.CommentInfo").to_string(), IconName::Info, cx)
+                    Self::render_section_header(rust_i18n::t!("Blueprint.Properties.CommentInfo").as_ref(), IconName::Info, cx)
                         .px_3()
                         .pt_3()
                         .into_any_element(),
@@ -961,19 +961,19 @@ impl PropertiesRenderer {
                         .w_full()
                         .p_3()
                         .gap_2p5()
-                        .child(Self::render_info_row(&rust_i18n::t!("Blueprint.Properties.CommentId").to_string(), &comment.id, cx))
+                        .child(Self::render_info_row(rust_i18n::t!("Blueprint.Properties.CommentId").as_ref(), &comment.id, cx))
                         .child(Self::render_info_row(
-                            &rust_i18n::t!("Blueprint.Common.Position").to_string(),
+                            rust_i18n::t!("Blueprint.Common.Position").as_ref(),
                             &format!("({:.0}, {:.0})", comment.position.x, comment.position.y),
                             cx,
                         ))
                         .child(Self::render_info_row(
-                            &rust_i18n::t!("Blueprint.Common.Size").to_string(),
+                            rust_i18n::t!("Blueprint.Common.Size").as_ref(),
                             &format!("{:.0} × {:.0} px", comment.size.width, comment.size.height),
                             cx,
                         ))
                         .child(Self::render_info_row(
-                            &rust_i18n::t!("Blueprint.Properties.ContainedNodes").to_string(),
+                            rust_i18n::t!("Blueprint.Properties.ContainedNodes").as_ref(),
                             &comment.contained_node_ids.len().to_string(),
                             cx,
                         ))
