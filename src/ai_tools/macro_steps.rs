@@ -9,13 +9,13 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use anyhow::{anyhow, Result};
-use gpui::{Context, Window};
-use graphy::{Connection, GraphDescription};
+use gpui::{AppContext as _, Context, Window};
+use graphy::{Connection, ConnectionType, GraphDescription};
 use graphy_blueprint::{SubGraphInterface, SubGraphKind, SubGraphPin};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::class_steps::MAX_STEPS;
+use super::class_steps::{listed, MAX_STEPS};
 use super::{ask, live_route, LiveCanvas, LiveJob};
 use crate::core::subgraph_ref::SubGraphReference;
 use crate::core::types::NodeType;
@@ -228,6 +228,8 @@ struct Definition {
     /// The id and name of each pin.
     inputs: Vec<(String, String)>,
     outputs: Vec<(String, String)>,
+    /// The type of each pin, by its id.
+    pin_types: HashMap<String, String>,
 }
 
 /// The class as the steps are checked on it.
@@ -235,6 +237,8 @@ struct Plan {
     definitions: Vec<Definition>,
     /// The id and name of each macro of a library: read only.
     libraries: Vec<(String, String)>,
+    /// The types a pin can have besides `execution`: the variable menu's.
+    types: Vec<String>,
     /// Every graph of the class; the main graph has no id.
     graphs: HashMap<Option<String>, GraphDescription>,
 }
@@ -271,6 +275,13 @@ impl Plan {
                 kind: s.kind,
                 inputs: pins(&s.interface.inputs),
                 outputs: pins(&s.interface.outputs),
+                pin_types: s
+                    .interface
+                    .inputs
+                    .iter()
+                    .chain(&s.interface.outputs)
+                    .map(|p| (p.id.clone(), p.data_type.to_string()))
+                    .collect(),
             })
             .collect();
         let libraries = panel
@@ -283,6 +294,7 @@ impl Plan {
         Self {
             definitions,
             libraries,
+            types: panel.variable_types(),
             graphs: panel.class_graphs(cx).into_iter().collect(),
         }
     }
@@ -360,9 +372,29 @@ impl Plan {
             .transpose()
     }
 
+    fn pin_type(&self, text: &str) -> Result<String, String> {
+        let pin_type = valid("pin type", text)?;
+        if pin_type == "execution" || self.types.contains(&pin_type) {
+            return Ok(pin_type);
+        }
+        Err(format!(
+            "there is no pin type `{pin_type}`. `execution` makes a flow pin; the others \
+             (blueprint_inspect lists all): {}.",
+            listed(&self.types)
+        ))
+    }
+
     /// The ids of the macros and collapsed nodes that graph `id` calls.
     fn calls(&self, id: &str) -> Vec<String> {
-        let Some(graph) = self.graphs.get(&Some(id.to_owned())) else {
+        self.calls_in(&Some(id.to_owned()))
+    }
+
+    fn main_calls(&self) -> Vec<String> {
+        self.calls_in(&None)
+    }
+
+    fn calls_in(&self, id: &Option<String>) -> Vec<String> {
+        let Some(graph) = self.graphs.get(id) else {
             return Vec::new();
         };
         graph
@@ -379,6 +411,11 @@ impl Plan {
             Step::RenameMacro(step) => {
                 let at = self.find_macro(&step.graph)?;
                 let name = self.free_name(&step.name, Some(at))?;
+                if self.definitions[at].name == name {
+                    return Err(format!(
+                        "the macro is already named `{name}`: there is nothing to change."
+                    ));
+                }
                 self.definitions[at].name.clone_from(&name);
                 Ok(Action::Rename {
                     id: self.definitions[at].id.clone(),
@@ -393,11 +430,14 @@ impl Plan {
             }
             Step::AddMacroPin(step) => {
                 let at = self.find_macro(&step.graph)?;
+                let pin_type = self.pin_type(&step.pin_type)?;
                 let pins = self.pins(at, step.side);
                 let name = free_pin_name(pins, &step.name, "")?;
-                let pin_type = valid("pin type", &step.pin_type)?;
                 let id = uuid::Uuid::new_v4().to_string();
                 pins.push((id.clone(), name.clone()));
+                self.definitions[at]
+                    .pin_types
+                    .insert(id.clone(), pin_type.clone());
                 Ok(self.pin_action(
                     at,
                     step.side,
@@ -409,8 +449,30 @@ impl Plan {
                 if step.name.is_none() && step.pin_type.is_none() {
                     return Err("nothing to set: give name or type.".into());
                 }
-                let pin_type = step.pin_type.map(|t| valid("pin type", &t)).transpose()?;
+                let pin_type = step.pin_type.map(|t| self.pin_type(&t)).transpose()?;
                 let found = self.pin(at, step.side, &step.pin)?;
+                let old_type = self.definitions[at].pin_types.get(&found).cloned();
+                let old_name = self
+                    .pins(at, step.side)
+                    .iter()
+                    .find(|(id, _)| *id == found)
+                    .map(|(_, name)| name.clone());
+                let shown = |t: &str| graphy_blueprint::DataType::from_type_str(t).to_string();
+                let same_name = step.name.as_deref().map(str::trim);
+                let same_name = same_name.is_none_or(|n| Some(n) == old_name.as_deref());
+                let same_type = pin_type.as_deref().map(shown);
+                let same_type = same_type.is_none_or(|t| Some(t) == old_type);
+                if same_name && same_type {
+                    return Err(format!(
+                        "the pin `{}` already is so: there is nothing to change.",
+                        step.pin
+                    ));
+                }
+                if let Some(pin_type) = &pin_type {
+                    self.definitions[at]
+                        .pin_types
+                        .insert(found.clone(), shown(pin_type));
+                }
                 let pins = self.pins(at, step.side);
                 let name = match step.name {
                     Some(name) => {
@@ -509,14 +571,21 @@ impl Plan {
         {
             for pin in new {
                 let pin_name = free_pin_name(&named[side], &pin.name, "")?;
-                let pin_type = valid("pin type", &pin.pin_type)?;
+                let pin_type = self.pin_type(&pin.pin_type)?;
                 let pin_id = uuid::Uuid::new_v4().to_string();
                 named[side].push((pin_id.clone(), pin_name.clone()));
                 pins.push(new_macro_pin(pin_id, pin_name, &pin_type));
             }
         }
         let [inputs, outputs] = named;
+        let pin_types = interface
+            .inputs
+            .iter()
+            .chain(&interface.outputs)
+            .map(|p| (p.id.clone(), p.data_type.to_string()))
+            .collect();
         self.definitions.push(Definition {
+            pin_types,
             id: id.clone(),
             name: name.clone(),
             kind: SubGraphKind::Macro,
@@ -557,22 +626,25 @@ impl Plan {
                 ));
             }
         }
-        // The editor gives up on a wire that names a pin its node lacks.
-        let has_pin = |node: &str, pin: &str, output: bool| {
+        // The editor refuses a wire that names a pin its node lacks, or that
+        // is not of its pins' kind.
+        let fits = |node: &str, pin: &str, output: bool, exec: bool| {
             graph.nodes.get(node).is_some_and(|n| {
                 let pins = if output { &n.outputs } else { &n.inputs };
-                pins.iter().any(|p| p.id == pin)
+                pins.iter()
+                    .any(|p| p.id == pin && p.data_type().is_execution() == exec)
             })
         };
         let inside = |node: &String| nodes.contains(node);
         if let Some(wire) = graph.connections.iter().find(|c| {
+            let exec = c.connection_type == ConnectionType::Execution;
             inside(&c.source_node) != inside(&c.target_node)
-                && !(has_pin(&c.source_node, &c.source_pin, true)
-                    && has_pin(&c.target_node, &c.target_pin, false))
+                && !(fits(&c.source_node, &c.source_pin, true, exec)
+                    && fits(&c.target_node, &c.target_pin, false, exec))
         }) {
             return Err(format!(
-                "these nodes cannot be collapsed: a wire from `{}` to `{}` ends at a pin that \
-                 is not there.",
+                "these nodes cannot be collapsed: the wire from `{}` to `{}` does not fit its \
+                 pins.",
                 wire.source_node, wire.target_node
             ));
         }
@@ -593,6 +665,7 @@ impl Plan {
             kind: SubGraphKind::Collapsed,
             inputs: Vec::new(),
             outputs: Vec::new(),
+            pin_types: HashMap::new(),
         });
         self.graphs.insert(Some(new_id.clone()), inner);
         Ok(Action::Collapse {
@@ -634,13 +707,47 @@ impl Plan {
                 }
             }
         }
-        if let Some(graph) = self.graphs.get_mut(&graph_id) {
-            graph.nodes.remove(&step.node);
-        }
+        self.take_out(&graph_id, &step.node, &collapsed);
         Ok(Action::Expand {
             graph: graph_id,
             node: step.node,
         })
+    }
+
+    /// Open up the call `node` of `collapsed` in the plan: its nodes move to
+    /// the graph it was in, and a collapsed graph with no other call goes.
+    fn take_out(&mut self, graph_id: &Option<String>, node: &str, collapsed: &str) {
+        let body = self.graphs.get(&Some(collapsed.to_owned())).cloned();
+        let Some(graph) = self.graphs.get_mut(graph_id) else {
+            return;
+        };
+        graph.nodes.remove(node);
+        graph
+            .connections
+            .retain(|c| c.source_node != node && c.target_node != node);
+        for inner in body.iter().flat_map(|body| body.nodes.values()) {
+            if !matches!(
+                NodeType::of(&inner.node_type),
+                NodeType::MacroEntry | NodeType::MacroExit
+            ) {
+                let mut inner = inner.clone();
+                // The editor gives what comes out new ids.
+                inner.id = uuid::Uuid::new_v4().to_string();
+                graph.add_node(inner);
+            }
+        }
+        let called = self.graphs.keys().any(|id| {
+            id.as_deref() != Some(collapsed)
+                && id
+                    .as_deref()
+                    .map_or_else(|| self.main_calls(), |id| self.calls(id))
+                    .iter()
+                    .any(|c| c == collapsed)
+        });
+        if !called {
+            self.definitions.retain(|d| d.id != collapsed);
+            self.graphs.remove(&Some(collapsed.to_owned()));
+        }
     }
 }
 
@@ -722,6 +829,13 @@ pub(super) fn run(steps: &[Value]) -> Result<Value> {
         if let Some(error) = &panel.load_error {
             return Err(format!("The class could not be loaded: {error}."));
         }
+        if panel
+            .current_class_path
+            .as_deref()
+            .is_some_and(plugin_editor_api::read_only::is_read_only_path)
+        {
+            return Err("This class is read only.".to_owned());
+        }
         if panel.main_canvas().is_none() {
             return Err(
                 "The Blueprint graph has not drawn yet: bring the tab to the front, \
@@ -738,10 +852,24 @@ pub(super) fn run(steps: &[Value]) -> Result<Value> {
         let outcome = Outcome::default();
         let filled = outcome.clone();
         let result = in_editor(&route, move |panel, window, cx| {
-            perform(panel, action, filled, window, cx)
+            perform(panel, action, filled, window, cx)?;
+            // The tabs opened for the step, which the request's end forgets.
+            Ok(panel.tool_tabs.clone())
         })
         // A second request: what the first deferred is done by now.
-        .and_then(|()| in_editor(&route, move |_, _, _| Ok(outcome)))
+        .and_then(|opened| {
+            in_editor(&route, move |panel, window, cx| {
+                let done = matches!(
+                    *outcome.lock().unwrap_or_else(|e| e.into_inner()),
+                    Some(Ok(_))
+                );
+                if !done {
+                    panel.tool_tabs = opened;
+                    panel.end_tool_call(true, window, cx);
+                }
+                Ok(outcome)
+            })
+        })
         .and_then(|outcome| {
             let result = outcome.lock().unwrap_or_else(|e| e.into_inner()).take();
             result
@@ -948,6 +1076,7 @@ mod tests {
             kind,
             inputs: vec![("p".into(), "speed".into())],
             outputs: Vec::new(),
+            pin_types: HashMap::from([("p".into(), "f32".into())]),
         }
     }
 
@@ -965,6 +1094,7 @@ mod tests {
                 definition("c", "Collapsed 1", SubGraphKind::Collapsed),
             ],
             libraries: vec![("lib".into(), "Wait".into())],
+            types: vec!["f32".into(), "bool".into()],
             graphs: HashMap::from([
                 (None, main),
                 (Some("m".into()), GraphDescription::new("m")),
@@ -988,6 +1118,18 @@ mod tests {
                 "library",
             ),
             (json!({ "delete_macro": { "graph": "c" } }), "not a macro"),
+            (
+                json!({ "rename_macro": { "graph": "m", "name": "Flash" } }),
+                "nothing to change",
+            ),
+            (
+                json!({ "set_macro_pin": { "graph": "m", "side": "input", "pin": "p", "type": "f32" } }),
+                "nothing to change",
+            ),
+            (
+                json!({ "add_macro_pin": { "graph": "m", "side": "input", "name": "x", "type": "flaot" } }),
+                "no pin type",
+            ),
             (json!({ "delete_macro": { "graph": "nothing" } }), "`m`"),
             (
                 json!({ "add_macro_pin": { "graph": "m", "side": "input", "name": "speed", "type": "f32" } }),
@@ -1037,6 +1179,21 @@ mod tests {
             { "rename_macro": { "graph": "m", "name": "x" } },
         ]);
         assert!(check(steps).unwrap_err().starts_with("Step 2: "));
+    }
+
+    #[test]
+    fn an_expanded_graph_with_no_other_call_is_gone_for_later_steps() {
+        let mut class = class();
+        if let Some(main) = class.graphs.get_mut(&None) {
+            main.add_node(call("n", "c"));
+        }
+        let steps = read(&[
+            json!({ "expand_node": { "node": "n" } }),
+            json!({ "collapse_nodes": { "nodes": ["x"], "graph": "c" } }),
+        ])
+        .unwrap();
+        let error = plan(&mut class, steps).unwrap_err();
+        assert!(error.starts_with("Step 2: no macro"), "{error}");
     }
 
     #[test]

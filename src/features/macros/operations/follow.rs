@@ -2,8 +2,9 @@
 //! Entry and Exit, and each call of it, also in graphs that have no tab.
 
 use super::*;
+use crate::core::types::PinDataType;
 use crate::features::undo::class::GraphStep;
-use graphy::{ChangeSet, Connection};
+use graphy::{ChangeSet, Connection, ConnectionType};
 use graphy_blueprint::{SubGraph, SubGraphKind};
 
 /// What brings `graph` in line with the pins of `macro_def`: the calls of it,
@@ -20,10 +21,54 @@ pub(crate) fn pin_follow_commands(
         Vec::new()
     };
     commands.extend(instance_sync_commands(graph, macro_def, subgraphs));
+    commands.extend(misfit_commands(graph, &commands));
     commands
 }
 
-/// The wires of `graph` that end at a pin `commands` take away.
+/// Disconnects the wires that `commands` leave on a pin whose new type they no
+/// longer fit.
+fn misfit_commands(graph: &GraphDescription, commands: &[GraphCommand]) -> Vec<GraphCommand> {
+    let mut after = graph.clone();
+    for command in commands {
+        let _ = command.apply(&mut after);
+    }
+    let pin_type = |graph: &GraphDescription, node: &str, pin: &str, output: bool| {
+        let node = graph.nodes.get(node)?;
+        let pins = if output { &node.outputs } else { &node.inputs };
+        let pin = pins.iter().find(|p| p.id == pin)?;
+        Some(pin.data_type().clone())
+    };
+    after
+        .connections
+        .iter()
+        .filter(|c| {
+            let ends = [
+                (&c.source_node, &c.source_pin, true),
+                (&c.target_node, &c.target_pin, false),
+            ];
+            let changed = ends.iter().any(|(node, pin, output)| {
+                pin_type(graph, node, pin, *output) != pin_type(&after, node, pin, *output)
+            });
+            let (Some(from), Some(to)) = (
+                pin_type(&after, &c.source_node, &c.source_pin, true),
+                pin_type(&after, &c.target_node, &c.target_pin, false),
+            ) else {
+                return false;
+            };
+            let exec = c.connection_type == ConnectionType::Execution;
+            let of = |t: &DataType| PinDataType::from_type_str(type_string(t));
+            changed
+                && (from.is_execution() != exec
+                    || to.is_execution() != exec
+                    || !of(&from).is_compatible_with(&of(&to)))
+        })
+        .cloned()
+        .map(GraphCommand::Disconnect)
+        .collect()
+}
+
+/// The wires of `graph` that `commands` remove: those at a pin they take away,
+/// and those they disconnect.
 pub(crate) fn wires_dropped(
     graph: &GraphDescription,
     commands: &[GraphCommand],
@@ -41,27 +86,32 @@ pub(crate) fn wires_dropped(
             _ => false,
         })
     };
+    let disconnected = |wire: &Connection| {
+        commands.iter().any(|command| match command {
+            GraphCommand::Disconnect(c) => {
+                c.source_node == wire.source_node
+                    && c.source_pin == wire.source_pin
+                    && c.target_node == wire.target_node
+                    && c.target_pin == wire.target_pin
+            }
+            _ => false,
+        })
+    };
     graph
         .connections
         .iter()
         .filter(|c| {
-            gone(&c.source_node, &c.source_pin, true) || gone(&c.target_node, &c.target_pin, false)
+            gone(&c.source_node, &c.source_pin, true)
+                || gone(&c.target_node, &c.target_pin, false)
+                || disconnected(c)
         })
         .cloned()
         .collect()
 }
 
-/// The graph of a definition as a canvas would hold it, without bringing its
-/// pins up to date.
-fn stored_doc(definition: &SubGraph) -> TabDoc {
-    let mut doc = BlueprintEditorPanel::tab_doc_from_authored(&definition.graph);
-    normalize_subgraph_boundary(&mut doc.graph, "macro_entry");
-    normalize_subgraph_boundary(&mut doc.graph, "macro_exit");
-    doc
-}
-
 impl BlueprintEditorPanel {
-    fn has_tab(&self, id: &str) -> bool {
+    /// Whether the macro or collapsed node `id` has an open tab.
+    pub(crate) fn has_tab(&self, id: &str) -> bool {
         self.open_tabs
             .iter()
             .any(|tab| tab.id == id && !tab.is_library_macro)
@@ -70,26 +120,19 @@ impl BlueprintEditorPanel {
     /// Every graph of the class as it is now, by the id of its macro or
     /// collapsed node; the main graph, first, has none.
     pub(crate) fn class_graphs(&self, cx: &App) -> Vec<(Option<String>, GraphDescription)> {
-        let shown = |tab_id: &str| {
-            if let Some((_, canvas)) = self.graph_panels.iter().find(|(id, _)| id == tab_id) {
-                return Some(canvas.read(cx).graph(cx).clone());
-            }
-            let tab = self.open_tabs.iter().find(|tab| tab.id == tab_id)?;
-            tab.pending.as_ref().map(|doc| doc.graph.clone())
-        };
         let main = self.open_tabs.iter().find(|tab| tab.is_main);
-        let main = main
-            .and_then(|tab| shown(&tab.id))
-            .map(|graph| (None, graph));
+        let main = main.and_then(|tab| match self.canvas_of(&tab.id) {
+            Some(canvas) => Some(canvas.read(cx).graph(cx).clone()),
+            None => tab.pending.as_ref().map(|doc| doc.graph.clone()),
+        });
         let others = self.subgraphs.iter().map(|definition| {
-            let graph = self
-                .has_tab(&definition.id)
-                .then(|| shown(&definition.id))
-                .flatten()
-                .unwrap_or_else(|| stored_doc(definition).graph);
+            let graph = self.subgraph_doc(definition, cx);
             (Some(definition.id.clone()), graph)
         });
-        main.into_iter().chain(others).collect()
+        main.map(|graph| (None, graph))
+            .into_iter()
+            .chain(others)
+            .collect()
     }
 
     /// Change the definitions of the graphs that have no tab. Called within the
@@ -105,7 +148,7 @@ impl BlueprintEditorPanel {
             if self.has_tab(&definition.id) {
                 continue;
             }
-            let mut doc = stored_doc(definition);
+            let mut doc = Self::stored_doc(definition);
             let own = definition.id == macro_id;
             let commands = pin_follow_commands(&doc.graph, own, &macro_def, &subgraphs);
             if commands.is_empty() {
@@ -175,8 +218,11 @@ impl BlueprintEditorPanel {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use graphy::{NodeInstance, Position};
+    // By name: a glob would bring in gpui's own `test` attribute.
+    use super::{pin_instance, wires_dropped};
+    use graphy::{
+        Connection, DataType, GraphCommand, GraphDescription, NodeInstance, PinType, Position,
+    };
 
     #[test]
     fn only_the_wires_of_a_pin_that_goes_are_dropped() {

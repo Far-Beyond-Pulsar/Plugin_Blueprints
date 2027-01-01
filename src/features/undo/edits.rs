@@ -4,6 +4,7 @@
 use std::rc::Rc;
 
 use gpui::{App, Context, Window};
+use graphy::GraphDescription;
 use plugin_editor_api::undo::lock;
 use serde::{de::DeserializeOwned, Serialize};
 
@@ -173,19 +174,48 @@ impl BlueprintEditorPanel {
     }
 
     /// Deferred: the canvases tell this editor of the change.
-    fn step_graphs(&self, mut graphs: Vec<GraphStep>, forward: bool, cx: &mut Context<Self>) {
+    fn step_graphs(&mut self, mut graphs: Vec<GraphStep>, forward: bool, cx: &mut Context<Self>) {
         if !forward {
             graphs.reverse();
         }
         for step in graphs {
             let canvas = self.graph_panels.iter().find(|(id, _)| *id == step.tab);
             let Some((_, canvas)) = canvas.cloned() else {
+                self.step_without_canvas(&step, forward);
                 continue;
             };
             let step = Rc::new(step);
             cx.defer(move |cx| {
                 canvas.update(cx, |canvas, cx| canvas.step_system(&step, forward, cx))
             });
+        }
+    }
+
+    /// [`GraphCanvasPanel::step_system`] for a graph that has no canvas: the
+    /// one its tab holds, or the stored definition.
+    fn step_without_canvas(&mut self, step: &GraphStep, forward: bool) {
+        let apply = |graph: &mut GraphDescription| {
+            if !forward {
+                step.changes.still_mine(graph).undo(graph);
+                return;
+            }
+            for command in &step.commands {
+                // Refused when the class edit already brought it back.
+                let _ = command.apply(graph);
+            }
+        };
+        let tab = self
+            .open_tabs
+            .iter_mut()
+            .find(|tab| tab.id == step.tab && !tab.is_library_macro);
+        if let Some(doc) = tab.and_then(|tab| tab.pending.as_mut()) {
+            apply(&mut doc.graph);
+            return;
+        }
+        if let Some(stored) = self.subgraphs.iter_mut().find(|s| s.id == step.tab) {
+            let mut doc = Self::stored_doc(stored);
+            apply(&mut doc.graph);
+            stored.graph = crate::io::canvas_doc::to_authored(&doc.graph, &doc.sidecar);
         }
     }
 
