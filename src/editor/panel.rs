@@ -53,6 +53,11 @@ pub struct BlueprintEditorPanel {
 
     // Workspace with full docking support
     pub(crate) workspace: Option<Entity<ui::workspace::Workspace>>,
+    /// The window the editor last drew in: a tab can be dragged to another.
+    pub(crate) rendered_in: Option<AnyWindowHandle>,
+    /// The graph tabs the tool call in hand opened; `true` for a tab that is
+    /// new, `false` for one the person had closed in the dock.
+    pub(crate) tool_tabs: Vec<(String, bool)>,
     pub(super) find_panel: Option<Entity<FindPanel>>,
     /// Told when the editor's tab is left, which the inner dock is not.
     pub(crate) viewport_panel: Option<Entity<ViewportPanel>>,
@@ -255,7 +260,14 @@ impl EditorCanvas {
             &mut Context<BlueprintEditorPanel>,
         ) -> Result<R, String>,
     ) -> Result<R, String> {
-        let (editor, window) = (self.editor.clone(), self.window);
+        let editor = self.editor.clone();
+        let drawn = editor.read_with(&self.cx, |editor, _| editor.rendered_in);
+        if let Some(drawn) = drawn.ok().flatten() {
+            if self.cx.update_window(drawn, |_, _, _| ()).is_ok() {
+                self.window = drawn;
+            }
+        }
+        let window = self.window;
         self.cx
             .update_window(window, |_, window, cx| {
                 editor.update(cx, |editor, cx| {
@@ -291,12 +303,25 @@ impl crate::ai_tools::LiveCanvas for EditorCanvas {
             let registered = registered.as_deref();
             editor.check_registered(&session_key, registered)?;
             let canvas = editor.tool_canvas(graph, window, cx)?;
-            editor.apply_ai_graph_update(&canvas, before, after, cx)
+            let ack = editor.apply_ai_graph_update(&canvas, before, after, cx)?;
+            if !ack.applied {
+                // The call fails with "retry": it leaves no tab either.
+                editor.end_tool_call(true, window, cx);
+            }
+            Ok(ack)
         })
     }
 
     fn save(&mut self) -> Result<crate::ai_tools::SaveWait, String> {
         self.with_editor(|editor, window, cx| editor.save_and_report(window, cx))
+    }
+
+    fn call_ended(&mut self, failed: bool) {
+        // With no editor or window left there is no tab to close.
+        let _ = self.with_editor(|editor, window, cx| {
+            editor.end_tool_call(failed, window, cx);
+            Ok(())
+        });
     }
 }
 
@@ -609,6 +634,8 @@ impl BlueprintEditorPanel {
             implemented_trait_status: None,
             implemented_trait_picker,
             workspace: None, // Will be initialized in render
+            rendered_in: None,
+            tool_tabs: Vec::new(),
             find_panel: None,
             viewport_panel: None,
             current_class_path: None,

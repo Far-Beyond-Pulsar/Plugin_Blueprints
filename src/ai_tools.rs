@@ -61,7 +61,7 @@ pub(crate) type SaveWait = mpsc::Receiver<SaveOutcome>;
 /// What a tool asks of the editor showing a Blueprint. Called on the UI thread.
 pub(crate) trait LiveCanvas {
     /// The main graph, or the macro or collapsed node `graph` names. With
-    /// `edit` it is opened in a canvas, so that [`Self::apply`] can follow.
+    /// `edit` a graph that [`Self::apply`] could not change is refused.
     fn read(&mut self, graph: Option<&str>, edit: bool) -> Result<CanvasRead, String>;
     /// Make the canvas's graph `after`, as one undo step, if it still shows
     /// `before`, the graph the edit was made on. `graph` is as for
@@ -74,6 +74,8 @@ pub(crate) trait LiveCanvas {
     ) -> Result<AiGraphUpdateAck, String>;
     /// Start the editor's own Save.
     fn save(&mut self) -> Result<SaveWait, String>;
+    /// A call's request is done. A failed one leaves no tab it opened.
+    fn call_ended(&mut self, _failed: bool) {}
 }
 
 /// A tool's request in the editor's queue. A call that gives up takes it back,
@@ -112,8 +114,11 @@ fn ask<R: Send + 'static>(
     route: &smol::channel::Sender<LiveJob>,
     work: impl FnOnce(&mut dyn LiveCanvas) -> Result<R, String> + Send + 'static,
 ) -> Result<R> {
-    let (job, request) =
-        ui_common::ui_call::request(move |canvas: &mut Box<dyn LiveCanvas>| work(canvas.as_mut()));
+    let (job, request) = ui_common::ui_call::request(move |canvas: &mut Box<dyn LiveCanvas>| {
+        let answer = work(canvas.as_mut());
+        canvas.call_ended(answer.is_err());
+        answer
+    });
     // Unbounded, so this never waits.
     route
         .send_blocking(job)

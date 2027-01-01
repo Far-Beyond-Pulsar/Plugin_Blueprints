@@ -239,7 +239,7 @@ impl BlueprintEditorPanel {
     // ─── Opening macros ───────────────────────────────────────────────────────
 
     /// The graph of a macro or collapsed node as its tab shows it when opened.
-    pub(crate) fn subgraph_doc(definition: &graphy_blueprint::SubGraph) -> TabDoc {
+    pub(crate) fn opened_doc(definition: &graphy_blueprint::SubGraph) -> TabDoc {
         let mut doc = Self::tab_doc_from_authored(&definition.graph);
         normalize_subgraph_boundary(&mut doc.graph, "macro_entry");
         normalize_subgraph_boundary(&mut doc.graph, "macro_exit");
@@ -282,7 +282,7 @@ impl BlueprintEditorPanel {
             );
             return;
         };
-        let doc = Self::subgraph_doc(&definition);
+        let doc = Self::opened_doc(&definition);
 
         self.open_tabs
             .push(GraphTab::new_local_macro(macro_id, macro_name, doc));

@@ -6,6 +6,7 @@ use gpui::*;
 use graphy::GraphDescription;
 use graphy_blueprint::{SubGraph, SubGraphKind};
 use serde_json::{json, Value};
+use ui::dock::DockPlacement;
 
 use crate::editor::graph_canvas_panel::GraphCanvasPanel;
 use crate::editor::panel::BlueprintEditorPanel;
@@ -122,16 +123,10 @@ impl BlueprintEditorPanel {
         own.chain(library).collect()
     }
 
-    fn canvas_of(&self, id: &str) -> Option<Entity<GraphCanvasPanel>> {
-        self.graph_panels
-            .iter()
-            .find(|(tab, _)| tab == id)
-            .map(|(_, canvas)| canvas.clone())
-    }
-
     /// The canvas to work on: the main graph's, or that of the macro or
     /// collapsed node `graph` names, opened in its tab if it has none. The tab
-    /// in front and the keyboard focus stay where they are.
+    /// in front and the keyboard focus stay where they are. A tab opened here
+    /// is closed again if the call fails ([`Self::end_tool_call`]).
     pub(crate) fn tool_canvas(
         &mut self,
         graph: Option<&str>,
@@ -140,30 +135,36 @@ impl BlueprintEditorPanel {
     ) -> Result<Entity<GraphCanvasPanel>, String> {
         let main = self.main_canvas().cloned();
         let Some(name) = graph else {
-            return main.ok_or_else(|| NOT_DRAWN.to_owned());
+            let main = main.ok_or_else(|| NOT_DRAWN.to_owned())?;
+            bring_up_to_date(&main, cx);
+            return Ok(main);
         };
         let found = find_graph(&self.tool_graphs(), name)?;
         if found.library {
-            return Err(format!(
-                "`{}` is a macro from a library: it can be read and is never changed. Nothing \
-                 was changed.",
-                found.name
-            ));
+            return Err(never_changed(&found));
         }
-        if let Some(canvas) = self.canvas_of(&found.id) {
-            return Ok(canvas);
-        }
-        if main.is_none() {
-            return Err(NOT_DRAWN.to_owned());
-        }
-        self.open_graph_behind(&found.id, window, cx);
-        self.canvas_of(&found.id)
-            .ok_or_else(|| format!("The tab of `{}` could not be opened.", found.name))
+        let canvas = match self.canvas_of(&found.id).cloned() {
+            Some(canvas) => {
+                self.show_closed_tab(&found.id, &canvas, window, cx);
+                canvas
+            }
+            None => {
+                if main.is_none() {
+                    return Err(NOT_DRAWN.to_owned());
+                }
+                self.open_graph_behind(&found.id, window, cx);
+                self.canvas_of(&found.id)
+                    .cloned()
+                    .ok_or_else(|| format!("The tab of `{}` could not be opened.", found.name))?
+            }
+        };
+        bring_up_to_date(&canvas, cx);
+        Ok(canvas)
     }
 
-    /// The graph a tool reads. With `edit` it is the canvas's, opened as
-    /// [`Self::tool_canvas`] does; without, a graph that is not open is read
-    /// from its definition and no tab is opened.
+    /// The graph a tool reads. A macro or collapsed node that is not open is
+    /// read from its definition, and no tab is opened: an edit opens it when it
+    /// is applied. With `edit`, a graph that cannot be changed is refused.
     pub(crate) fn tool_read(
         &mut self,
         graph: Option<&str>,
@@ -172,12 +173,17 @@ impl BlueprintEditorPanel {
         cx: &mut Context<Self>,
     ) -> Result<CanvasRead, String> {
         let graphs = self.tool_graphs();
-        let named = graph.map(|name| find_graph(&graphs, name)).transpose()?;
-        let graph = match named {
-            Some(named) if !edit => self.graph_without_opening(&named, cx)?,
-            _ => {
-                let canvas = self.tool_canvas(graph, window, cx)?;
+        let graph = match graph {
+            None => {
+                let canvas = self.tool_canvas(None, window, cx)?;
                 canvas.read(cx).graph(cx).clone()
+            }
+            Some(name) => {
+                let named = find_graph(&graphs, name)?;
+                if edit && named.library {
+                    return Err(never_changed(&named));
+                }
+                self.graph_without_opening(&named, cx)?
             }
         };
         Ok(CanvasRead { graph, graphs })
@@ -187,10 +193,11 @@ impl BlueprintEditorPanel {
     fn graph_without_opening(
         &self,
         named: &GraphRef,
-        cx: &App,
+        cx: &mut Context<Self>,
     ) -> Result<GraphDescription, String> {
         if !named.library {
             if let Some(canvas) = self.canvas_of(&named.id) {
+                bring_up_to_date(canvas, cx);
                 return Ok(canvas.read(cx).graph(cx).clone());
             }
             let pending = self.open_tabs.iter().find(|tab| tab.id == named.id);
@@ -203,14 +210,98 @@ impl BlueprintEditorPanel {
         } else {
             self.subgraphs.iter().find(|s| s.id == named.id)
         };
-        definition
-            .map(|definition| Self::subgraph_doc(definition).graph)
-            .ok_or_else(|| format!("The definition of `{}` is gone.", named.name))
+        let definition =
+            definition.ok_or_else(|| format!("The definition of `{}` is gone.", named.name))?;
+        let mut graph = Self::opened_doc(definition).graph;
+        // As its canvas will have it once `tool_canvas` opens it: an edit is
+        // compared with that.
+        if let (false, Some(main)) = (named.library, self.main_canvas()) {
+            for command in main.read(cx).follow_commands(&graph) {
+                let _ = command.apply(&mut graph);
+            }
+        }
+        Ok(graph)
     }
 
-    /// Open the tab of the macro or collapsed node `id`, as a person does, and
-    /// then put the tabs and the focus back where they were.
+    /// Open the tab of the macro or collapsed node `id`, as a person does.
     fn open_graph_behind(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let new = !self.open_tabs.iter().any(|tab| tab.id == id);
+        self.keeping_front(window, cx, |editor, window, cx| {
+            editor.open_macro_tab(id, window, cx);
+        });
+        if new {
+            self.tool_tabs.push((id.to_owned(), true));
+        }
+    }
+
+    /// Put `canvas` back in the dock if the person closed its tab there: the
+    /// editor keeps the canvas, and an edit of it must have a tab to show it.
+    fn show_closed_tab(
+        &mut self,
+        id: &str,
+        canvas: &Entity<GraphCanvasPanel>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(workspace) = self.workspace.clone() else {
+            return;
+        };
+        let dock_area = workspace.read(cx).dock_area().clone();
+        let docked = dock_area.read(cx).tab_panels(cx).iter().any(|(_, tabs)| {
+            let tabs = tabs.read(cx);
+            tabs.index_of_panel_by_entity_id(canvas.entity_id())
+                .is_some()
+        });
+        if docked {
+            return;
+        }
+        self.keeping_front(window, cx, |_, window, cx| {
+            workspace.update(cx, |workspace, cx| {
+                workspace.add_panel(canvas.clone(), DockPlacement::Center, window, cx);
+            });
+        });
+        self.tool_tabs.push((id.to_owned(), false));
+    }
+
+    /// A call of a tool is over. The tabs it opened stay, unless it failed: a
+    /// refused call leaves the editor as it was.
+    pub(crate) fn end_tool_call(
+        &mut self,
+        failed: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let opened = std::mem::take(&mut self.tool_tabs);
+        if !failed || opened.is_empty() {
+            return;
+        }
+        self.keeping_front(window, cx, |editor, window, cx| {
+            for (id, new) in opened {
+                if new {
+                    editor.open_tabs.retain(|tab| tab.id != id);
+                    editor.graph_workspace_tabs_dirty = true;
+                    editor.refresh_graph_workspace_tabs(window, cx);
+                    continue;
+                }
+                let canvas = editor.canvas_of(&id).cloned();
+                if let (Some(canvas), Some(workspace)) = (canvas, editor.workspace.clone()) {
+                    workspace.update(cx, |workspace, cx| {
+                        workspace.remove_panel(canvas, DockPlacement::Center, window, cx);
+                    });
+                }
+            }
+        });
+        cx.notify();
+    }
+
+    /// Change the tabs with `change`, and then put the one in front and the
+    /// keyboard focus back where they were.
+    fn keeping_front(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        change: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>),
+    ) {
         let Some(workspace) = self.workspace.clone() else {
             return;
         };
@@ -226,7 +317,7 @@ impl BlueprintEditorPanel {
                 front.push((tabs, panel.panel_id(cx)));
             }
         }
-        self.open_macro_tab(id, window, cx);
+        change(self, window, cx);
         let shown = shown.and_then(|id| self.open_tabs.iter().position(|tab| tab.id == id));
         if let Some(index) = shown {
             self.active_tab_index = index;
@@ -242,6 +333,20 @@ impl BlueprintEditorPanel {
             focused.focus(window, cx);
         }
     }
+}
+
+fn never_changed(found: &GraphRef) -> String {
+    format!(
+        "`{}` is a macro from a library: it can be read and is never changed. Nothing was changed.",
+        found.name
+    )
+}
+
+/// A canvas that has not drawn since the class changed still has the old pins:
+/// bring its nodes up to date before a tool looks at them. Not waiting for the
+/// catalogue, which opening a tab reloads: a node it does not know yet stays.
+fn bring_up_to_date(canvas: &Entity<GraphCanvasPanel>, cx: &mut App) {
+    canvas.update(cx, |canvas, cx| canvas.reconcile_family_nodes(cx));
 }
 
 #[cfg(test)]
@@ -291,10 +396,10 @@ mod tests {
         cx: &'a mut gpui::VisualTestContext,
     }
 
-    fn definition(id: &str, name: &str) -> graphy_blueprint::SubGraph {
+    fn definition(id: &str, name: &str, kind: &str) -> graphy_blueprint::SubGraph {
         serde_json::from_value(json!({
             "id": id,
-            "kind": "macro",
+            "kind": kind,
             "name": name,
             "description": "",
             "graph": graphy_blueprint::GraphDescription::new(name),
@@ -327,10 +432,15 @@ mod tests {
             panel.update(cx, |panel, cx| {
                 // A read of the libraries on disk would replace the test's.
                 panel.reading = None;
-                panel.subgraphs.push(definition("mine", "Blink"));
+                panel.subgraphs.push(definition("mine", "Blink", "macro"));
+                panel
+                    .subgraphs
+                    .push(definition("folded", "Fold", "collapsed"));
                 let mut library =
                     graphy_blueprint::SubGraphLibrary::new("std", "Standard", "General");
-                library.subgraphs.push(definition("theirs", "Wait"));
+                library
+                    .subgraphs
+                    .push(definition("theirs", "Wait", "macro"));
                 panel.library_manager.register_library(library);
                 panel.refresh_canvases(cx);
                 panel.current_class_path = Some(class.clone());
@@ -373,6 +483,24 @@ mod tests {
                     canvas.map(|(_, canvas)| canvas.read(cx).graph(cx).comments.len())
                 };
                 (count("main").expect("the main graph"), count("mine"))
+            })
+        }
+
+        /// The ids of the graph tabs the editor has, and of those in the dock.
+        fn tabs(&mut self) -> (Vec<String>, Vec<String>) {
+            self.panel.read_with(self.cx, |panel, cx| {
+                let open = panel.open_tabs.iter().map(|tab| tab.id.clone()).collect();
+                let workspace = panel.workspace.clone().expect("a workspace");
+                let dock = workspace.read(cx).dock_area().clone();
+                let groups = dock.read(cx).tab_panels(cx);
+                let docked = panel.graph_panels.iter().filter(|(_, canvas)| {
+                    groups.iter().any(|(_, tabs)| {
+                        let tabs = tabs.read(cx);
+                        tabs.index_of_panel_by_entity_id(canvas.entity_id())
+                            .is_some()
+                    })
+                });
+                (open, docked.map(|(id, _)| id.clone()).collect())
             })
         }
 
@@ -454,6 +582,141 @@ mod tests {
         let listed = editor.call("blueprint_query_graph", json!({})).unwrap();
         assert_eq!(listed["graphs"][0]["graph"], "mine");
         assert_eq!(listed["graphs"][1]["read_only"], true);
+    }
+
+    #[gpui::test]
+    fn a_refused_call_opens_no_tab(cx: &mut gpui::TestAppContext) {
+        let mut editor = editor(cx, "bp_graph_refused");
+        let (front, tabs) = (editor.front(), editor.tabs());
+        editor
+            .call(
+                "blueprint_remove_node",
+                json!({ "node_id": "macro_entry_mine", "graph": "mine" }),
+            )
+            .expect_err("removed the entry");
+        editor
+            .call(
+                "blueprint_add_node",
+                json!({ "definition_id": "nothing", "x": 0.0, "y": 0.0, "graph": "folded" }),
+            )
+            .expect_err("added nothing");
+        let removed = editor
+            .call(
+                "blueprint_remove_comment",
+                json!({ "comment_id": "nothing", "graph": "mine" }),
+            )
+            .expect("a call that changes nothing");
+        assert_eq!(removed["removed"], false);
+        assert_eq!(editor.tabs(), tabs);
+        assert_eq!(editor.front(), front);
+    }
+
+    /// What a call does that opens a tab and is then refused, as `on_canvas`
+    /// is when the graph it opened cannot take the node.
+    #[gpui::test]
+    fn a_tab_opened_for_a_call_that_fails_is_closed(cx: &mut gpui::TestAppContext) {
+        let mut editor = editor(cx, "bp_graph_failed");
+        let open_and_fail = |editor: &mut Editor| {
+            editor
+                .panel
+                .clone()
+                .update_in(editor.cx, |panel, window, cx| {
+                    panel.tool_canvas(Some("mine"), window, cx).expect("opened");
+                    panel.end_tool_call(true, window, cx);
+                });
+            editor.cx.run_until_parked();
+        };
+        let (front, tabs) = (editor.front(), editor.tabs());
+        open_and_fail(&mut editor);
+        assert_eq!(editor.tabs(), tabs);
+        assert_eq!(editor.front(), front);
+
+        // A tab the person closed in the dock is closed there again.
+        editor.comment(Some("mine")).expect("added");
+        editor
+            .panel
+            .clone()
+            .update_in(editor.cx, |panel, window, cx| {
+                let canvas = panel.canvas_of("mine").expect("its canvas").clone();
+                let workspace = panel.workspace.clone().expect("a workspace");
+                workspace.update(cx, |workspace, cx| {
+                    workspace.remove_panel(canvas, ui::dock::DockPlacement::Center, window, cx);
+                });
+            });
+        editor.cx.run_until_parked();
+        let closed = editor.tabs();
+        open_and_fail(&mut editor);
+        assert_eq!(editor.tabs(), closed);
+    }
+
+    #[gpui::test]
+    fn a_node_is_added_to_a_macro_that_is_not_open(cx: &mut gpui::TestAppContext) {
+        let mut editor = editor(cx, "bp_graph_add");
+        let front = editor.front();
+        editor
+            .call(
+                "blueprint_add_node",
+                json!({ "definition_id": "print_string", "x": 0.0, "y": 0.0, "graph": "mine" }),
+            )
+            .expect("added");
+        assert_eq!(editor.front(), front);
+        let nodes = editor
+            .call("blueprint_list_nodes", json!({ "graph": "mine" }))
+            .unwrap();
+        // Its entry, its exit and the new one.
+        assert_eq!(nodes["total_matches"], 3);
+    }
+
+    #[gpui::test]
+    fn a_collapsed_node_is_edited_and_the_host_undoes_it(cx: &mut gpui::TestAppContext) {
+        let mut editor = editor(cx, "bp_graph_collapsed");
+        let service = plugin_editor_api::UndoService::new();
+        let id = editor.panel.entity_id();
+        editor.panel.clone().update(editor.cx, |panel, cx| {
+            panel.set_undo_service(service.clone(), cx)
+        });
+        editor.cx.run_until_parked();
+        let front = editor.front();
+        editor.comment(Some("Fold")).expect("added");
+        assert_eq!(editor.front(), front);
+        let count = |editor: &mut Editor| {
+            editor
+                .call("blueprint_list_comments", json!({ "graph": "folded" }))
+                .unwrap()["total"]
+                .clone()
+        };
+        assert_eq!(count(&mut editor), 1);
+        // The main graph is in front: the host's undo reaches the macro's edit.
+        editor.cx.update(|window, cx| {
+            let handed = service.editor(id).expect("handed over");
+            handed
+                .step(plugin_editor_api::UndoStep::Undo, window, cx)
+                .expect("a step");
+        });
+        editor.cx.run_until_parked();
+        assert_eq!(count(&mut editor), 0);
+        assert_eq!(editor.front(), front);
+    }
+
+    #[gpui::test]
+    fn a_tab_the_person_closed_comes_back_for_an_edit(cx: &mut gpui::TestAppContext) {
+        let mut editor = editor(cx, "bp_graph_closed");
+        editor.comment(Some("mine")).expect("added");
+        let tabs = editor.tabs();
+        editor
+            .panel
+            .clone()
+            .update_in(editor.cx, |panel, window, cx| {
+                let canvas = panel.canvas_of("mine").expect("its canvas").clone();
+                let workspace = panel.workspace.clone().expect("a workspace");
+                workspace.update(cx, |workspace, cx| {
+                    workspace.remove_panel(canvas, ui::dock::DockPlacement::Center, window, cx);
+                });
+            });
+        editor.cx.run_until_parked();
+        assert!(!editor.tabs().1.contains(&"mine".to_owned()));
+        editor.comment(Some("mine")).expect("added again");
+        assert_eq!(editor.tabs(), tabs);
     }
 
     #[gpui::test]

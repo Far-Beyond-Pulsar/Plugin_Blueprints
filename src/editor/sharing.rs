@@ -167,7 +167,7 @@ impl SharedModel for BlueprintEditorPanel {
 }
 
 impl BlueprintEditorPanel {
-    fn canvas_of(&self, tab_id: &str) -> Option<&Entity<GraphCanvasPanel>> {
+    pub(crate) fn canvas_of(&self, tab_id: &str) -> Option<&Entity<GraphCanvasPanel>> {
         self.graph_panels
             .iter()
             .find(|(id, _)| id == tab_id)

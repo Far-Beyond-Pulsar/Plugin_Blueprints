@@ -844,7 +844,14 @@ impl GraphCanvasPanel {
     /// did. Nodes whose component is gone, or whose action no longer exists, stay
     /// exactly as saved.
     pub fn reconcile_family_nodes(&mut self, cx: &mut Context<Self>) {
-        let graph = self.graph(cx).clone();
+        let commands = self.follow_commands(self.graph(cx));
+        self.apply_system(None, "Update input events", commands, cx);
+        // What is orphaned follows the catalogue even when no node changed.
+        self.refresh_presentation(cx);
+    }
+
+    /// What [`Self::reconcile_family_nodes`] would do to `graph`.
+    pub(crate) fn follow_commands(&self, graph: &GraphDescription) -> Vec<GraphCommand> {
         let mut commands = Vec::new();
         for node in graph.nodes.values() {
             let Some(family) =
@@ -855,9 +862,7 @@ impl GraphCanvasPanel {
             };
             commands.extend(crate::canvas_profile::family_commands(&family, node));
         }
-        self.apply_system(None, "Update input events", commands, cx);
-        // What is orphaned follows the catalogue even when no node changed.
-        self.refresh_presentation(cx);
+        commands
     }
 
     /// Runs [`Self::reconcile_family_nodes`] when the palette's catalogue has
