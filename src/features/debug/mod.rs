@@ -24,7 +24,7 @@ use crate::editor::panel::BlueprintEditorPanel;
 
 mod tool;
 
-pub(crate) use tool::{Breakpoint, Breakpoints, DebugView, StopDetail, WiredInput};
+pub(crate) use tool::{is_call, Breakpoint, Breakpoints, DebugView, StopDetail, WiredInput};
 
 /// How often the running games are asked.
 const POLL: Duration = Duration::from_millis(100);
@@ -67,6 +67,9 @@ pub struct Debugging {
     step: Option<Step>,
     /// A step on its way to its game.
     command: Option<(u64, Command)>,
+    /// The serial of the last stop each game was told to leave, so that one
+    /// stop is left once: a second step would be lost, or replace the first.
+    sent: BTreeMap<u64, u64>,
     /// When each highlighted node was last said to have run.
     lit: BTreeMap<String, Instant>,
     /// The nodes the canvases were last told to highlight.
@@ -142,7 +145,7 @@ impl BlueprintEditorPanel {
         .detach();
     }
 
-    fn poll_debugger(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn poll_debugger(&mut self, cx: &mut Context<Self>) {
         let class = self
             .current_class_path
             .as_deref()
@@ -177,11 +180,11 @@ impl BlueprintEditorPanel {
             watch,
         });
         if let (Some(step), Some((game, stop))) = (step, &self.debugger.stop) {
-            let command = Command {
-                serial: stop.serial,
-                step,
-            };
-            self.debugger.command = Some((*game, command));
+            let (game, serial) = (*game, stop.serial);
+            if self.debugger.sent.get(&game) != Some(&serial) {
+                self.debugger.sent.insert(game, serial);
+                self.debugger.command = Some((game, Command { serial, step }));
+            }
         }
 
         let games: Vec<u64> = game_line::all_games().iter().map(|game| game.id).collect();
@@ -203,13 +206,14 @@ impl BlueprintEditorPanel {
                 Err(error) => tracing::debug!("Debugger: {error}"),
             }
         }
-        self.debugger.replies.retain(|game, _| games.contains(game));
-        self.debugger.asked.retain(|game| games.contains(game));
         // A step for a game that ended has nowhere to go.
+        let replies = &self.debugger.replies;
         self.debugger.command = self
             .debugger
             .command
-            .filter(|(game, _)| games.contains(game));
+            .filter(|(game, _)| games.contains(game) || !replies.contains_key(game));
+        self.debugger.replies.retain(|game, _| games.contains(game));
+        self.debugger.asked.retain(|game| games.contains(game));
 
         for game in games {
             if !self.debugger.asked.insert(game) {

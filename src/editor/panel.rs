@@ -316,11 +316,15 @@ impl crate::ai_tools::LiveCanvas for EditorCanvas {
 
     fn with_panel(&mut self, work: crate::ai_tools::PanelWork) -> Result<(), String> {
         let (editor, window) = (self.editor.clone(), self.window);
+        let registered = self.registered.clone();
         self.cx
             .update_window(window, |_, window, cx| {
                 editor.update(cx, |editor, cx| {
                     if editor.file_loading {
                         return Err(STILL_LOADING.to_string());
+                    }
+                    if editor.current_class_path != registered {
+                        return Err(rust_i18n::t!("Blueprint.Error.NotLoaded").into_owned());
                     }
                     work(editor, window, cx);
                     Ok(())

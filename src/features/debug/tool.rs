@@ -38,7 +38,8 @@ pub(super) struct Inlined {
     nodes: Vec<String>,
 }
 
-fn is_call(node_type: &str) -> bool {
+/// A node that stands for a macro or collapsed node: it is compiled away.
+pub(crate) fn is_call(node_type: &str) -> bool {
     node_type.starts_with("macro:") || node_type.starts_with("subgraph:")
 }
 
@@ -206,6 +207,7 @@ pub(crate) struct Breakpoint {
     pub graph_name: Option<String>,
     pub node: String,
     pub title: String,
+    pub node_type: String,
     /// The node is still in its graph.
     pub there: bool,
     /// The ids a game runs it under; none when its macro is never called.
@@ -283,8 +285,54 @@ impl BlueprintEditorPanel {
             if let Some(canvas) = open {
                 return Ok(canvas);
             }
+            if let Some(canvas) = self.library_canvas(name)? {
+                return Ok(canvas);
+            }
         }
         self.tool_canvas(graph, window, cx)
+    }
+
+    /// The open canvas of the library macro `name` (an id or a name); `None`
+    /// when `name` is no library macro. The node tools open no library tab, as
+    /// they change none, but a person can set a breakpoint in one.
+    fn library_canvas(&self, name: &str) -> Result<Option<Entity<GraphCanvasPanel>>, String> {
+        // The class's own graph comes before a library's of the same name.
+        if self
+            .subgraphs
+            .iter()
+            .any(|it| it.id == name || it.name == name)
+        {
+            return Ok(None);
+        }
+        let all = self.library_manager.get_all_subgraphs();
+        let mut found: Vec<_> = all.into_iter().filter(|it| it.id == name).collect();
+        if found.is_empty() {
+            let all = self.library_manager.get_all_subgraphs();
+            found = all.into_iter().filter(|it| it.name == name).collect();
+        }
+        let definition = match found.as_slice() {
+            [] => return Ok(None),
+            [one] => one,
+            several => {
+                let ids: Vec<&str> = several.iter().map(|it| it.id.as_str()).collect();
+                return Err(format!(
+                    "Several library macros are named `{name}`. Nothing was changed. Give \
+                     `graph` one of these ids: {}.",
+                    ids.join(", ")
+                ));
+            }
+        };
+        self.graph_panels
+            .iter()
+            .find(|(id, _)| *id == definition.id)
+            .map(|(_, canvas)| Some(canvas.clone()))
+            .ok_or_else(|| {
+                format!(
+                    "`{}` is a macro from a library and its tab is not open. Nothing was \
+                     changed. A person has to open it once; then call again.",
+                    definition.name
+                )
+            })
     }
 
     /// Set and remove breakpoints on the canvas of `graph`, and list the
@@ -354,6 +402,12 @@ impl BlueprintEditorPanel {
                 title: scene
                     .node(&it.node)
                     .map(|node| node.presentation.title.clone())
+                    .unwrap_or_default(),
+                node_type: canvas
+                    .graph(cx)
+                    .nodes
+                    .get(&it.node)
+                    .map(|node| node.node_type.clone())
                     .unwrap_or_default(),
                 there: canvas.graph(cx).nodes.contains_key(&it.node),
                 compiled: compiled_ids(&names, it)
@@ -453,6 +507,8 @@ impl BlueprintEditorPanel {
         object: Option<Option<String>>,
         cx: &mut Context<Self>,
     ) -> Result<Option<(u64, u64)>, String> {
+        // Takes a step a person has just chosen, and what the games said.
+        self.poll_debugger(cx);
         if let Some(Some(id)) = &object {
             if !self.debugger.objects.contains(id) {
                 return Err(format!(
@@ -496,10 +552,10 @@ impl BlueprintEditorPanel {
                         ));
                     }
                 };
-                if self.debugger.command.is_some() {
+                if self.debugger.command.is_some() || self.debugger.sent.get(&to) == Some(&serial) {
                     return Err(
-                        "A step is still on its way to its game. Nothing was changed; \
-                                call blueprint_debug_state."
+                        "A step from this stop is already on its way to its game. Nothing was \
+                         changed; call blueprint_debug_state."
                             .to_owned(),
                     );
                 }
@@ -510,11 +566,82 @@ impl BlueprintEditorPanel {
             self.debugger.object = object;
         }
         let left = command.map(|(game, command)| (game, command.serial));
-        if command.is_some() {
-            self.debugger.command = command;
+        if let Some((to, command)) = command {
+            self.debugger.sent.insert(to, command.serial);
+            self.debugger.command = Some((to, command));
         }
         self.poll_debugger(cx);
         cx.notify();
         Ok(left)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{compiled_ids, Marked, Place, MAIN};
+    use crate::features::compilation::report::GraphNames;
+    use std::collections::HashMap;
+
+    fn graph(nodes: &[(&str, &str)]) -> graphy::GraphDescription {
+        let nodes: serde_json::Map<String, serde_json::Value> = nodes
+            .iter()
+            .map(|(id, node_type)| {
+                let node = serde_json::json!({
+                    "id": id, "node_type": node_type, "position": {"x": 0.0, "y": 0.0},
+                    "inputs": [], "outputs": [], "properties": {}
+                });
+                ((*id).to_owned(), node)
+            })
+            .collect();
+        serde_json::from_value(serde_json::json!({
+            "nodes": nodes, "connections": [], "comments": [],
+            "metadata": {"name": "g", "description": "", "version": "1.0.0",
+                         "created_at": "", "modified_at": ""}
+        }))
+        .expect("a graph")
+    }
+
+    /// `outer` is called twice, and calls `inner`; all have a node `n`.
+    fn names() -> GraphNames {
+        let main = graph(&[("c1", "macro:outer"), ("c3", "macro:outer"), ("n", "print")]);
+        let library = HashMap::from([
+            (
+                "outer".to_owned(),
+                graph(&[("c2", "subgraph:inner"), ("n", "print")]),
+            ),
+            ("inner".to_owned(), graph(&[("n", "print")])),
+        ]);
+        GraphNames::of(&main, &library, &HashMap::new())
+    }
+
+    #[test]
+    fn a_breakpoint_in_a_macro_is_every_call_of_it() {
+        let names = names();
+        let ids = |graph: &str, node: &str| {
+            let marked = Marked {
+                graph: graph.into(),
+                node: node.into(),
+            };
+            compiled_ids(&names, &marked)
+                .into_iter()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(MAIN, "n"), ["n"]);
+        assert_eq!(ids("outer", "n"), ["c1__n", "c3__n"]);
+        assert_eq!(ids("inner", "n"), ["c1__c2__n", "c3__c2__n"]);
+        assert!(ids("outer", "gone").is_empty());
+    }
+
+    #[test]
+    fn a_stop_in_a_nested_macro_is_its_node_and_the_call_in_the_main_graph() {
+        let compiled = "c3__c2__n".to_owned();
+        let at = names().get(&compiled).cloned();
+        let place = Place { compiled, at };
+        assert_eq!(place.node_on("inner"), Some("n"));
+        assert_eq!(place.node_on(MAIN), Some("c3"));
+        assert_eq!(place.node_on("elsewhere"), None);
+        assert_eq!(place.node(), "n");
+        assert_eq!(place.prefix(), "c3__c2__");
     }
 }
