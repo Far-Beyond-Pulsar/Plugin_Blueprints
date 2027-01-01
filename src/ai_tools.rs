@@ -1685,6 +1685,10 @@ pub(crate) mod fake {
             })
         }
 
+        fn on_editor(&mut self, _work: EditorWork) -> EditorAnswer {
+            Err("A fake canvas has no editor.".to_owned())
+        }
+
         fn save(&mut self) -> Result<SaveWait, String> {
             self.asked.fetch_add(1, Ordering::SeqCst);
             self.saving

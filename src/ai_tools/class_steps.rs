@@ -57,6 +57,7 @@ pub(super) struct AddVariable {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct SetVariable {
+    /// A name or an id.
     name: String,
     /// `null` takes the default away.
     #[serde(default, deserialize_with = "given")]
@@ -158,8 +159,8 @@ impl Class {
             Step::SetVariable(step) => self.set_variable(step),
             Step::RemoveVariable(step) => {
                 let at = self.variable(&step.name)?;
-                self.variables.remove(at);
-                Ok(json!({ "removed_variable": step.name }))
+                let removed = self.variables.remove(at);
+                Ok(json!({ "removed_variable": removed.name, "id": removed.id }))
             }
             Step::AddComponent(step) => self.add_component(step),
             Step::SetComponent(step) => self.set_component(step),
@@ -203,9 +204,9 @@ impl Class {
                 ""
             };
             return Err(format!(
-                "there is no variable type `{}`. Types: {}.{loading}",
+                "there is no variable type `{}`. Types (blueprint_inspect lists all): {}.{loading}",
                 step.var_type,
-                self.types.join(", ")
+                listed(&self.types)
             ));
         }
         let mut variable = BlueprintEditorPanel::new_variable(name, step.var_type);
@@ -256,7 +257,7 @@ impl Class {
         if let Some(on_change) = on_change {
             variable.on_change = on_change;
         }
-        Ok(json!({ "set_variable": step.name }))
+        Ok(json!({ "set_variable": variable.name, "id": variable.id }))
     }
 
     fn add_component(&mut self, step: AddComponent) -> Result<Value, String> {
@@ -314,6 +315,27 @@ impl Class {
 
     fn nest(&mut self, at: usize, parent: Option<usize>) -> Result<(), String> {
         let components = &mut self.prefab.components;
+        // Only while the object it names is still that of one before it: the
+        // heir of a removed host keeps the name and takes a parent itself.
+        let shares = |component: &PrefabComponent| {
+            component
+                .data
+                .get(pulsar_class::SAME_OBJECT_KEY)
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        };
+        let shared_with_earlier = shares(&components[at]).is_some_and(|host| {
+            components[..at]
+                .iter()
+                .any(|c| c.slot_id == host || shares(c).as_deref() == Some(host.as_str()))
+        });
+        if parent.is_some() && shared_with_earlier {
+            return Err(
+                "this component shares the object of another one, so it cannot have a parent \
+                 of its own."
+                    .into(),
+            );
+        }
         // Bounded, so that a loop in a damaged file ends.
         let mut above = parent;
         for _ in 0..=components.len() {
@@ -323,21 +345,44 @@ impl Class {
             }
             above = components.get(index).and_then(prefabs::parent_index);
         }
+        // A placed class finds a parent only among the components before.
+        if let Some(later) = parent.filter(|&parent| parent > at) {
+            return Err(format!(
+                "a component can only be under one listed before it: `{}` comes after `{}`.",
+                describe(&components[later]),
+                describe(&components[at])
+            ));
+        }
         prefabs::set_parent(&mut components[at], parent);
         Ok(())
     }
 
-    fn variable(&self, name: &str) -> Result<usize, String> {
-        self.variables
-            .iter()
-            .position(|v| v.name == name)
-            .ok_or_else(|| {
-                let have: Vec<&str> = self.variables.iter().map(|v| v.name.as_str()).collect();
-                format!(
-                    "there is no variable `{name}`. Variables: [{}].",
-                    have.join(", ")
-                )
-            })
+    /// A variable by its id, or by its name if one has it.
+    fn variable(&self, named: &str) -> Result<usize, String> {
+        let variables = &self.variables;
+        if let Some(at) = variables.iter().position(|v| v.id == named) {
+            return Ok(at);
+        }
+        let of_name: Vec<usize> = (0..variables.len())
+            .filter(|&at| variables[at].name == named)
+            .collect();
+        match of_name[..] {
+            [at] => Ok(at),
+            [] => {
+                let have: Vec<String> = variables.iter().map(|v| v.name.clone()).collect();
+                Err(format!(
+                    "there is no variable `{named}`. Variables: [{}].",
+                    listed(&have)
+                ))
+            }
+            _ => {
+                let ids: Vec<String> = of_name.iter().map(|&at| variables[at].id.clone()).collect();
+                Err(format!(
+                    "there are several variables named `{named}`: name one by id ({}).",
+                    listed(&ids)
+                ))
+            }
+        }
     }
 
     /// A component of this class, by its id, or by its class if it has one of
@@ -365,17 +410,17 @@ impl Class {
                     });
                 Err(format!(
                     "`{named}` is not a component of this class. Components: [{}].{parent}",
-                    have.join(", ")
+                    listed(&have)
                 ))
             }
             _ => {
-                let ids: Vec<&str> = of_class
+                let ids: Vec<String> = of_class
                     .iter()
-                    .map(|&at| components[at].slot_id.as_str())
+                    .map(|&at| components[at].slot_id.clone())
                     .collect();
                 Err(format!(
                     "there are several `{named}` components: name one by id ({}).",
-                    ids.join(", ")
+                    listed(&ids)
                 ))
             }
         }
@@ -388,10 +433,10 @@ impl Class {
             .iter()
             .find(|e| e.uid == named || e.name == named)
             .ok_or_else(|| {
-                let have: Vec<&str> = self.events.iter().map(|e| e.name.as_str()).collect();
+                let have: Vec<String> = self.events.iter().map(|e| e.name.clone()).collect();
                 format!(
                     "there is no custom event `{named}`. Custom events: [{}].",
-                    have.join(", ")
+                    listed(&have)
                 )
             })?;
         if !event.fields.is_empty() {
@@ -400,8 +445,28 @@ impl Class {
                 event.name
             ));
         }
+        if !event.runs_on.is_here() {
+            return Err(format!(
+                "the event `{}` runs on another machine: a changed variable can only run one \
+                 that runs here.",
+                event.name
+            ));
+        }
         Ok(event.uid.clone())
     }
+}
+
+/// The most names an error lists.
+const MAX_NAMED: usize = 30;
+
+/// Names for an error, without growing with the class.
+pub(super) fn listed(names: &[String]) -> String {
+    let shown = names.len().min(MAX_NAMED);
+    let mut list = names[..shown].join(", ");
+    if names.len() > shown {
+        list.push_str(&format!(", and {} more", names.len() - shown));
+    }
+    list
 }
 
 fn describe(component: &PrefabComponent) -> String {
