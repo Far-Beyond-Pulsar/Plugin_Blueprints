@@ -1,5 +1,8 @@
 [package]
 name = "blueprint_editor_plugin"
+license = "MPL-2.0"
+authors = ["Far Beyond Pulsar"]
+repository = "https://github.com/Far-Beyond-Pulsar/Plugin_Blueprints"
 version = "0.7.1"
 edition = "2021"
 
