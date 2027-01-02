@@ -2,6 +2,8 @@
 //! and compiles with the real Blueprint compiler, and the basics are run on the
 //! script VM, their variables checked against what their comments promise.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
