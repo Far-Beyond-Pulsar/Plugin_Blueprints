@@ -411,8 +411,12 @@ impl GraphCanvasPanel {
             graph: authored_inner,
             interface,
             metadata: graphy_blueprint::SubGraphMetadata {
-                created_at: chrono::Utc::now().to_rfc3339(),
-                modified_at: chrono::Utc::now().to_rfc3339(),
+                created_at: jiff::Timestamp::now()
+                    .display_with_offset(jiff::tz::Offset::UTC)
+                    .to_string(),
+                modified_at: jiff::Timestamp::now()
+                    .display_with_offset(jiff::tz::Offset::UTC)
+                    .to_string(),
                 author: None,
                 tags: vec!["collapsed".to_string()],
             },

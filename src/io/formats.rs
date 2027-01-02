@@ -9,7 +9,7 @@ pub use graphy_blueprint::{
 
 /// Generate a file header comment for blueprint files
 pub fn generate_file_header() -> String {
-    let now = chrono::Local::now();
+    let now = jiff::ZonedDateTime::now();
     let version = ui::ENGINE_VERSION;
 
     format!(
@@ -28,7 +28,7 @@ pub fn generate_file_header() -> String {
          //\n\
          // EDITING THE JSON STRUCTURE COULD BREAK THE EDITOR\n\
          // AND PREVENT THE GUI FROM OPENING THIS CLASS - BE CAREFUL\n\n",
-        now.format("%Y-%m-%d %H:%M:%S"),
+        now.strftime("%Y-%m-%d %H:%M:%S"),
         version
     )
 }
