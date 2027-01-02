@@ -2506,7 +2506,7 @@ impl<'a> Compiler<'a> {
         let Some(labels) = native.attr("exec_outputs") else {
             return false;
         };
-        let labels: Vec<String> = labels.split(',').map(str::to_owned).collect();
+        let labels = labels.split(',').map(str::to_owned);
         let mut args = Vec::with_capacity(native.sig.params.len());
         for (pin, param) in native.param_names.iter().zip(&native.sig.params) {
             let reg = if param.inout && pin == "result" {
@@ -2528,7 +2528,6 @@ impl<'a> Compiler<'a> {
         let fired = f.reg(Type::Int);
         self.call(f, &name, args, Some(fired));
         let cases = labels
-            .into_iter()
             .enumerate()
             .map(|(index, label)| (Case::Eq(fired, Constant::Int(index as i64)), label))
             .collect();
