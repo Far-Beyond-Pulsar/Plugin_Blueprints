@@ -3,6 +3,10 @@ name = "blueprint_editor_plugin"
 version = "0.7.1"
 edition = "2021"
 
+[package.metadata.cargo-shear]
+# Named only to turn on a feature.
+ignored = ["windows"]
+
 [lib]
 crate-type = ["cdylib", "rlib"]
 name = "blueprint_editor_plugin"
