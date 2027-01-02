@@ -104,9 +104,9 @@ impl PropertiesRenderer {
             return div().into_any_element();
         };
         let pins = if is_input {
-            macro_def.interface.inputs.clone()
+            macro_def.interface.inputs
         } else {
-            macro_def.interface.outputs.clone()
+            macro_def.interface.outputs
         };
         let (title, add_label) = if is_input {
             (

@@ -41,7 +41,7 @@ impl EventsRenderer {
         add_button: AnyElement,
         cx: &mut Context<BlueprintEditorPanel>,
     ) -> impl IntoElement {
-        let panel_entity = cx.entity().clone();
+        let panel_entity = cx.entity();
         let items: Vec<EventHierarchyItem> = panel
             .local_event_defs
             .iter()

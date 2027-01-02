@@ -140,7 +140,7 @@ impl PropertiesRenderer {
             Box::new(())
         } else {
             pulsar_reflection::RUNTIME_TYPE_REGISTRY
-                .deserialize_json_for_type(type_info, current_json.clone())
+                .deserialize_json_for_type(type_info, current_json)
                 .unwrap_or_else(|_| Box::new(()))
         };
 

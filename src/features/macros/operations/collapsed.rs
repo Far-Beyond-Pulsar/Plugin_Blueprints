@@ -406,7 +406,7 @@ impl GraphCanvasPanel {
         let definition = graphy_blueprint::SubGraph {
             id: graph_id.clone(),
             kind: graphy_blueprint::SubGraphKind::Collapsed,
-            name: graph_name.clone(),
+            name: graph_name,
             description: "Collapsed graph region".to_string(),
             graph: authored_inner,
             interface,

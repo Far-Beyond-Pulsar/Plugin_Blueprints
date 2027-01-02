@@ -731,7 +731,7 @@ pub fn uncatalogued_title(node_type: &str) -> String {
                     .get_properties()
                     .into_iter()
                     .find(|p| p.name == property)
-                    .map(|p| p.display_name.to_string())
+                    .map(|p| p.display_name)
             })
             .unwrap_or_else(|| words(property))
     };
