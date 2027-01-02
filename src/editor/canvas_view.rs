@@ -51,16 +51,16 @@ impl GraphCanvasPanel {
             return div().into_any_element();
         };
 
-        let pe = cx.entity().clone();
-        let mid = macro_id.clone();
+        let pe = cx.entity();
+        let mid = macro_id;
 
         // ── Add-pin form (shown when macro_pin_add_mode is Some) ──────────────
         let add_form = if let Some(is_input) = canvas.macro_pin_add_mode {
             let pe_submit = pe.clone();
             let pe_cancel = pe.clone();
             let mid2 = mid.clone();
-            let name_input = name_input_shared.clone();
-            let type_dd = type_dd_shared.clone();
+            let name_input = name_input_shared;
+            let type_dd = type_dd_shared;
             let pin_heading = if is_input {
                 rust_i18n::t!("Blueprint.Canvas.AddInputPin").to_string()
             } else {

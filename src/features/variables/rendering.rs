@@ -60,7 +60,7 @@ impl VariablesRenderer {
         let root_ids: Vec<usize> = (0..items.len()).collect();
 
         // Get entity for proper GPUI pattern
-        let panel_entity = cx.entity().clone();
+        let panel_entity = cx.entity();
         let panel_entity_for_drop = panel_entity.clone();
 
         let config = HierarchyConfig {

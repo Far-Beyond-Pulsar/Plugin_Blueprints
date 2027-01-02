@@ -395,7 +395,7 @@ impl PropertiesRenderer {
                         default_collapsed
                     };
 
-                    let toggle_key = category_key.clone();
+                    let toggle_key = category_key;
                     let was_collapsed = is_collapsed;
                     let accent = category_color_hex
                         .as_deref()

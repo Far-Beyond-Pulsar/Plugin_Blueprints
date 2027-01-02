@@ -36,7 +36,7 @@ impl MacrosRenderer {
         cx: &mut Context<BlueprintEditorPanel>,
     ) -> impl IntoElement {
         // Convert macros to hierarchy items
-        let panel_entity = cx.entity().clone();
+        let panel_entity = cx.entity();
         let panel_entity_for_drop = panel_entity.clone();
         let items: Vec<MacroHierarchyItem> = panel
             .subgraphs

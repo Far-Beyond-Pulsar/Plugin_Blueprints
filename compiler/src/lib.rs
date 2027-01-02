@@ -2981,7 +2981,7 @@ impl<'a> Compiler<'a> {
             let native = format!("{class}::get_{prop}");
             let sig = self.native_sig(id, &native)?;
             let component = self.component_input(f, node, class)?;
-            let dst = f.reg(sig.ret.clone());
+            let dst = f.reg(sig.ret);
             self.call(f, &native, vec![component], Some(dst));
             dst
         } else if let Some(rest) = ty.strip_prefix("get_component_ref::") {

@@ -449,7 +449,7 @@ mod tests {
             &mut data.write().unwrap(),
             node_definitions("Player", &specs),
         );
-        let profile = BlueprintProfile::blueprint(data.clone());
+        let profile = BlueprintProfile::blueprint(data);
 
         let entry = profile
             .catalog()

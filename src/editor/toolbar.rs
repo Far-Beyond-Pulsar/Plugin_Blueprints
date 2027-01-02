@@ -82,7 +82,7 @@ impl ToolbarRenderer {
                 .unwrap_or_else(|| panel.focus_handle().clone()),
         );
 
-        let panel_entity = cx.entity().clone();
+        let panel_entity = cx.entity();
         let mode_label = compile_mode.label();
         let show_minimap_label = if show_minimap {
             rust_i18n::t!("Blueprint.Toolbar.HideMinimap").to_string()

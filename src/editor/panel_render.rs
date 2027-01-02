@@ -146,7 +146,7 @@ impl BlueprintEditorPanel {
                 })
                 .collect::<Vec<_>>(),
         );
-        let compiler_entity = cx.entity().clone();
+        let compiler_entity = cx.entity();
         let scroll_handle = self.compiler_output_scroll_handle.clone();
         let scrollbar_state = self.compiler_output_scrollbar_state.clone();
 
@@ -439,7 +439,7 @@ impl BlueprintEditorPanel {
             std::iter::repeat_n(size(px(0.0), px(36.0)), filtered.len()).collect::<Vec<_>>(),
         );
 
-        let panel_entity = cx.entity().clone();
+        let panel_entity = cx.entity();
         let scroll_handle = self.find_output_scroll_handle.clone();
         let scrollbar_state = self.find_output_scrollbar_state.clone();
         let find_search_input = self.find_search_input.clone();
