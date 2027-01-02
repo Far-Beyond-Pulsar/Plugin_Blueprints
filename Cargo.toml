@@ -83,7 +83,7 @@ smol = { workspace = true }
 log = { workspace = true }
 rust-i18n.workspace = true
 tracing = { workspace = true }
-chrono = { workspace = true }
+jiff = { workspace = true }
 
 # Serialization
 serde = { workspace = true }
