@@ -328,7 +328,7 @@ mod tests {
         assert!(!can_redo(cx), "a component, after an edit of the graph");
         step(&panel, cx, false);
         assert!(can_redo(cx));
-        panel.update(cx, |panel, cx| add_lamp(panel, cx));
+        panel.update(cx, add_lamp);
         assert!(!can_redo(cx), "the graph, after an edit of a component");
         step(&panel, cx, false);
         step(&panel, cx, true);

@@ -772,6 +772,14 @@ fn words(snake: &str) -> String {
         .join(" ")
 }
 
+/// Build a pin's canonical data type directly from its registered reflection
+/// type info — `type_name` is already the registry-stable identity, so no
+/// string-parsing/conversion layer is needed (the registry resolves it back
+/// to this exact `RuntimeTypeInfo` on demand).
+fn pin_data_type_for(type_info: &RuntimeTypeInfo) -> PinDataType {
+    PinDataType::from_type_str(type_info.type_name)
+}
+
 #[cfg(test)]
 mod title_tests {
     use super::uncatalogued_title;
@@ -799,12 +807,4 @@ mod title_tests {
             assert_eq!(uncatalogued_title(node_type), title, "{node_type}");
         }
     }
-}
-
-/// Build a pin's canonical data type directly from its registered reflection
-/// type info — `type_name` is already the registry-stable identity, so no
-/// string-parsing/conversion layer is needed (the registry resolves it back
-/// to this exact `RuntimeTypeInfo` on demand).
-fn pin_data_type_for(type_info: &RuntimeTypeInfo) -> PinDataType {
-    PinDataType::from_type_str(type_info.type_name)
 }

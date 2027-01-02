@@ -3,6 +3,8 @@
 //! editor's loader, is commented, and the whole set compiles with the real Blueprint compiler and
 //! passes the project validation (trait conformance included).
 
+#![expect(clippy::disallowed_methods)]
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
