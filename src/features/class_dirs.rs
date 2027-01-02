@@ -6,6 +6,8 @@
 //! folder name without the `.class` extension. The engine's
 //! `pulsar_class` registry finds classes by the same rules.
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 use crate::features::events::asset_events::ModuleInputs;
 use engine_fs::virtual_fs as vfs;
 use std::path::{Path, PathBuf};

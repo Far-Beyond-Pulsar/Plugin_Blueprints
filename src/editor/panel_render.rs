@@ -117,20 +117,6 @@ fn row_height(lines: usize) -> f32 {
     (lines as f32 * (LINE_HEIGHT + 2.0) + 10.0).max(56.0)
 }
 
-#[cfg(test)]
-mod output_row_tests {
-    use super::{output_lines, row_height, LINE_CHARS, LINE_HEIGHT};
-
-    #[test]
-    fn a_row_is_as_tall_as_its_lines() {
-        let detail = format!("one\ntwo\n{}", "x".repeat(LINE_CHARS + 1));
-        let lines = output_lines("failed", Some(&detail));
-        assert_eq!(lines.len(), 5);
-        assert!(row_height(lines.len()) >= 5.0 * LINE_HEIGHT);
-        assert_eq!(row_height(1), 56.0);
-    }
-}
-
 impl BlueprintEditorPanel {
     /// Render compiler results panel (compilation history and status)
     pub fn render_compiler_results(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -734,5 +720,19 @@ impl Render for BlueprintEditorPanel {
                     )
                 });
         self.confirm.wrap(content).into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod output_row_tests {
+    use super::{output_lines, row_height, LINE_CHARS, LINE_HEIGHT};
+
+    #[test]
+    fn a_row_is_as_tall_as_its_lines() {
+        let detail = format!("one\ntwo\n{}", "x".repeat(LINE_CHARS + 1));
+        let lines = output_lines("failed", Some(&detail));
+        assert_eq!(lines.len(), 5);
+        assert!(row_height(lines.len()) >= 5.0 * LINE_HEIGHT);
+        assert_eq!(row_height(1), 56.0);
     }
 }

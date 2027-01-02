@@ -1,5 +1,7 @@
 //! Compiler - Compile blueprints to engine script modules or Rust code
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 use crate::editor::panel::{BlueprintEditorPanel, CompilationHistoryEntry};
 use crate::{CompilationState, CompilationStatus};
 use gpui::*;

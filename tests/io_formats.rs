@@ -1,3 +1,5 @@
+#![expect(clippy::disallowed_methods)]
+
 use blueprint_editor_plugin::io::formats::{
     current_format_version, serialize_blueprint_with_header, strip_header_comments, BlueprintAsset,
     BlueprintEditorState,

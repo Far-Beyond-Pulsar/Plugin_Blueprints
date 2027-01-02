@@ -3,6 +3,8 @@
 //! This module provides the main save/load functionality for blueprints,
 //! including autosave, format detection, and legacy format migration.
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 use super::{formats, legacy};
 use crate::core::types::CompilationState;
 use crate::editor::panel::BlueprintEditorPanel;
@@ -1299,7 +1301,7 @@ mod tests {
     use gpui::AppContext as _;
 
     #[test]
-    #[allow(clippy::disallowed_methods)]
+    #[expect(clippy::disallowed_methods)]
     fn files_from_a_newer_engine_are_not_written_over() {
         let dir = std::env::temp_dir().join(format!("{}-newer-class", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
