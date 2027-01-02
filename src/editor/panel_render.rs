@@ -628,6 +628,7 @@ impl BlueprintEditorPanel {
 
 impl Render for BlueprintEditorPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.rendered_in = Some(window.window_handle());
         self.sync_variable_default(window, cx);
         if let Some(error) = self.load_error.as_deref() {
             return v_flex()

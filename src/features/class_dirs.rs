@@ -198,12 +198,34 @@ pub fn module_is_current(dir: &Path, inputs: &ModuleInputs) -> bool {
         .is_some_and(|(entry, store)| store.is_current(&entry.id, &source_hash(dir, inputs)))
 }
 
+/// Whether `dir` has a compiled module in the project's store.
+pub(crate) fn has_module(dir: &Path) -> bool {
+    class_and_store(dir)
+        .is_some_and(|(entry, store)| engine_fs::virtual_fs::is_file(&store.module_path(&entry.id)))
+}
+
 /// Remove `dir`'s compiled module (its graph no longer compiles: no module
 /// from an older graph is left to run).
 pub fn remove_module(dir: &Path) {
     if let Some((entry, store)) = class_and_store(dir) {
         store.remove(&entry.id);
     }
+}
+
+/// A new project folder for a test. A class that is in no project takes the
+/// nearest folder above it with a `Pulsar` folder as its project: for the
+/// system's temporary folder that can be the engine's app data, all of which
+/// is then searched. The folder all of them are in is marked as well, for a task
+/// that runs after its test has removed the project.
+#[cfg(test)]
+pub(crate) fn test_project(name: &str) -> PathBuf {
+    let all = std::env::temp_dir().join("pulsar_blueprint_tests");
+    let root = all.join(format!("{name}_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(all.join("Pulsar.toml"), "").unwrap();
+    std::fs::write(root.join("Pulsar.toml"), "").unwrap();
+    root
 }
 
 #[cfg(test)]

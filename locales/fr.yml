@@ -90,6 +90,9 @@ Blueprint.Viewport.Opening: Ouverture de la vue 3D…
 Blueprint.Viewport.Snap: Magnétisme 0,25 m
 Blueprint.Undo.MoveComponent: Déplacer le composant
 Blueprint.Undo.EditComponent: Modifier le composant
+Blueprint.Undo.AiEdit: Modification par IA
+Blueprint.Undo.AddTrait: "Ajouter un trait"
+Blueprint.Undo.RemoveTrait: "Retirer un trait"
 Blueprint.Undo.AddComponent: Ajouter un composant
 Blueprint.Undo.RemoveComponent: Supprimer le composant
 Blueprint.Undo.EnableComponent: Activer le composant
@@ -201,6 +204,8 @@ Blueprint.Variables.Empty: "Aucune variable\nCliquez sur + pour en créer une"
 Blueprint.Variables.New: Nouvelle variable
 Blueprint.Variables.Cancel: Annuler
 Blueprint.Variables.Create: Créer
+Blueprint.Variables.GetNode: Obtenir %{name}
+Blueprint.Variables.SetNode: Définir %{name}
 Blueprint.Components.Add: Ajouter un composant
 Blueprint.Components.Empty: "Aucun composant\nCliquez sur + pour en ajouter un"
 Blueprint.Components.Delete: Supprimer le composant
@@ -217,9 +222,6 @@ Blueprint.Traits.NoneImplemented: Aucun trait implémenté pour le moment.
 Blueprint.Traits.Missing: "Trait manquant : %{reference}"
 Blueprint.Traits.NotAvailable: Le trait '%{id}' n'est pas disponible dans ce projet
 Blueprint.Traits.Orphaned: Trait retiré. %{count} nœud(s) d'événement placés qu'il fournissait sont orphelins et ne compileront pas tant qu'ils ne sont pas supprimés ou que le trait n'est pas rajouté.
-Blueprint.Traits.NoFilePath: Impossible d'enregistrer la sélection de traits sans chemin de fichier Blueprint
-Blueprint.Traits.SavedNext: Sélection de traits modifiée ; elle sera enregistrée au prochain enregistrement
-Blueprint.Traits.Saving: Enregistrement de la sélection de traits…
 Blueprint.Traits.NoProjectRoot: La racine du projet n'est pas disponible pour la recherche de traits
 Blueprint.Traits.ScanFailed: "Impossible d'analyser les traits du projet : %{error}"
 Blueprint.Orphan.ActionGone: "`%{name}` a disparu"
@@ -231,6 +233,12 @@ Blueprint.Orphan.RetargetTo: Réaffecter à %{target}
 Blueprint.Orphan.RetargetMenu: Réaffecter `%{name}` à
 Blueprint.Orphan.ActionSubtitle: action disparue
 Blueprint.Orphan.ComponentSubtitle: composant disparu
+Blueprint.Event.Gone: "L’événement envoyé par ce nœud n’existe plus"
+Blueprint.Event.GoneDetail: "Ce nœud envoie un événement personnalisé que la classe n’a plus. Supprimez le nœud ou annulez la suppression de l’événement."
+Blueprint.Event.GoneSubtitle: "événement absent"
+Blueprint.Orphan.VariableGone: "`%{name}` a disparu"
+Blueprint.Orphan.VariableDetail: Un nœud de lecture ou d'écriture utilise la variable `%{name}`, que la classe n'a plus (supprimée ou renommée). Ajoutez de nouveau la variable ou supprimez le nœud.
+Blueprint.Orphan.VariableSubtitle: variable disparue
 Blueprint.Menu.ToggleBreakpoint: Activer/désactiver le point d'arrêt  ⏹
 Blueprint.Menu.Uncollapse: Développer le nœud
 Blueprint.Menu.Collapse: Réduire en un nœud
@@ -271,6 +279,7 @@ Blueprint.Validation.Errors: "%{count} erreurs"
 Blueprint.Compile.NoClass: Aucune classe chargée — compilation impossible
 Blueprint.Compile.ScriptFailed: "Échec de la compilation du module de script :\n%{errors}"
 Blueprint.Compile.NoEvents: Aucun nœud d'événement dans le graphe
+Blueprint.Compile.FindingHint: Corrigez le problème, puis recompilez la classe.
 Blueprint.Compile.EventsDirFailed: "Impossible de créer le dossier events : %{error}"
 Blueprint.Compile.WriteFailed: "Impossible d'écrire %{file} : %{error}"
 Blueprint.Task.RecordAssets: Enregistrement des assets d'une classe Blueprint
@@ -301,7 +310,6 @@ Blueprint.Undo.ExpandCollapsed: "Développer le graphe réduit"
 Blueprint.Undo.CollapseToNode: "Réduire en un nœud"
 Blueprint.Panel.SearchNodeProperties: "Rechercher dans les propriétés du nœud…"
 Blueprint.Error.NotLoaded: "Aucune classe chargée dans l'éditeur Blueprint"
-Blueprint.Error.CanvasNotReady: "Le canevas du graphe principal n'est pas prêt"
 Blueprint.Error.NoClassForTraits: "Aucune classe chargée : impossible de résoudre les traits"
 Blueprint.Error.NoProjectRoot: "Impossible de déterminer la racine du projet pour résoudre les traits"
 Blueprint.Error.NoMainTab: "Onglet du graphe principal introuvable"
@@ -365,6 +373,7 @@ Blueprint.Error.DeleteAutosave: "Impossible de supprimer la sauvegarde automatiq
 Blueprint.Error.Export: "Impossible d'exporter le Blueprint : %{e}"
 Blueprint.Palette.LocalMacros: "Macros locales"
 Blueprint.Palette.CustomEvents: "Événements personnalisés"
+Blueprint.Palette.Variables: "Variables"
 
 # Add-menu category names (keyed by the English text)
 "Array": "Tableau"
@@ -442,3 +451,8 @@ Blueprint.Types.BadName: "« %{name} » n'est pas un nom : utilisez des lettres,
 Blueprint.Types.Taken: "Le moteur a déjà un type appelé %{name}. Choisissez un autre nom."
 Blueprint.Types.Twice: "« %{name} » est utilisé deux fois. Donnez à chaque ligne son propre nom."
 Blueprint.Types.BadDefault: "Champ \"%{name}\" : %{why}"
+Blueprint.Types.NameInUse: "Une autre structure ou énumération s'appelle déjà %{name}. Choisissez un autre nom."
+Blueprint.Types.NumberTwice: "Le numéro %{number} est utilisé deux fois."
+Blueprint.Types.NoSuchType: "Il n'existe aucun type appelé %{name}."
+Blueprint.Types.HoldsItself: "Une structure ne peut pas se contenir elle-même ni imbriquer trop de structures : %{chain}"
+Blueprint.Types.ReservedVariant: "Une variante ne peut pas s'appeler Default."

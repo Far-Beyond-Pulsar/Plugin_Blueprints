@@ -22,6 +22,10 @@ use gpui::Context;
 use crate::editor::graph_canvas_panel::GraphCanvasPanel;
 use crate::editor::panel::BlueprintEditorPanel;
 
+mod tool;
+
+pub(crate) use tool::{is_call, Breakpoint, Breakpoints, DebugView, StopDetail, WiredInput};
+
 /// How often the running games are asked.
 const POLL: Duration = Duration::from_millis(100);
 
@@ -63,22 +67,24 @@ pub struct Debugging {
     step: Option<Step>,
     /// A step on its way to its game.
     command: Option<(u64, Command)>,
+    /// The serial of the last stop each game was told to leave, so that one
+    /// stop is left once: a second step would be lost, or replace the first.
+    sent: BTreeMap<u64, u64>,
     /// When each highlighted node was last said to have run.
     lit: BTreeMap<String, Instant>,
     /// The nodes the canvases were last told to highlight.
     shown: BTreeSet<String>,
+    /// How many breakpoints the canvases hold.
+    marked: usize,
+    /// Those inside macros, as compiled.
+    inlined: tool::Inlined,
+    /// Where the stop is, as the graphs name it.
+    place: Option<tool::Place>,
 }
 
 impl Debugging {
     pub fn breakpoint_count(&self) -> usize {
-        self.class
-            .as_deref()
-            .and_then(|class| {
-                script_debug::classes()
-                    .into_iter()
-                    .find(|wanted| wanted.class == class)
-            })
-            .map_or(0, |wanted| wanted.nodes.len())
+        self.marked
     }
 
     /// Go on from the stop.
@@ -139,7 +145,7 @@ impl BlueprintEditorPanel {
         .detach();
     }
 
-    fn poll_debugger(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn poll_debugger(&mut self, cx: &mut Context<Self>) {
         let class = self
             .current_class_path
             .as_deref()
@@ -153,20 +159,20 @@ impl BlueprintEditorPanel {
             self.debugger.lit.clear();
         }
         let Some(class) = class else {
+            self.debugger.marked = 0;
             return;
         };
 
-        let mut nodes = BTreeSet::new();
         let mut step = self.debugger.step.take();
         // Watching runs every object of the class interpreted, so only for a graph on screen.
         let mut watch = false;
         for (_, canvas) in self.graph_panels.clone() {
             canvas.update(cx, |canvas, _| {
                 watch |= self.editor_shown && canvas.tab_shown;
-                nodes.extend(canvas.breakpoints.iter().cloned());
                 step = canvas.debug_step.take().or(step);
             });
         }
+        let nodes = self.compiled_breakpoints(cx);
         script_debug::set_class(ClassNodes {
             class: class.clone(),
             nodes: nodes.into_iter().collect(),
@@ -174,11 +180,11 @@ impl BlueprintEditorPanel {
             watch,
         });
         if let (Some(step), Some((game, stop))) = (step, &self.debugger.stop) {
-            let command = Command {
-                serial: stop.serial,
-                step,
-            };
-            self.debugger.command = Some((*game, command));
+            let (game, serial) = (*game, stop.serial);
+            if self.debugger.sent.get(&game) != Some(&serial) {
+                self.debugger.sent.insert(game, serial);
+                self.debugger.command = Some((game, Command { serial, step }));
+            }
         }
 
         let games: Vec<u64> = game_line::all_games().iter().map(|game| game.id).collect();
@@ -200,6 +206,12 @@ impl BlueprintEditorPanel {
                 Err(error) => tracing::debug!("Debugger: {error}"),
             }
         }
+        // A step for a game that ended has nowhere to go.
+        let replies = &self.debugger.replies;
+        self.debugger.command = self
+            .debugger
+            .command
+            .filter(|(game, _)| games.contains(game) || !replies.contains_key(game));
         self.debugger.replies.retain(|game, _| games.contains(game));
         self.debugger.asked.retain(|game| games.contains(game));
 
@@ -245,11 +257,11 @@ impl BlueprintEditorPanel {
         lit.extend(ran.into_iter().map(|node| (node, now)));
         lit.retain(|_, at| now.duration_since(*at) < LIT);
         let shown: BTreeSet<String> = match &self.debugger.stop {
-            Some((_, stop)) => stop
-                .frames
-                .last()
-                .and_then(|frame| frame.node.clone())
-                .into_iter()
+            Some(_) => self
+                .debugger
+                .place
+                .iter()
+                .map(|place| place.node().to_owned())
                 .collect(),
             None => lit.keys().cloned().collect(),
         };
@@ -280,10 +292,11 @@ impl BlueprintEditorPanel {
         if !stop_changed {
             // A tab opened while the game is stopped shows the stop too.
             if let Some((_, stop)) = &self.debugger.stop {
+                let place = self.debugger.place.clone();
                 for (_, canvas) in self.graph_panels.clone() {
                     canvas.update(cx, |canvas, cx| {
                         if canvas.debug.is_none() {
-                            canvas.debug = Some(canvas_debug(canvas, stop, cx));
+                            canvas.debug = Some(canvas_debug(canvas, stop, place.as_ref(), cx));
                             cx.notify();
                         }
                     });
@@ -295,15 +308,16 @@ impl BlueprintEditorPanel {
             return;
         }
         self.debugger.stop = stop.clone();
-        let node = stop
+        let place = stop
             .as_ref()
-            .and_then(|(_, stop)| stop.frames.last()?.node.clone());
+            .and_then(|(_, stop)| self.stop_place(stop, cx));
+        self.debugger.place = place.clone();
         for (_, canvas) in self.graph_panels.clone() {
             canvas.update(cx, |canvas, cx| {
                 canvas.debug = stop
                     .as_ref()
-                    .map(|(_, stop)| canvas_debug(canvas, stop, cx));
-                if let Some(node) = &node {
+                    .map(|(_, stop)| canvas_debug(canvas, stop, place.as_ref(), cx));
+                if let Some(node) = place.as_ref().and_then(|place| place.node_on(&canvas.id)) {
                     if canvas.graph(cx).nodes.contains_key(node) {
                         canvas.animate_pan_to_node(node, cx);
                     }
@@ -315,8 +329,19 @@ impl BlueprintEditorPanel {
     }
 }
 
-fn canvas_debug(canvas: &GraphCanvasPanel, stop: &Stop, cx: &gpui::App) -> CanvasDebug {
-    let node = stop.frames.last().and_then(|frame| frame.node.clone());
+fn canvas_debug(
+    canvas: &GraphCanvasPanel,
+    stop: &Stop,
+    place: Option<&tool::Place>,
+    cx: &gpui::App,
+) -> CanvasDebug {
+    let node = place
+        .and_then(|place| place.node_on(&canvas.id))
+        .map(str::to_owned);
+    // The values of a macro's nodes are under the ids of its call.
+    let prefix = place
+        .filter(|place| node.as_deref() == Some(place.node()))
+        .map_or("", tool::Place::prefix);
     let graph = canvas.graph(cx);
     let value = |source: &str, pin: &str| {
         stop.pins
@@ -332,7 +357,8 @@ fn canvas_debug(canvas: &GraphCanvasPanel, stop: &Stop, cx: &gpui::App) -> Canva
                 .iter()
                 .filter(|wire| wire.target_node == node)
                 .filter_map(|wire| {
-                    let value = value(&wire.source_node, &wire.source_pin)?;
+                    let source = format!("{prefix}{}", wire.source_node);
+                    let value = value(&source, &wire.source_pin)?;
                     Some((wire.target_pin.clone(), value))
                 })
                 .collect()

@@ -4,11 +4,13 @@
 use std::rc::Rc;
 
 use gpui::{App, Context, Window};
+use graphy::GraphDescription;
 use plugin_editor_api::undo::lock;
 use serde::{de::DeserializeOwned, Serialize};
 
 use super::class::{ClassEdit, EditedValue, GraphStep, Items, Part};
 use crate::editor::panel::BlueprintEditorPanel;
+use crate::features::traits;
 
 /// The ids of the selected variable, event, macro and component.
 type Selected = [Option<String>; 4];
@@ -43,6 +45,7 @@ impl BlueprintEditorPanel {
             Part::Variables => values(&self.class_variables, |v| &v.id),
             Part::Events => values(&self.local_event_defs, |d| &d.uid),
             Part::Macros => values(&self.subgraphs, |s| &s.id),
+            Part::Traits => traits::undo::items(&self.blueprint_metadata),
         }
     }
 
@@ -53,6 +56,22 @@ impl BlueprintEditorPanel {
             Part::Variables => put(&mut self.class_variables, &now, made),
             Part::Events => put(&mut self.local_event_defs, &now, made),
             Part::Macros => put(&mut self.subgraphs, &now, made),
+            Part::Traits => {
+                let before = self.blueprint_metadata.implemented_trait_ids.clone();
+                traits::undo::put(&mut self.blueprint_metadata, made);
+                // A trait file moved since the edit has its path under a new
+                // name, which goes with its id.
+                let metadata = &mut self.blueprint_metadata;
+                for asset in &self.implemented_trait_catalog {
+                    if before.contains(&asset.id)
+                        && !metadata.implemented_trait_ids.contains(&asset.id)
+                    {
+                        metadata
+                            .implemented_traits
+                            .retain(|path| path != &asset.path);
+                    }
+                }
+            }
         }
     }
 
@@ -78,6 +97,9 @@ impl BlueprintEditorPanel {
             .zip(before)
             .map(|(&part, before)| (part, before, self.items(part)));
         let edit = ClassEdit::between(label, value, lists)?;
+        if parts.contains(&Part::Variables) {
+            self.publish_variable_nodes();
+        }
         self.is_dirty = true;
         let history = self.class_history.clone();
         let mut history = lock(&history);
@@ -85,7 +107,10 @@ impl BlueprintEditorPanel {
         if last
             .is_some_and(|last| edit.takes_back(last) && !self.graph_edited_since(last.order, cx))
         {
-            history.undo(|_| true);
+            history.undo(|taken| {
+                taken.undone = super::next_order();
+                true
+            });
             return None;
         }
         let order = edit.order;
@@ -117,15 +142,18 @@ impl BlueprintEditorPanel {
         }
     }
 
-    /// Takes the last edit of the class back, or makes it again.
+    /// Takes the last edit of the class back, or makes it again. Returns
+    /// whether it could; `Err` when it did, but what it writes to disk at once
+    /// could not be written.
     pub(crate) fn step_class(
         &mut self,
         forward: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> Result<bool, String> {
         let (old_events, old_subgraphs) = (self.local_event_defs.clone(), self.subgraphs.clone());
         let old_variables = self.class_variables.clone();
+        let old_traits = self.items(Part::Traits);
         let selected = self.selected_items();
         // A macro that goes keeps what was drawn in its open tab.
         for id in old_subgraphs.iter().map(|s| &s.id) {
@@ -141,6 +169,9 @@ impl BlueprintEditorPanel {
                 self.put_items(part, items);
             }
             graphs = edit.graphs.clone();
+            if !forward {
+                edit.undone = super::next_order();
+            }
             true
         };
         let stepped = if forward {
@@ -150,9 +181,10 @@ impl BlueprintEditorPanel {
         };
         if stepped.is_none() {
             cx.notify();
-            return;
+            return Ok(false);
         }
 
+        let mut unsaved = None;
         self.select_items(selected);
         // The property editors are addressed by position.
         self.prefab_property_state.clear();
@@ -160,6 +192,7 @@ impl BlueprintEditorPanel {
             self.variable_default_of = None;
             if let Err(e) = self.save_variables_to_class() {
                 tracing::error!("Failed to save variables: {e}");
+                unsaved = Some(e);
             }
         }
         self.refresh_definition_inputs(&old_events, &old_subgraphs, window, cx);
@@ -168,24 +201,65 @@ impl BlueprintEditorPanel {
         self.refresh_canvases(cx);
         self.refresh_graph_workspace_tabs(window, cx);
         self.step_graphs(graphs, forward, cx);
+        if self.items(Part::Traits) != old_traits {
+            self.trait_assignments_changed(cx);
+        }
         self.is_dirty = true;
         cx.notify();
+        unsaved.map_or(Ok(true), Err)
     }
 
-    /// Deferred: the canvases tell this editor of the change.
-    fn step_graphs(&self, mut graphs: Vec<GraphStep>, forward: bool, cx: &mut Context<Self>) {
+    /// Deferred: the canvases tell this editor of the change. A graph without a
+    /// canvas is changed at once.
+    fn step_graphs(&mut self, mut graphs: Vec<GraphStep>, forward: bool, cx: &mut Context<Self>) {
         if !forward {
             graphs.reverse();
         }
         for step in graphs {
             let canvas = self.graph_panels.iter().find(|(id, _)| *id == step.tab);
             let Some((_, canvas)) = canvas.cloned() else {
+                self.step_without_canvas(&step, forward);
                 continue;
             };
             let step = Rc::new(step);
             cx.defer(move |cx| {
                 canvas.update(cx, |canvas, cx| canvas.step_system(&step, forward, cx))
             });
+        }
+    }
+
+    /// [`GraphCanvasPanel::step_system`] for a graph that has no canvas: the
+    /// one its tab holds, or the stored definition.
+    fn step_without_canvas(&mut self, step: &GraphStep, forward: bool) {
+        let apply = |graph: &mut GraphDescription| {
+            let retype = crate::features::events::follow::retype_step(step, graph, forward);
+            if let Some(commands) = retype {
+                for command in commands {
+                    let _ = command.apply(graph);
+                }
+                return;
+            }
+            if !forward {
+                step.changes.still_mine(graph).undo(graph);
+                return;
+            }
+            for command in &step.commands {
+                // Refused when the class edit already brought it back.
+                let _ = command.apply(graph);
+            }
+        };
+        let tab = self
+            .open_tabs
+            .iter_mut()
+            .find(|tab| tab.id == step.tab && !tab.is_library_macro);
+        if let Some(doc) = tab.and_then(|tab| tab.pending.as_mut()) {
+            apply(&mut doc.graph);
+            return;
+        }
+        if let Some(stored) = self.subgraphs.iter_mut().find(|s| s.id == step.tab) {
+            let mut doc = Self::stored_doc(stored);
+            apply(&mut doc.graph);
+            stored.graph = crate::io::canvas_doc::to_authored(&doc.graph, &doc.sidecar);
         }
     }
 

@@ -5,21 +5,47 @@ use graphy_gpui::GraphProfile as _;
 use graphy_render::{FixedAdvance, LayoutMetrics, Scene};
 use plugin_editor_api::{AiToolDefinition, PluginError};
 use serde_json::{json, Value};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
-use std::time::Instant;
-use tool_registry::{PluginToolRegistry, ToolContext, ToolRegistry};
+use std::sync::{mpsc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+use tool_registry::{PluginToolRegistry, ToolContext, ToolEffect, ToolRegistry};
 use tool_registry_macros::tool;
 use tracing::debug;
+use ui_common::ui_call::Job;
+
+mod compile;
+mod debug;
+
+mod node_tools;
+pub(crate) use node_tools::NodeWork;
 
 use crate::canvas_profile::{BlueprintProfile, SharedProfileData};
 use crate::core::definitions::NodeDefinitions;
+use crate::core::subgraph_ref::SubGraphReference;
 use crate::core::types::NodeType;
 use crate::features::macros::operations::type_string;
-use crate::features::prefabs::{component_getter_node, component_getter_type};
 use crate::io::canvas_doc::{connection_id as edge_id, property_string, property_value};
+
+mod graphs;
+
+pub(crate) use graphs::{CanvasRead, GraphRef};
+
+mod class_steps;
+#[cfg(test)]
+mod class_tests;
+mod class_tools;
+mod event_steps;
+#[cfg(test)]
+mod event_tests;
+mod macro_steps;
+#[cfg(test)]
+mod macro_tests;
+mod trait_steps;
+#[cfg(test)]
+mod trait_tests;
+pub(crate) use class_tools::{EditorAnswer, EditorWork};
 
 #[derive(Clone)]
 struct BlueprintAiSession {
@@ -30,16 +56,8 @@ struct BlueprintAiSession {
     /// and its components' (`On Input Action`), which the static library does
     /// not have.
     published: SharedProfileData,
-}
-
-pub(crate) struct AiGraphUpdate {
-    /// Save the open Blueprint instead of applying a graph change.
-    pub save: bool,
-    /// Only report the live canvas graph.
-    pub read: bool,
-    pub before: GraphDescription,
-    pub after: GraphDescription,
-    response: smol::channel::Sender<Result<AiGraphUpdateAck, String>>,
+    /// The macros and collapsed nodes `graph` can name, as last read.
+    graphs: Vec<GraphRef>,
 }
 
 pub(crate) struct AiGraphUpdateAck {
@@ -47,17 +65,117 @@ pub(crate) struct AiGraphUpdateAck {
     pub applied: bool,
 }
 
-impl AiGraphUpdate {
-    pub(crate) async fn respond(self, result: Result<AiGraphUpdateAck, String>) {
-        let _ = self.response.send(result).await;
-    }
+/// What a finished save left: the file holds the graph, and `unsaved_changes`
+/// says whether the editor holds changes that the file does not.
+#[derive(Clone, Debug)]
+pub(crate) struct Saved {
+    pub unsaved_changes: bool,
+}
+
+/// How a save ended, or why it did not save.
+pub(crate) type SaveOutcome = Result<Saved, String>;
+
+/// Where the outcome of a save that has begun arrives.
+pub(crate) type SaveWait = mpsc::Receiver<SaveOutcome>;
+
+/// What a tool asks of the editor showing a Blueprint. Called on the UI thread.
+pub(crate) trait LiveCanvas {
+    /// The main graph, or the macro or collapsed node `graph` names. With
+    /// `edit` a graph that [`Self::apply`] could not change is refused.
+    fn read(&mut self, graph: Option<&str>, edit: bool) -> Result<CanvasRead, String>;
+    /// Make the canvas's graph `after`, as one undo step, if it still shows
+    /// `before`, the graph the edit was made on. `graph` is as for
+    /// [`Self::read`].
+    fn apply(
+        &mut self,
+        graph: Option<&str>,
+        before: &GraphDescription,
+        after: &GraphDescription,
+    ) -> Result<AiGraphUpdateAck, String>;
+    /// Start the editor's own Save.
+    fn save(&mut self) -> Result<SaveWait, String>;
+    /// Do `work` on the editor itself, for what is not in the graph.
+    fn on_editor(&mut self, work: EditorWork) -> EditorAnswer;
+    /// The toolbar's Compile: join the run in progress or start one, or with
+    /// `start` false hand over the latest run.
+    fn compile(
+        &mut self,
+        start: bool,
+    ) -> Result<crate::features::compilation::compiler::CompileAsk, String>;
+    /// Run `work` on the editor itself, as a person's click does.
+    fn with_panel(&mut self, work: PanelWork) -> Result<(), String>;
+    /// Do `work` on the canvas itself, as the node picker does: the main
+    /// graph's, or that of the macro or collapsed node `graph` names.
+    fn on_canvas(&mut self, graph: Option<&str>, work: NodeWork) -> Result<Value, String>;
+    /// A call's request is done. A failed one leaves no tab it opened.
+    fn call_ended(&mut self, _failed: bool) {}
+}
+
+/// Work on the editor, on the UI thread.
+pub(crate) type PanelWork = Box<
+    dyn FnOnce(
+            &mut crate::editor::panel::BlueprintEditorPanel,
+            &mut gpui::Window,
+            &mut gpui::Context<crate::editor::panel::BlueprintEditorPanel>,
+        ) + Send,
+>;
+
+/// A tool's request in the editor's queue. A call that gives up takes it back,
+/// so that it does nothing later ([`ui_common::ui_call::request`]).
+pub(crate) type LiveJob = Job<Box<dyn LiveCanvas>>;
+
+/// How long a tool waits: for the editor to take and answer a request (or for
+/// the edit before it), and for a save to end.
+#[derive(Clone, Copy)]
+pub(crate) struct Limits {
+    pub editor: Duration,
+    pub save: Duration,
+}
+
+thread_local! {
+    static LIMITS: Cell<Limits> = const {
+        Cell::new(Limits {
+            editor: Duration::from_secs(10),
+            save: Duration::from_secs(60),
+        })
+    };
+}
+
+fn limits() -> Limits {
+    LIMITS.with(Cell::get)
+}
+
+/// Shorter limits for the calls made on this thread.
+#[cfg(test)]
+pub(crate) fn set_limits(limits: Limits) {
+    LIMITS.with(|slot| slot.set(limits));
+}
+
+/// Have the editor behind `route` do `work`, within the editor limit.
+fn ask<R: Send + 'static>(
+    route: &smol::channel::Sender<LiveJob>,
+    work: impl FnOnce(&mut dyn LiveCanvas) -> Result<R, String> + Send + 'static,
+) -> Result<R> {
+    let (job, request) = ui_common::ui_call::request(move |canvas: &mut Box<dyn LiveCanvas>| {
+        let answer = work(canvas.as_mut());
+        canvas.call_ended(answer.is_err());
+        answer
+    });
+    // Unbounded, so this never waits.
+    route
+        .send_blocking(job)
+        .map_err(|_| anyhow!("Live Blueprint editor is no longer available"))?;
+    request
+        .wait(limits().editor)
+        .map_err(|error| anyhow!("The Blueprint editor did not answer: {error}"))?
+        .map_err(|error| anyhow!("{error}"))
 }
 
 #[derive(Default)]
 struct RuntimeState {
     active_file: Option<PathBuf>,
     sessions: HashMap<PathBuf, BlueprintAiSession>,
-    live_editors: HashMap<PathBuf, smol::channel::Sender<AiGraphUpdate>>,
+    live_editors: HashMap<PathBuf, smol::channel::Sender<LiveJob>>,
 }
 
 static STATE: OnceLock<Mutex<RuntimeState>> = OnceLock::new();
@@ -114,6 +232,7 @@ pub fn upsert_session(file_path: PathBuf, graph: GraphDescription) {
                 graph,
                 dirty: false,
                 published: Default::default(),
+                graphs: Vec::new(),
             },
         );
     }
@@ -124,7 +243,7 @@ pub(crate) fn register_live_editor(
     key: PathBuf,
     graph: GraphDescription,
     published: SharedProfileData,
-) -> smol::channel::Receiver<AiGraphUpdate> {
+) -> smol::channel::Receiver<LiveJob> {
     let (sender, receiver) = smol::channel::unbounded();
     if let Ok(mut guard) = state().lock() {
         guard.active_file = Some(key.clone());
@@ -135,6 +254,7 @@ pub(crate) fn register_live_editor(
                 graph,
                 dirty: false,
                 published,
+                graphs: Vec::new(),
             },
         );
         guard.live_editors.insert(key, sender);
@@ -304,7 +424,10 @@ fn refuse_while_loading(requested: &Path) -> Result<()> {
 /// Copy the live canvas into the session, so a call sees what the editor
 /// shows (the user's edits too). The canvas is built by the editor's first
 /// frame, so a Blueprint that has not drawn yet is an error, not an empty graph.
-fn refresh_session() -> Result<()> {
+///
+/// A named `graph` is returned instead: the session keeps the main graph.
+/// `edit` is as for [`LiveCanvas::read`].
+fn refresh_session(graph: Option<&str>, edit: bool) -> Result<Option<GraphDescription>> {
     let requested = {
         let guard = state()
             .lock()
@@ -321,36 +444,37 @@ fn refresh_session() -> Result<()> {
         match guard.live_editors.get(&key) {
             Some(route) => (key, route.clone()),
             // A session without a live editor (an upserted snapshot).
-            None => return Ok(()),
+            None if graph.is_none() => return Ok(None),
+            None => {
+                return Err(anyhow!(
+                    "No live Blueprint editor is attached to {}",
+                    key.display()
+                ))
+            }
         }
     };
     // The lock is not held while the UI thread answers.
-    let (response, receiver) = smol::channel::bounded(1);
-    let empty = GraphDescription::new("EventGraph");
-    route
-        .send_blocking(AiGraphUpdate {
-            save: false,
-            read: true,
-            before: empty.clone(),
-            after: empty,
-            response,
-        })
-        .map_err(|_| anyhow!("Live Blueprint editor is no longer available"))?;
-    let ack = receiver
-        .recv_blocking()
-        .map_err(|_| anyhow!("Live Blueprint editor did not answer"))?
-        .map_err(|error| anyhow!("{error}"))?;
+    let name = graph.map(str::to_owned);
+    let read = ask(&route, move |canvas| canvas.read(name.as_deref(), edit))?;
     let mut guard = state()
         .lock()
         .map_err(|_| anyhow!("AI session state lock poisoned"))?;
     if let Some(session) = guard.sessions.get_mut(&key) {
-        session.graph = ack.graph;
+        session.graphs = read.graphs;
+        if graph.is_none() {
+            session.graph = read.graph;
+            return Ok(None);
+        }
     }
-    Ok(())
+    Ok(graph.map(|_| read.graph))
 }
 
-fn with_session<R>(f: impl FnOnce(&BlueprintAiSession) -> Result<R>) -> Result<R> {
-    refresh_session()?;
+/// `graph` is the tool's argument: the main graph without it.
+fn with_session<R>(
+    graph: Option<&str>,
+    f: impl FnOnce(&BlueprintAiSession) -> Result<R>,
+) -> Result<R> {
+    let named = refresh_session(graph, false)?;
     let guard = state()
         .lock()
         .map_err(|_| anyhow!("AI session state lock poisoned"))?;
@@ -361,19 +485,30 @@ fn with_session<R>(f: impl FnOnce(&BlueprintAiSession) -> Result<R>) -> Result<R
         .sessions
         .get(&key)
         .ok_or_else(|| anyhow!("Blueprint is not open in editor: {}", key.display()))?;
-    f(session)
+    match named {
+        Some(graph) => f(&BlueprintAiSession {
+            graph,
+            ..session.clone()
+        }),
+        None => f(session),
+    }
 }
 
 /// One editing call at a time, from its read of the canvas to the editor's
 /// answer: two at once would start from the same graph. The UI thread never
 /// takes this, so waiting for it under this lock cannot stop both.
-static EDITS: Mutex<()> = Mutex::new(());
+static EDITS: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
-fn with_session_mut<R>(f: impl FnOnce(&mut BlueprintAiSession) -> Result<R>) -> Result<R> {
-    let _edit = EDITS
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    refresh_session()?;
+fn with_session_mut<R>(
+    graph: Option<&str>,
+    f: impl FnOnce(&mut BlueprintAiSession) -> Result<R>,
+) -> Result<R> {
+    let _edit = EDITS.try_lock_for(limits().editor).ok_or_else(|| {
+        anyhow!(
+            "Another edit of a Blueprint is still running. Nothing was changed; retry the call."
+        )
+    })?;
+    let named = refresh_session(graph, true)?;
     // The edit is made on a copy and the state lock released: the UI thread
     // takes it too (an editor opening or reloading), so waiting for that thread
     // while holding it would stop both.
@@ -395,45 +530,46 @@ fn with_session_mut<R>(f: impl FnOnce(&mut BlueprintAiSession) -> Result<R>) -> 
             .ok_or_else(|| anyhow!("Blueprint is not open in editor: {}", key.display()))?;
         (key, route, session)
     };
+    if let Some(named) = named {
+        session.graph = named;
+    }
+    // Only the main graph is kept in the session.
+    let kept = |graph_now: GraphDescription| graph.is_none().then_some(graph_now);
     let before = session.graph.clone();
     // A call that fails here or below leaves the stored session as it was.
     let result = f(&mut session)?;
     if graphs_match(&session.graph, &before) {
-        store_session(&key, session.graph, session.dirty)?;
+        store_session(&key, kept(session.graph), session.dirty)?;
         return Ok(result);
     }
-    let (response, receiver) = smol::channel::bounded(1);
-    route
-        .send_blocking(AiGraphUpdate {
-            save: false,
-            read: false,
-            before,
-            after: session.graph,
-            response,
-        })
-        .map_err(|_| anyhow!("Live Blueprint editor is no longer available"))?;
-    let ack = receiver
-        .recv_blocking()
-        .map_err(|_| anyhow!("Live Blueprint editor did not acknowledge the AI edit"))?
-        .map_err(|error| anyhow!("Could not apply AI edit to live Blueprint: {error}"))?;
+    let after = session.graph;
+    let name = graph.map(str::to_owned);
+    let ack = ask(&route, move |canvas| {
+        canvas
+            .apply(name.as_deref(), &before, &after)
+            .map_err(|error| format!("Could not apply AI edit to live Blueprint: {error}"))
+    })?;
     if ack.applied {
-        store_session(&key, ack.graph, session.dirty)?;
+        store_session(&key, kept(ack.graph), session.dirty)?;
         Ok(result)
     } else {
-        store_session(&key, ack.graph, true)?;
+        store_session(&key, kept(ack.graph), true)?;
         Err(anyhow!(
             "The live graph changed since the AI snapshot. The session was refreshed; retry the edit."
         ))
     }
 }
 
-/// Keep what a call made of the session `key`. Takes the state lock.
-fn store_session(key: &Path, graph: GraphDescription, dirty: bool) -> Result<()> {
+/// Keep what a call made of the session `key`: its main graph, if the call
+/// worked on that. Takes the state lock.
+fn store_session(key: &Path, graph: Option<GraphDescription>, dirty: bool) -> Result<()> {
     let mut guard = state()
         .lock()
         .map_err(|_| anyhow!("AI session state lock poisoned"))?;
     if let Some(session) = guard.sessions.get_mut(key) {
-        session.graph = graph;
+        if let Some(graph) = graph {
+            session.graph = graph;
+        }
         session.dirty = dirty;
     }
     Ok(())
@@ -539,8 +675,11 @@ fn blueprint_profile() -> BlueprintProfile {
 /// The title a node shows: an event's, its catalogue name, or the title of a
 /// node the catalogue does not list.
 fn node_title(node: &NodeInstance) -> String {
-    crate::features::events::engine_events::describe_node_type(&node.node_type)
-        .map(|(title, _)| title)
+    crate::features::variables::nodes::title(node)
+        .or_else(|| {
+            crate::features::events::engine_events::describe_node_type(&node.node_type)
+                .map(|(title, _)| title)
+        })
         .or_else(|| {
             NodeDefinitions::load()
                 .get_node_definition(&node.node_type)
@@ -581,7 +720,7 @@ fn node_to_json(node: &NodeInstance, scene: &Scene) -> Value {
             "data_type": type_string(pin.data_type()),
         })
     };
-    json!({
+    let mut value = json!({
         "id": node.id,
         "definition_id": node.node_type,
         "title": node_title(node),
@@ -595,7 +734,12 @@ fn node_to_json(node: &NodeInstance, scene: &Scene) -> Value {
             .get_node_definition(&node.node_type)
             .map(|d| d.description.clone())
             .unwrap_or_default(),
-    })
+    });
+    // A call of a macro, or a collapsed node: what `graph` takes to go into it.
+    if let Some(called) = SubGraphReference::decode(&node.node_type, &[]) {
+        value["graph"] = json!(called.id);
+    }
+    value
 }
 
 fn comment_to_json(comment: &GraphComment) -> Value {
@@ -620,7 +764,7 @@ fn connection_to_json(connection: &Connection) -> Value {
 }
 
 /// Recomputes which nodes each comment box fully contains.
-fn update_comment_containment(graph: &mut GraphDescription) {
+pub(crate) fn update_comment_containment(graph: &mut GraphDescription) {
     if graph.comments.is_empty() {
         return;
     }
@@ -750,10 +894,8 @@ fn sorted_nodes(graph: &GraphDescription) -> Vec<&NodeInstance> {
     nodes
 }
 
-/// Save the open Blueprint to its class folder, like the editor's Save button.
-/// The write runs as an editor task; follow it with logs_query.
-#[tool(category = "blueprint")]
-pub fn blueprint_save() -> Result<Value> {
+/// The Blueprint the call is for, and the way to its editor.
+fn live_route() -> Result<(PathBuf, smol::channel::Sender<LiveJob>)> {
     let requested = {
         let guard = state()
             .lock()
@@ -761,35 +903,58 @@ pub fn blueprint_save() -> Result<Value> {
         requested_file(&guard)?
     };
     refuse_while_loading(&requested)?;
-    // The state lock is released before waiting for the UI thread.
-    let (key, route, graph) = {
-        let guard = state()
-            .lock()
-            .map_err(|_| anyhow!("AI session state lock poisoned"))?;
-        let key =
-            resolve_session_key(&guard, &requested).ok_or_else(|| not_open(&guard, &requested))?;
-        let route =
-            guard.live_editors.get(&key).cloned().ok_or_else(|| {
-                anyhow!("No live Blueprint editor is attached to {}", key.display())
-            })?;
-        let graph = guard.sessions[&key].graph.clone();
-        (key, route, graph)
-    };
-    let (response, receiver) = smol::channel::bounded(1);
-    route
-        .send_blocking(AiGraphUpdate {
-            save: true,
-            read: false,
-            before: graph.clone(),
-            after: graph,
-            response,
-        })
-        .map_err(|_| anyhow!("Live Blueprint editor is no longer available"))?;
-    receiver
-        .recv_blocking()
-        .map_err(|_| anyhow!("Live Blueprint editor did not answer the save"))?
-        .map_err(|error| anyhow!("Save failed: {error}"))?;
-    Ok(json!({ "ok": true, "save_started": true, "file": key.display().to_string() }))
+    let guard = state()
+        .lock()
+        .map_err(|_| anyhow!("AI session state lock poisoned"))?;
+    let key =
+        resolve_session_key(&guard, &requested).ok_or_else(|| not_open(&guard, &requested))?;
+    let route = guard
+        .live_editors
+        .get(&key)
+        .cloned()
+        .ok_or_else(|| anyhow!("No live Blueprint editor is attached to {}", key.display()))?;
+    Ok((key, route))
+}
+
+/// Save the open Blueprint to its class folder, like the editor's Save button,
+/// and wait for the result. `saved` is true only if the file holds what the
+/// editor holds; otherwise `message` says why, or the call fails with the reason.
+#[tool(category = "blueprint", effect = "destructive")]
+pub fn blueprint_save() -> Result<Value> {
+    let (key, route) = live_route()?;
+    let saving = ask(&route, |canvas| canvas.save())?;
+    let file = key.display().to_string();
+    match saving.recv_timeout(limits().save) {
+        Ok(Ok(Saved {
+            unsaved_changes: false,
+        })) => Ok(json!({ "ok": true, "saved": true, "file": file })),
+        Ok(Ok(Saved {
+            unsaved_changes: true,
+        })) => Ok(json!({
+            "ok": false,
+            "saved": false,
+            "unsaved_changes": true,
+            "file": file,
+            "message": "The file was written with what the Blueprint held when the save began. \
+                        Changes made since are not in it: call blueprint_save again.",
+        })),
+        Ok(Err(error)) => Err(anyhow!("Save failed: {error}")),
+        Err(mpsc::RecvTimeoutError::Timeout) => Ok(json!({
+            "ok": false,
+            "saved": false,
+            "still_saving": true,
+            "file": file,
+            "message": format!(
+                "The save had not ended after {:?}. It may still finish: follow it with \
+                 tasks_list and logs_query, then call blueprint_save again to confirm.",
+                limits().save
+            ),
+        })),
+        Err(mpsc::RecvTimeoutError::Disconnected) => Err(anyhow!(
+            "The Blueprint editor closed before the save reported its result. It may still \
+             finish: check the file."
+        )),
+    }
 }
 
 fn pin_summary(instance: &NodeInstance) -> Value {
@@ -814,51 +979,6 @@ fn published_data() -> SharedProfileData {
         .unwrap_or_default()
 }
 
-/// The prefab components of the class in folder `class_dir`, as
-/// `(index, class name, slot id)`. Empty without a readable prefab.
-fn prefab_components(class_dir: &Path) -> Vec<(usize, String, String)> {
-    pulsar_class::prefab::PrefabAsset::load_from_dir(class_dir)
-        .map(|prefab| {
-            prefab
-                .components
-                .into_iter()
-                .enumerate()
-                .map(|(index, c)| (index, c.class_name, c.slot_id))
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-/// The getter node `get_component_ref::<Class>::<index>` of the class in
-/// `class_dir`, as dragging the component onto the graph makes it.
-fn component_getter(
-    class_dir: &Path,
-    definition_id: &str,
-    position: graphy::Position,
-) -> Result<NodeInstance> {
-    let components = prefab_components(class_dir);
-    let found = components
-        .iter()
-        .find(|(index, class, _)| component_getter_type(class, *index) == definition_id);
-    let Some((index, class, slot_id)) = found else {
-        let have = components
-            .iter()
-            .map(|(index, class, _)| component_getter_type(class, *index))
-            .collect::<Vec<_>>()
-            .join(", ");
-        return Err(anyhow!(
-            "No such component: {definition_id}. This Blueprint's saved prefab has: {have}"
-        ));
-    };
-    Ok(component_getter_node(
-        uuid::Uuid::new_v4().to_string(),
-        *index,
-        slot_id.clone(),
-        class,
-        position,
-    ))
-}
-
 /// The folder of the Blueprint the call is for.
 fn requested_class_dir() -> Option<PathBuf> {
     let guard = state().lock().ok()?;
@@ -873,7 +993,7 @@ fn requested_class_dir() -> Option<PathBuf> {
 /// * `by` - "node" (part of a node type), "variable" (the exact name; finds its
 ///   get and set nodes) or "asset" (part of an asset path, also in components).
 /// * `query` - What to look for.
-#[tool(category = "blueprint")]
+#[tool(category = "blueprint", effect = "read_only")]
 pub fn blueprint_find_uses(by: String, query: String) -> Result<Value> {
     use crate::features::class_dirs::project_root_of;
     use crate::features::find_uses::{find_in_project, FindBy};
@@ -887,134 +1007,26 @@ pub fn blueprint_find_uses(by: String, query: String) -> Result<Value> {
     Ok(json!({ "ok": true, "uses": found.uses, "unreadable": found.unreadable }))
 }
 
-/// Search the node catalogue for definition ids usable with blueprint_add_node.
-/// Every word of the query must appear in the id, name, category or description.
-/// Needs no open Blueprint. With one open and a query, the event nodes its
-/// editor offers (component, input and trait events) are listed first.
+/// Summarize graph-wide structure and counts, and list the macros and collapsed
+/// nodes that the `graph` argument of the node tools can name.
 ///
 /// # Arguments
-/// * `query` - Words to search for, e.g. "distance vec3". Omit to list all.
-/// * `limit` - Most results to return (default 40, at most 200).
-#[tool(category = "blueprint")]
-pub fn blueprint_search_node_definitions(
-    query: Option<String>,
-    limit: Option<i64>,
-) -> Result<Value> {
-    let words: Vec<String> = query
-        .unwrap_or_default()
-        .to_lowercase()
-        .split_whitespace()
-        .map(str::to_owned)
-        .collect();
-    let limit = limit.unwrap_or(40).clamp(1, 200) as usize;
-    let matched: Vec<_> = NodeDefinitions::load()
-        .categories
-        .iter()
-        .flat_map(|category| category.nodes.iter().map(move |node| (category, node)))
-        .filter(|(category, node)| {
-            let haystack = format!(
-                "{} {} {} {}",
-                node.id, node.name, category.name, node.description
-            )
-            .to_lowercase();
-            words.iter().all(|word| haystack.contains(word.as_str()))
-        })
-        .collect();
-    // The nodes only this Blueprint's editor has, after the library's.
-    let published = published_data();
-    let extra = published
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
-        .extra_definitions
-        .values()
-        .filter(|node| {
-            let haystack = format!("{} {} {}", node.id, node.name, node.description).to_lowercase();
-            words.iter().all(|word| haystack.contains(word.as_str()))
-        })
-        .cloned()
-        .collect::<Vec<_>>();
-    let profile = BlueprintProfile::blueprint(published.clone());
-    // The getters of this Blueprint's own components.
-    let getters = requested_class_dir()
-        .map(|dir| prefab_components(&dir))
-        .unwrap_or_default()
-        .into_iter()
-        .map(|(index, class, slot_id)| {
-            let id = component_getter_type(&class, index);
-            (id, index, class, slot_id)
-        })
-        .filter(|(id, ..)| {
-            let haystack = format!("{id} get component").to_lowercase();
-            words.iter().all(|word| haystack.contains(word.as_str()))
-        })
-        .collect::<Vec<_>>();
-    let total = matched.len() + extra.len() + getters.len();
-    let mut extra_items = extra
-        .iter()
-        .map(|node| {
-            let pins = profile
-                .create_node(&node.id, "preview", graphy::Position::new(0.0, 0.0))
-                .map(|instance| pin_summary(&instance));
-            json!({
-                "definition_id": node.id,
-                "name": node.name,
-                "category": "This Blueprint",
-                "description": node.description,
-                "pins": pins,
-            })
-        })
-        .collect::<Vec<_>>();
-    extra_items.extend(getters.into_iter().map(|(id, index, class, slot_id)| {
-        let node = component_getter_node(
-            "preview".into(),
-            index,
-            slot_id,
-            &class,
-            graphy::Position::new(0.0, 0.0),
-        );
-        json!({
-            "definition_id": id,
-            "name": format!("Get {class}"),
-            "category": "This Blueprint",
-            "description": format!("A reference to the prefab's component {index}, a {class}."),
-            "pins": pin_summary(&node),
-        })
-    }));
-    // With words to narrow it, what this Blueprint offers is listed first.
-    if words.is_empty() {
-        extra_items.clear();
-    }
-    let items = matched
-        .iter()
-        .take(limit)
-        .map(|(category, node)| {
-            let pins = profile
-                .create_node(&node.id, "preview", graphy::Position::new(0.0, 0.0))
-                .map(|instance| pin_summary(&instance));
-            json!({
-                "definition_id": node.id,
-                "name": node.name,
-                "category": category.name,
-                "description": node.description,
-                "pins": pins,
-            })
-        })
-        .collect::<Vec<_>>();
-    extra_items.extend(items);
-    extra_items.truncate(limit);
-    Ok(json!({ "ok": true, "total_matches": total, "items": extra_items }))
-}
-
-/// Summarize graph-wide structure and counts.
-#[tool(category = "blueprint")]
-pub fn blueprint_query_graph() -> Result<Value> {
-    with_session(|session| {
+/// * `graph` - A macro or collapsed node of the Blueprint to work in: a `graph` value that blueprint_query_graph lists or that a call node carries. Omit for the main graph.
+#[tool(category = "blueprint", effect = "read_only")]
+pub fn blueprint_query_graph(graph: Option<String>) -> Result<Value> {
+    with_session(graph.as_deref(), |session| {
+        let graphs = session
+            .graphs
+            .iter()
+            .map(GraphRef::to_json)
+            .collect::<Vec<_>>();
         let graph = &session.graph;
         Ok(json!({
             "ok": true,
             "apply_mode": "editor_state",
             "open_file": session.file_key.display().to_string(),
             "dirty": session.dirty,
+            "graphs": graphs,
             "counts": {
                 "nodes": graph.nodes.len(),
                 "connections": graph.connections.len(),
@@ -1025,14 +1037,22 @@ pub fn blueprint_query_graph() -> Result<Value> {
 }
 
 /// List nodes with optional filtering and pagination.
-#[tool(category = "blueprint")]
+///
+/// # Arguments
+/// * `query` - Text to look for in a node's id, title, definition id or properties. Omit for all.
+/// * `definition_id` - Only nodes with this definition id.
+/// * `offset` - Matches to skip, for paging (default 0).
+/// * `limit` - Most nodes to return (default 200, at most 1000).
+/// * `graph` - A macro or collapsed node of the Blueprint to work in: a `graph` value that blueprint_query_graph lists or that a call node carries. Omit for the main graph.
+#[tool(category = "blueprint", effect = "read_only")]
 pub fn blueprint_list_nodes(
     query: Option<String>,
     definition_id: Option<String>,
     offset: Option<i64>,
     limit: Option<i64>,
+    graph: Option<String>,
 ) -> Result<Value> {
-    with_session(|session| {
+    with_session(graph.as_deref(), |session| {
         let offset = offset.unwrap_or(0).max(0) as usize;
         let limit = limit.unwrap_or(200).clamp(1, 1000) as usize;
         let query_norm = query.as_ref().map(|q| q.to_ascii_lowercase());
@@ -1085,9 +1105,13 @@ pub fn blueprint_list_nodes(
 }
 
 /// Get one node by id.
-#[tool(category = "blueprint")]
-pub fn blueprint_get_node(id: String) -> Result<Value> {
-    with_session(|session| {
+///
+/// # Arguments
+/// * `id` - Id of the node.
+/// * `graph` - A macro or collapsed node of the Blueprint to work in: a `graph` value that blueprint_query_graph lists or that a call node carries. Omit for the main graph.
+#[tool(category = "blueprint", effect = "read_only")]
+pub fn blueprint_get_node(id: String, graph: Option<String>) -> Result<Value> {
+    with_session(graph.as_deref(), |session| {
         let node = session.graph.nodes.get(&id);
         let scene = laid_out(&session.graph);
         Ok(json!({
@@ -1098,55 +1122,17 @@ pub fn blueprint_get_node(id: String) -> Result<Value> {
     })
 }
 
-/// Add a node from node definitions to the current graph.
-/// `get_component_ref::<Class>::<index>` adds the getter of the prefab's
-/// component at that index (from the saved prefab).
-#[tool(category = "blueprint")]
-pub fn blueprint_add_node(
-    definition_id: String,
-    x: f64,
-    y: f64,
-    title: Option<String>,
-    properties: Option<Value>,
-) -> Result<Value> {
-    // Titles are derived from the node's type and are not stored.
-    let _ = title;
-    with_session_mut(|session| {
-        let position = graphy::Position::new(x, y);
-        let mut node = if definition_id.starts_with("get_component_ref::") {
-            component_getter(&session.file_key, &definition_id, position)?
-        } else {
-            BlueprintProfile::blueprint(session.published.clone())
-                .create_node(&definition_id, &uuid::Uuid::new_v4().to_string(), position)
-                .ok_or_else(|| anyhow!("Unknown node definition_id: {}", definition_id))?
-        };
-
-        for (key, value) in parse_properties(properties)? {
-            node.properties.insert(key, property_value(&value));
-        }
-
-        let node_id = node.id.clone();
-        session.graph.add_node(node);
-        update_comment_containment(&mut session.graph);
-        session.dirty = true;
-
-        let scene = laid_out(&session.graph);
-        let node = &session.graph.nodes[&node_id];
-        Ok(json!({
-            "ok": true,
-            "node_id": node_id,
-            "node": node_to_json(node, &scene),
-            "counts": {
-                "nodes": session.graph.nodes.len(),
-                "connections": session.graph.connections.len(),
-                "comments": session.graph.comments.len(),
-            }
-        }))
-    })
-}
-
 /// Update node position/properties.
-#[tool(category = "blueprint")]
+///
+/// # Arguments
+/// * `id` - Id of the node.
+/// * `title` - Ignored: a node's title comes from its definition.
+/// * `x` - New horizontal position. Omit to keep it.
+/// * `y` - New vertical position. Omit to keep it.
+/// * `properties_merge` - JSON object of property names and values to set on the node: the value of a data input pin under the pin's id. On an input event node these are its parameters (such as the action and the phases), and its pins follow them. A name the node does not read is refused.
+/// * `replace_properties` - True to drop the node's other properties when `properties_merge` is given (default false).
+/// * `graph` - A macro or collapsed node of the Blueprint to work in: a `graph` value that blueprint_query_graph lists or that a call node carries. Omit for the main graph.
+#[tool(category = "blueprint", effect = "writes")]
 pub fn blueprint_update_node(
     id: String,
     title: Option<String>,
@@ -1154,10 +1140,18 @@ pub fn blueprint_update_node(
     y: Option<f64>,
     properties_merge: Option<Value>,
     replace_properties: Option<bool>,
+    graph: Option<String>,
 ) -> Result<Value> {
     // Titles are derived from the node's type and are not stored.
     let _ = title;
-    with_session_mut(|session| {
+    if let Some(properties) = &properties_merge {
+        if node_tools::is_event_node(graph.as_deref(), &id)? {
+            let replace = replace_properties.unwrap_or(false);
+            return node_tools::update_event_node(id, x, y, properties.clone(), replace, graph);
+        }
+        node_tools::check_property_keys(graph.as_deref(), &id, properties.clone())?;
+    }
+    with_session_mut(graph.as_deref(), |session| {
         {
             let node = session
                 .graph
@@ -1195,9 +1189,13 @@ pub fn blueprint_update_node(
 }
 
 /// Remove a node and all attached connections.
-#[tool(category = "blueprint")]
-pub fn blueprint_remove_node(id: String) -> Result<Value> {
-    with_session_mut(|session| {
+///
+/// # Arguments
+/// * `id` - Id of the node.
+/// * `graph` - A macro or collapsed node of the Blueprint to work in: a `graph` value that blueprint_query_graph lists or that a call node carries. Omit for the main graph.
+#[tool(category = "blueprint", effect = "destructive")]
+pub fn blueprint_remove_node(id: String, graph: Option<String>) -> Result<Value> {
+    with_session_mut(graph.as_deref(), |session| {
         // Macro entry/exit nodes are structural — never allow deletion.
         if let Some(node) = session.graph.nodes.get(&id) {
             if matches!(
@@ -1233,9 +1231,12 @@ pub fn blueprint_remove_node(id: String) -> Result<Value> {
 }
 
 /// List comments and their contained node counts.
-#[tool(category = "blueprint")]
-pub fn blueprint_list_comments() -> Result<Value> {
-    with_session(|session| {
+///
+/// # Arguments
+/// * `graph` - A macro or collapsed node of the Blueprint to work in: a `graph` value that blueprint_query_graph lists or that a call node carries. Omit for the main graph.
+#[tool(category = "blueprint", effect = "read_only")]
+pub fn blueprint_list_comments(graph: Option<String>) -> Result<Value> {
+    with_session(graph.as_deref(), |session| {
         let items = session
             .graph
             .comments
@@ -1257,9 +1258,13 @@ pub fn blueprint_list_comments() -> Result<Value> {
 }
 
 /// List node details contained by a comment box.
-#[tool(category = "blueprint")]
-pub fn blueprint_nodes_in_comment(comment_id: String) -> Result<Value> {
-    with_session(|session| {
+///
+/// # Arguments
+/// * `comment_id` - Id of the comment box.
+/// * `graph` - A macro or collapsed node of the Blueprint to work in: a `graph` value that blueprint_query_graph lists or that a call node carries. Omit for the main graph.
+#[tool(category = "blueprint", effect = "read_only")]
+pub fn blueprint_nodes_in_comment(comment_id: String, graph: Option<String>) -> Result<Value> {
+    with_session(graph.as_deref(), |session| {
         let comment = session
             .graph
             .comments
@@ -1284,15 +1289,24 @@ pub fn blueprint_nodes_in_comment(comment_id: String) -> Result<Value> {
 }
 
 /// Add a new comment box.
-#[tool(category = "blueprint")]
+///
+/// # Arguments
+/// * `text` - Text of the comment.
+/// * `x` - Horizontal position on the graph.
+/// * `y` - Vertical position on the graph.
+/// * `width` - Width of the box (default 300).
+/// * `height` - Height of the box (default 200).
+/// * `graph` - A macro or collapsed node of the Blueprint to work in: a `graph` value that blueprint_query_graph lists or that a call node carries. Omit for the main graph.
+#[tool(category = "blueprint", effect = "writes")]
 pub fn blueprint_add_comment(
     text: String,
     x: f64,
     y: f64,
     width: Option<f64>,
     height: Option<f64>,
+    graph: Option<String>,
 ) -> Result<Value> {
-    with_session_mut(|session| {
+    with_session_mut(graph.as_deref(), |session| {
         let mut comment = GraphComment::new(
             text,
             graphy::Position::new(x, y),
@@ -1312,9 +1326,13 @@ pub fn blueprint_add_comment(
 }
 
 /// Remove a comment box.
-#[tool(category = "blueprint")]
-pub fn blueprint_remove_comment(comment_id: String) -> Result<Value> {
-    with_session_mut(|session| {
+///
+/// # Arguments
+/// * `comment_id` - Id of the comment box.
+/// * `graph` - A macro or collapsed node of the Blueprint to work in: a `graph` value that blueprint_query_graph lists or that a call node carries. Omit for the main graph.
+#[tool(category = "blueprint", effect = "destructive")]
+pub fn blueprint_remove_comment(comment_id: String, graph: Option<String>) -> Result<Value> {
+    with_session_mut(graph.as_deref(), |session| {
         let before = session.graph.comments.len();
         session.graph.comments.retain(|c| c.id != comment_id);
         let removed = before != session.graph.comments.len();
@@ -1331,9 +1349,13 @@ pub fn blueprint_remove_comment(comment_id: String) -> Result<Value> {
 }
 
 /// List connections with optional node filter.
-#[tool(category = "blueprint")]
-pub fn blueprint_list_connections(node_id: Option<String>) -> Result<Value> {
-    with_session(|session| {
+///
+/// # Arguments
+/// * `node_id` - Only the connections of this node. Omit for all.
+/// * `graph` - A macro or collapsed node of the Blueprint to work in: a `graph` value that blueprint_query_graph lists or that a call node carries. Omit for the main graph.
+#[tool(category = "blueprint", effect = "read_only")]
+pub fn blueprint_list_connections(node_id: Option<String>, graph: Option<String>) -> Result<Value> {
+    with_session(graph.as_deref(), |session| {
         let items = session
             .graph
             .connections
@@ -1353,15 +1375,24 @@ pub fn blueprint_list_connections(node_id: Option<String>) -> Result<Value> {
 }
 
 /// Add a connection between two node pins.
-#[tool(category = "blueprint")]
+///
+/// # Arguments
+/// * `source_node` - Id of the node the connection starts at.
+/// * `source_pin` - Id of the output pin on the source node.
+/// * `target_node` - Id of the node the connection ends at.
+/// * `target_pin` - Id of the input pin on the target node.
+/// * `connection_type` - `data` or `execution`. Omit to take it from the pins.
+/// * `graph` - A macro or collapsed node of the Blueprint to work in: a `graph` value that blueprint_query_graph lists or that a call node carries. Omit for the main graph.
+#[tool(category = "blueprint", effect = "writes")]
 pub fn blueprint_add_connection(
     source_node: String,
     source_pin: String,
     target_node: String,
     target_pin: String,
     connection_type: Option<String>,
+    graph: Option<String>,
 ) -> Result<Value> {
-    with_session_mut(|session| {
+    with_session_mut(graph.as_deref(), |session| {
         let source_type = session
             .graph
             .nodes
@@ -1467,9 +1498,13 @@ pub fn blueprint_add_connection(
 }
 
 /// Remove a connection by id.
-#[tool(category = "blueprint")]
-pub fn blueprint_remove_connection(connection_id: String) -> Result<Value> {
-    with_session_mut(|session| {
+///
+/// # Arguments
+/// * `connection_id` - Id of the connection.
+/// * `graph` - A macro or collapsed node of the Blueprint to work in: a `graph` value that blueprint_query_graph lists or that a call node carries. Omit for the main graph.
+#[tool(category = "blueprint", effect = "destructive")]
+pub fn blueprint_remove_connection(connection_id: String, graph: Option<String>) -> Result<Value> {
+    with_session_mut(graph.as_deref(), |session| {
         let before = session.graph.connections.len();
         session
             .graph
@@ -1489,12 +1524,18 @@ pub fn blueprint_remove_connection(connection_id: String) -> Result<Value> {
 }
 
 /// Extract a partial subgraph view by node ids.
-#[tool(category = "blueprint")]
+///
+/// # Arguments
+/// * `node_ids` - Ids of the nodes to include.
+/// * `include_comments` - Whether to include comment boxes that hold any of the nodes (default true).
+/// * `graph` - A macro or collapsed node of the Blueprint to work in: a `graph` value that blueprint_query_graph lists or that a call node carries. Omit for the main graph.
+#[tool(category = "blueprint", effect = "read_only")]
 pub fn blueprint_get_subgraph(
     node_ids: Vec<String>,
     include_comments: Option<bool>,
+    graph: Option<String>,
 ) -> Result<Value> {
-    with_session(|session| {
+    with_session(graph.as_deref(), |session| {
         let node_set = node_ids.into_iter().collect::<HashSet<_>>();
         let scene = laid_out(&session.graph);
 
@@ -1551,6 +1592,9 @@ pub fn ai_tools() -> Vec<AiToolDefinition> {
             if let Some(category) = definition.category {
                 out = out.with_category(category);
             }
+            if let Some(effect) = definition.effect {
+                out = out.with_effect(effect);
+            }
             out
         })
         .collect()
@@ -1568,6 +1612,14 @@ pub fn capabilities_for_file(file_path: &Path) -> Vec<String> {
         .collect()
 }
 
+/// Whether the tool `name` declares that it changes something.
+fn changes_something(name: &str) -> bool {
+    tool_registry()
+        .definitions()
+        .iter()
+        .any(|tool| tool.name == name && tool.effect != Some(ToolEffect::ReadOnly))
+}
+
 pub fn execute_compiled_tool(
     file_path: &Path,
     tool_name: &str,
@@ -1577,6 +1629,11 @@ pub fn execute_compiled_tool(
     debug!(tool = tool_name, file = %file_path.display(), "blueprint execute_compiled_tool start");
     set_active_file(file_path);
     let _requested_file_scope = RequestedFileScope::enter(file_path);
+    if changes_something(tool_name) {
+        class_tools::check_edit_target().map_err(|error| PluginError::Other {
+            message: error.to_string(),
+        })?;
+    }
     let ctx = ToolContext::new()
         .with_current_file(file_path)
         .with_workspace(file_path.parent().unwrap_or(file_path).to_path_buf());
@@ -1597,4 +1654,225 @@ pub fn execute_ai_tool(
     tool_args: Value,
 ) -> Result<Value, PluginError> {
     execute_compiled_tool(file_path, tool_name, tool_args)
+}
+
+/// An editor for tests, which run the tools' requests against it.
+#[cfg(test)]
+pub(crate) mod fake {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    pub(crate) struct FakeCanvas {
+        /// How often it was asked anything.
+        pub asked: Arc<AtomicUsize>,
+        /// What the next save reports to.
+        pub saving: Option<SaveWait>,
+        /// What the next compile request answers.
+        pub compiling: Option<crate::features::compilation::compiler::CompileAsk>,
+    }
+
+    impl FakeCanvas {
+        pub(crate) fn boxed(saving: Option<SaveWait>) -> Box<dyn LiveCanvas> {
+            Box::new(Self {
+                asked: Default::default(),
+                saving,
+                compiling: None,
+            })
+        }
+    }
+
+    impl LiveCanvas for FakeCanvas {
+        fn read(&mut self, _graph: Option<&str>, _edit: bool) -> Result<CanvasRead, String> {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            Ok(CanvasRead {
+                graph: GraphDescription::new("EventGraph"),
+                graphs: Vec::new(),
+            })
+        }
+
+        fn apply(
+            &mut self,
+            _graph: Option<&str>,
+            _before: &GraphDescription,
+            after: &GraphDescription,
+        ) -> Result<AiGraphUpdateAck, String> {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            Ok(AiGraphUpdateAck {
+                graph: after.clone(),
+                applied: true,
+            })
+        }
+
+        fn on_editor(&mut self, _work: EditorWork) -> EditorAnswer {
+            Err("A fake canvas has no editor.".to_owned())
+        }
+
+        fn save(&mut self) -> Result<SaveWait, String> {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            self.saving
+                .take()
+                .ok_or_else(|| "no save was expected".to_owned())
+        }
+
+        fn compile(
+            &mut self,
+            _start: bool,
+        ) -> Result<crate::features::compilation::compiler::CompileAsk, String> {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            self.compiling
+                .take()
+                .ok_or_else(|| "no compile was expected".to_owned())
+        }
+
+        fn with_panel(&mut self, _work: PanelWork) -> Result<(), String> {
+            Err("this editor has no panel".to_owned())
+        }
+
+        fn on_canvas(&mut self, _graph: Option<&str>, _work: NodeWork) -> Result<Value, String> {
+            Err("this editor places no nodes".to_owned())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fake::FakeCanvas;
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    const SHORT: Duration = Duration::from_millis(100);
+    const LONG: Duration = Duration::from_secs(60);
+
+    fn editor(name: &str) -> (PathBuf, smol::channel::Receiver<LiveJob>) {
+        let class = std::env::temp_dir().join(format!("{name}_{}.class", std::process::id()));
+        let receiver = register_live_editor(
+            class.clone(),
+            GraphDescription::new("EventGraph"),
+            Default::default(),
+        );
+        (class, receiver)
+    }
+
+    fn call(class: &Path, tool: &str, args: Value) -> Result<Value, String> {
+        execute_compiled_tool(class, tool, args).map_err(|error| error.to_string())
+    }
+
+    #[test]
+    fn a_busy_editor_ends_the_call_and_nothing_happens_later() {
+        let (class, requests) = editor("bp_busy");
+        set_limits(Limits {
+            editor: SHORT,
+            save: SHORT,
+        });
+        for tool in ["blueprint_list_nodes", "blueprint_save"] {
+            let error = call(&class, tool, json!({})).expect_err("nobody answered");
+            assert!(error.contains("will not run"), "{error}");
+        }
+        let asked = Arc::new(AtomicUsize::new(0));
+        let mut canvas: Box<dyn LiveCanvas> = Box::new(FakeCanvas {
+            asked: asked.clone(),
+            saving: None,
+            compiling: None,
+        });
+        while let Ok(job) = requests.try_recv() {
+            job(&mut canvas);
+        }
+        assert_eq!(asked.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn an_edit_does_not_wait_for_ever_behind_another() {
+        let (class, requests) = editor("bp_behind");
+        set_limits(Limits {
+            editor: SHORT,
+            save: SHORT,
+        });
+        let _other = EDITS.lock();
+        let error = call(
+            &class,
+            "blueprint_add_comment",
+            json!({ "text": "late", "x": 0.0, "y": 0.0 }),
+        )
+        .expect_err("edited beside another edit");
+        assert!(error.contains("Nothing was changed"), "{error}");
+        assert!(requests.try_recv().is_err());
+    }
+
+    /// `blueprint_save` against an editor whose save ends as `outcome` says,
+    /// or does not end.
+    fn save_ending(name: &str, outcome: Option<SaveOutcome>) -> Result<Value, String> {
+        let (class, requests) = editor(name);
+        let (report, saving) = mpsc::channel();
+        let ui = std::thread::spawn(move || {
+            let job = requests.recv_blocking().expect("a save request");
+            job(&mut FakeCanvas::boxed(Some(saving)));
+        });
+        let ends = outcome.is_some();
+        if let Some(outcome) = outcome {
+            report.send(outcome).expect("the waiter is there");
+        }
+        set_limits(Limits {
+            editor: LONG,
+            save: if ends { LONG } else { SHORT },
+        });
+        let answer = call(&class, "blueprint_save", json!({}));
+        ui.join().expect("the editor thread");
+        answer
+    }
+
+    #[test]
+    fn a_change_that_names_no_blueprint_is_refused_when_several_are_open() {
+        let (_, first) = editor("bp_which_first");
+        let (_, second) = editor("bp_which_second");
+        let unnamed = std::env::temp_dir().join(".pulsar").join("mcp-call");
+        let tools: Vec<String> = tool_registry()
+            .definitions()
+            .into_iter()
+            .map(|tool| tool.name)
+            .filter(|name| changes_something(name))
+            .collect();
+        assert_eq!(
+            tools,
+            [
+                "blueprint_add_comment",
+                "blueprint_add_connection",
+                "blueprint_add_node",
+                "blueprint_breakpoints",
+                "blueprint_compile",
+                "blueprint_debug_step",
+                "blueprint_edit",
+                "blueprint_remove_comment",
+                "blueprint_remove_connection",
+                "blueprint_remove_node",
+                "blueprint_save",
+                "blueprint_update_comment",
+                "blueprint_update_node",
+            ]
+        );
+        for tool in &tools {
+            let error = call(&unnamed, tool, json!({})).expect_err("two are open");
+            assert!(error.contains("Name the Blueprint"), "{tool}: {error}");
+        }
+        assert!(first.is_empty() && second.is_empty(), "no editor was asked");
+    }
+
+    #[test]
+    fn a_save_says_whether_it_saved() {
+        let saved = |unsaved_changes| Some(Ok(Saved { unsaved_changes }));
+        let answer = save_ending("bp_saved", saved(false)).unwrap();
+        assert_eq!(answer["saved"], true);
+
+        let answer = save_ending("bp_edited", saved(true)).unwrap();
+        assert_eq!(answer["saved"], false);
+        assert_eq!(answer["unsaved_changes"], true);
+
+        let error = save_ending("bp_failed", Some(Err("disk full".into()))).unwrap_err();
+        assert!(error.contains("disk full"), "{error}");
+
+        let answer = save_ending("bp_slow", None).unwrap();
+        assert_eq!(answer["saved"], false);
+        assert_eq!(answer["still_saving"], true);
+    }
 }

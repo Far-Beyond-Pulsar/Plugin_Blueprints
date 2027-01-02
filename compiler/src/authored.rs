@@ -90,7 +90,15 @@ pub fn lower_graph(
                 other.trim_start_matches("custom_event:").replace('-', "_")
             ),
             other if other.starts_with("custom_event_dispatch:") => "emit_custom_event".to_owned(),
-            other => other.to_string(),
+            // The editor says in the id which of the two a call is; the expander
+            // looks up the graph's id alone.
+            other => match other
+                .strip_prefix("subgraph:macro:")
+                .or_else(|| other.strip_prefix("subgraph:collapsed:"))
+            {
+                Some(id) => format!("macro:{id}"),
+                None => other.to_string(),
+            },
         };
         let mut node = NodeInstance {
             id: node_id.clone(),

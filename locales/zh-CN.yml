@@ -90,6 +90,9 @@ Blueprint.Viewport.Opening: 正在打开视口…
 Blueprint.Viewport.Snap: 吸附 0.25 m
 Blueprint.Undo.MoveComponent: 移动组件
 Blueprint.Undo.EditComponent: 编辑组件
+Blueprint.Undo.AiEdit: AI 编辑
+Blueprint.Undo.AddTrait: "添加特征"
+Blueprint.Undo.RemoveTrait: "移除特征"
 Blueprint.Undo.AddComponent: 添加组件
 Blueprint.Undo.RemoveComponent: 移除组件
 Blueprint.Undo.EnableComponent: 启用组件
@@ -201,6 +204,8 @@ Blueprint.Variables.Empty: "还没有变量\n点击 + 创建"
 Blueprint.Variables.New: 新建变量
 Blueprint.Variables.Cancel: 取消
 Blueprint.Variables.Create: 创建
+Blueprint.Variables.GetNode: 获取 %{name}
+Blueprint.Variables.SetNode: 设置 %{name}
 Blueprint.Components.Add: 添加组件
 Blueprint.Components.Empty: "没有组件\n点击 + 添加"
 Blueprint.Components.Delete: 删除组件
@@ -217,9 +222,6 @@ Blueprint.Traits.NoneImplemented: 尚未实现任何特征。
 Blueprint.Traits.Missing: 缺少特征：%{reference}
 Blueprint.Traits.NotAvailable: 此项目中没有特征 '%{id}'
 Blueprint.Traits.Orphaned: 已移除特征。它提供的 %{count} 个已放置事件节点成为孤立节点，删除它们或重新添加该特征之前无法编译。
-Blueprint.Traits.NoFilePath: 没有 Blueprint 文件路径，无法保存特征选择
-Blueprint.Traits.SavedNext: 特征选择已更改，将在下次保存时保存
-Blueprint.Traits.Saving: 正在保存特征选择…
 Blueprint.Traits.NoProjectRoot: 无法获取项目根目录来查找特征
 Blueprint.Traits.ScanFailed: 无法扫描项目特征：%{error}
 Blueprint.Orphan.ActionGone: "`%{name}` 已不存在"
@@ -231,6 +233,12 @@ Blueprint.Orphan.RetargetTo: 重新指向 %{target}
 Blueprint.Orphan.RetargetMenu: 将 `%{name}` 重新指向
 Blueprint.Orphan.ActionSubtitle: 操作已丢失
 Blueprint.Orphan.ComponentSubtitle: 组件已丢失
+Blueprint.Event.Gone: "此节点发送的事件已不存在"
+Blueprint.Event.GoneDetail: "此节点发送的自定义事件在该类中已不存在。请删除该节点，或撤销事件的删除。"
+Blueprint.Event.GoneSubtitle: "事件缺失"
+Blueprint.Orphan.VariableGone: "`%{name}` 已不存在"
+Blueprint.Orphan.VariableDetail: "某个读取或写入节点使用变量 `%{name}`，但该类已没有它（已删除或重命名）。请重新添加该变量，或删除该节点。"
+Blueprint.Orphan.VariableSubtitle: 变量已丢失
 Blueprint.Menu.ToggleBreakpoint: 切换断点  ⏹
 Blueprint.Menu.Uncollapse: 展开节点
 Blueprint.Menu.Collapse: 折叠为节点
@@ -271,6 +279,7 @@ Blueprint.Validation.Errors: "%{count} 个错误"
 Blueprint.Compile.NoClass: 未加载类，无法编译
 Blueprint.Compile.ScriptFailed: "脚本模块编译失败：\n%{errors}"
 Blueprint.Compile.NoEvents: 图表中没有事件节点
+Blueprint.Compile.FindingHint: 修复后重新编译该类。
 Blueprint.Compile.EventsDirFailed: 无法创建 events 目录：%{error}
 Blueprint.Compile.WriteFailed: 无法写入 %{file}：%{error}
 Blueprint.Task.RecordAssets: 记录 Blueprint 类的资源
@@ -301,7 +310,6 @@ Blueprint.Undo.ExpandCollapsed: "展开折叠的图表"
 Blueprint.Undo.CollapseToNode: "折叠为节点"
 Blueprint.Panel.SearchNodeProperties: "搜索节点属性…"
 Blueprint.Error.NotLoaded: "蓝图编辑器未加载类路径"
-Blueprint.Error.CanvasNotReady: "主图画布尚未就绪"
 Blueprint.Error.NoClassForTraits: "未加载类，无法解析蓝图 trait"
 Blueprint.Error.NoProjectRoot: "无法确定用于解析蓝图 trait 的项目根目录"
 Blueprint.Error.NoMainTab: "未找到主图标签页"
@@ -365,6 +373,7 @@ Blueprint.Error.DeleteAutosave: "无法删除自动保存文件：%{e}"
 Blueprint.Error.Export: "无法导出蓝图：%{e}"
 Blueprint.Palette.LocalMacros: "本地宏"
 Blueprint.Palette.CustomEvents: "自定义事件"
+Blueprint.Palette.Variables: "变量"
 
 # Add-menu category names (keyed by the English text)
 "Array": "数组"
@@ -442,3 +451,8 @@ Blueprint.Types.BadName: "“%{name}”不是有效名称：请使用字母、�
 Blueprint.Types.Taken: "引擎中已有名为 %{name} 的类型。请换一个名称。"
 Blueprint.Types.Twice: "“%{name}”重复使用。请为每一行指定不同的名称。"
 Blueprint.Types.BadDefault: "字段 \"%{name}\"：%{why}"
+Blueprint.Types.NameInUse: "另一个结构体或枚举已使用名称 %{name}。请换一个名称。"
+Blueprint.Types.NumberTwice: "编号 %{number} 重复使用。"
+Blueprint.Types.NoSuchType: "没有名为 %{name} 的类型。"
+Blueprint.Types.HoldsItself: "结构体不能包含自身，也不能嵌套过深：%{chain}"
+Blueprint.Types.ReservedVariant: "变体不能命名为 Default。"

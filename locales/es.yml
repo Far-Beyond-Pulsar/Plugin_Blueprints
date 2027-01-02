@@ -90,6 +90,9 @@ Blueprint.Viewport.Opening: Abriendo la vista 3D…
 Blueprint.Viewport.Snap: Ajuste 0,25 m
 Blueprint.Undo.MoveComponent: Mover componente
 Blueprint.Undo.EditComponent: Editar componente
+Blueprint.Undo.AiEdit: Edición de IA
+Blueprint.Undo.AddTrait: "Añadir rasgo"
+Blueprint.Undo.RemoveTrait: "Quitar rasgo"
 Blueprint.Undo.AddComponent: Añadir componente
 Blueprint.Undo.RemoveComponent: Quitar componente
 Blueprint.Undo.EnableComponent: Activar componente
@@ -201,6 +204,8 @@ Blueprint.Variables.Empty: "Aún no hay variables\nHaz clic en + para crear una"
 Blueprint.Variables.New: Nueva variable
 Blueprint.Variables.Cancel: Cancelar
 Blueprint.Variables.Create: Crear
+Blueprint.Variables.GetNode: Obtener %{name}
+Blueprint.Variables.SetNode: Asignar %{name}
 Blueprint.Components.Add: Añadir componente
 Blueprint.Components.Empty: "No hay componentes\nHaz clic en + para añadir uno"
 Blueprint.Components.Delete: Eliminar componente
@@ -217,9 +222,6 @@ Blueprint.Traits.NoneImplemented: Aún no se ha implementado ningún rasgo.
 Blueprint.Traits.Missing: "Falta el rasgo: %{reference}"
 Blueprint.Traits.NotAvailable: El rasgo '%{id}' no está disponible en este proyecto
 Blueprint.Traits.Orphaned: Rasgo quitado. %{count} nodos de evento colocados que aportaba quedan huérfanos y no compilarán hasta que se eliminen o se vuelva a añadir el rasgo.
-Blueprint.Traits.NoFilePath: No se puede guardar la selección de rasgos sin una ruta de archivo de Blueprint
-Blueprint.Traits.SavedNext: La selección de rasgos cambió; se guardará en el próximo guardado
-Blueprint.Traits.Saving: Guardando la selección de rasgos…
 Blueprint.Traits.NoProjectRoot: La raíz del proyecto no está disponible para buscar rasgos
 Blueprint.Traits.ScanFailed: "No se pudieron analizar los rasgos del proyecto: %{error}"
 Blueprint.Orphan.ActionGone: "`%{name}` ya no existe"
@@ -231,6 +233,12 @@ Blueprint.Orphan.RetargetTo: Reasignar a %{target}
 Blueprint.Orphan.RetargetMenu: Reasignar `%{name}` a
 Blueprint.Orphan.ActionSubtitle: la acción ya no existe
 Blueprint.Orphan.ComponentSubtitle: el componente ya no existe
+Blueprint.Event.Gone: "El evento que envía este nodo ya no existe"
+Blueprint.Event.GoneDetail: "Este nodo envía un evento personalizado que la clase ya no tiene. Elimine el nodo o deshaga la eliminación del evento."
+Blueprint.Event.GoneSubtitle: "falta el evento"
+Blueprint.Orphan.VariableGone: "`%{name}` ya no existe"
+Blueprint.Orphan.VariableDetail: Un nodo de lectura o escritura usa la variable `%{name}`, que la clase ya no tiene (eliminada o renombrada). Vuelve a añadir la variable o elimina el nodo.
+Blueprint.Orphan.VariableSubtitle: la variable ya no existe
 Blueprint.Menu.ToggleBreakpoint: Alternar punto de interrupción  ⏹
 Blueprint.Menu.Uncollapse: Expandir nodo
 Blueprint.Menu.Collapse: Contraer en un nodo
@@ -271,6 +279,7 @@ Blueprint.Validation.Errors: "%{count} errores"
 Blueprint.Compile.NoClass: "No hay ninguna clase cargada: no se puede compilar"
 Blueprint.Compile.ScriptFailed: "Error al compilar el módulo de script:\n%{errors}"
 Blueprint.Compile.NoEvents: No se encontraron nodos de evento en el grafo
+Blueprint.Compile.FindingHint: Corrígelo y vuelve a compilar la clase.
 Blueprint.Compile.EventsDirFailed: "No se pudo crear el directorio events: %{error}"
 Blueprint.Compile.WriteFailed: "No se pudo escribir %{file}: %{error}"
 Blueprint.Task.RecordAssets: Registrando los recursos de una clase Blueprint
@@ -301,7 +310,6 @@ Blueprint.Undo.ExpandCollapsed: "Expandir grafo contraído"
 Blueprint.Undo.CollapseToNode: "Contraer en un nodo"
 Blueprint.Panel.SearchNodeProperties: "Buscar propiedades del nodo…"
 Blueprint.Error.NotLoaded: "El editor de Blueprints no tiene ninguna clase cargada"
-Blueprint.Error.CanvasNotReady: "El lienzo del grafo principal no está listo"
 Blueprint.Error.NoClassForTraits: "No hay ninguna clase cargada: no se pueden resolver los traits"
 Blueprint.Error.NoProjectRoot: "No se pudo determinar la raíz del proyecto para resolver los traits"
 Blueprint.Error.NoMainTab: "No se encontró la pestaña del grafo principal"
@@ -365,6 +373,7 @@ Blueprint.Error.DeleteAutosave: "No se pudo eliminar el guardado automático: %{
 Blueprint.Error.Export: "No se pudo exportar el Blueprint: %{e}"
 Blueprint.Palette.LocalMacros: "Macros locales"
 Blueprint.Palette.CustomEvents: "Eventos personalizados"
+Blueprint.Palette.Variables: "Variables"
 
 # Add-menu category names (keyed by the English text)
 "Array": "Matriz"
@@ -442,3 +451,8 @@ Blueprint.Types.BadName: "\"%{name}\" no es un nombre: usa letras, dígitos y _,
 Blueprint.Types.Taken: "El motor ya tiene un tipo llamado %{name}. Elige otro nombre."
 Blueprint.Types.Twice: "\"%{name}\" se usa dos veces. Da a cada fila su propio nombre."
 Blueprint.Types.BadDefault: "Campo \"%{name}\": %{why}"
+Blueprint.Types.NameInUse: "Ya hay otra estructura o enumeración llamada %{name}. Elige otro nombre."
+Blueprint.Types.NumberTwice: "El número %{number} se usa dos veces."
+Blueprint.Types.NoSuchType: "No existe ningún tipo llamado %{name}."
+Blueprint.Types.HoldsItself: "Una estructura no puede contenerse a sí misma ni anidar estructuras demasiado: %{chain}"
+Blueprint.Types.ReservedVariant: "Una variante no puede llamarse Default."

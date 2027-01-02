@@ -141,8 +141,8 @@ impl ImplementedTraitsRenderer {
                 let remove = Button::new(format!("remove-trait-{}", stable_button_key(&path)))
                     .label(rust_i18n::t!("Blueprint.Common.Remove").to_string())
                     .danger()
-                    .on_click(cx.listener(move |editor, _, window, cx| {
-                        editor.remove_implemented_trait(&path, window, cx);
+                    .on_click(cx.listener(move |editor, _, _, cx| {
+                        editor.remove_implemented_trait(&path, cx);
                     }));
                 v_flex()
                     .gap_1()

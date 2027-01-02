@@ -341,6 +341,18 @@ pub fn compile_with_types(
     Ok(c.module)
 }
 
+/// The script type of a custom event's field of type `type_name`, when a value
+/// of it can be sent with an event: a bool, an integer, a float, a String or an
+/// Entity.
+pub fn event_field_type(type_name: &str) -> Option<Type> {
+    script_type(type_name).filter(|t| {
+        matches!(
+            t,
+            Type::Bool | Type::Int | Type::Float | Type::Str | Type::Entity
+        )
+    })
+}
+
 /// The script type for a Blueprint pin or variable type name.
 pub fn script_type(type_name: &str) -> Option<Type> {
     let compact: String = type_name.chars().filter(|c| !c.is_whitespace()).collect();
@@ -806,7 +818,7 @@ impl<'a> Compiler<'a> {
             let name = qualified_event_name(self.source.name, &event.name);
             let mut fields = Vec::new();
             for (field, type_name) in &event.fields {
-                match script_type(type_name).filter(|t| matches!(t, Type::Bool | Type::Int | Type::Float | Type::Str | Type::Entity)) {
+                match event_field_type(type_name) {
                     Some(ty) => fields.push(EventField::new(field.clone(), ty)),
                     None => self.error(None, format!("event `{name}` field `{field}`: type `{type_name}` cannot be an event field (bool, integers, floats, String, Entity)")),
                 }
@@ -1922,6 +1934,23 @@ impl<'a> Compiler<'a> {
         let Some(sig) = self.event_sig(id, event) else {
             return;
         };
+        // A pin of a field the event no longer has: sending would leave out
+        // what is wired or typed there.
+        let stale = node.inputs.iter().find(|pin| {
+            matches!(pin.pin.data_type, DataType::Data(_))
+                && !leading.iter().any(|(own, _)| pin.id == *own)
+                && !sig.fields.iter().any(|field| pin.id == field.name)
+        });
+        if let Some(pin) = stale {
+            return self.error(
+                Some(id),
+                format!(
+                    "the event `{event}` has no field `{}`, which this node has a pin for; \
+                     place the node again",
+                    pin.id
+                ),
+            );
+        }
         let mut args = Vec::new();
         let mut params = Vec::new();
         for (pin, ty) in &leading {

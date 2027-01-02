@@ -56,6 +56,11 @@ pub struct BlueprintEditorPanel {
 
     // Workspace with full docking support
     pub(crate) workspace: Option<Entity<ui::workspace::Workspace>>,
+    /// The window the editor last drew in: a tab can be dragged to another.
+    pub(crate) rendered_in: Option<AnyWindowHandle>,
+    /// The graph tabs the tool call in hand opened; `true` for a tab that is
+    /// new, `false` for one the person had closed in the dock.
+    pub(crate) tool_tabs: Vec<(String, bool)>,
     pub(super) find_panel: Option<Entity<FindPanel>>,
     /// Told when the editor's tab is left, which the inner dock is not.
     pub(crate) viewport_panel: Option<Entity<ViewportPanel>>,
@@ -111,6 +116,10 @@ pub struct BlueprintEditorPanel {
     // Compilation
     pub compilation_status: CompilationStatus,
     pub compilation_history: Vec<CompilationHistoryEntry>,
+    /// The compile in progress and the result of the latest one.
+    pub(crate) compiles: crate::features::compilation::report::CompileRuns,
+    /// The latest compile in the Problems panel.
+    pub(crate) compile_findings: crate::features::compilation::findings::CompileFindings,
     /// Diagnostics from the last validation stage run (#656 preflight).
     pub validation_problems: Vec<String>,
     pub compile_mode: crate::core::types::CompileMode,
@@ -173,9 +182,14 @@ pub struct BlueprintEditorPanel {
     pub(crate) confirm: ConfirmHost,
     /// True while a toolbar save is running in the editor task queue.
     pub is_saving: bool,
+    /// Who is told how the running save ends.
+    pub(crate) save_waiters: Vec<std::sync::mpsc::Sender<crate::ai_tools::SaveOutcome>>,
 
     /// The host's undo histories (Pulsar-Native#931), once given them.
     pub undo_service: Option<plugin_editor_api::UndoService>,
+    /// This editor's Undo and Redo as handed to the host, which holds no more
+    /// than a weak hold of it.
+    pub(crate) undo_hand_over: Option<std::sync::Arc<dyn plugin_editor_api::EditorUndo>>,
     /// The edits of the class beside its graphs, whichever part made them.
     pub(crate) class_history:
         plugin_editor_api::SharedHistory<crate::features::undo::class::ClassEdit>,
@@ -229,6 +243,144 @@ pub struct CompilationHistoryEntry {
     pub detail: Option<String>,
 }
 
+/// A reload is about to replace the canvas: an edit made now would be lost,
+/// and a save is skipped while reading.
+const STILL_LOADING: &str = "The Blueprint is still loading from disk. Nothing was read, changed \
+                             or saved; retry the call in a moment.";
+
+/// The editor as the AI tools' requests reach it.
+struct EditorCanvas {
+    editor: WeakEntity<BlueprintEditorPanel>,
+    cx: AsyncApp,
+    window: AnyWindowHandle,
+    session_key: std::path::PathBuf,
+    /// The class the bridge was registered for.
+    registered: Option<std::path::PathBuf>,
+}
+
+impl EditorCanvas {
+    fn with_editor<R>(
+        &mut self,
+        work: impl FnOnce(
+            &mut BlueprintEditorPanel,
+            &mut Window,
+            &mut Context<BlueprintEditorPanel>,
+        ) -> Result<R, String>,
+    ) -> Result<R, String> {
+        let editor = self.editor.clone();
+        let drawn = editor.read_with(&self.cx, |editor, _| editor.rendered_in);
+        if let Some(drawn) = drawn.ok().flatten() {
+            if self.cx.update_window(drawn, |_, _, _| ()).is_ok() {
+                self.window = drawn;
+            }
+        }
+        let window = self.window;
+        self.cx
+            .update_window(window, |_, window, cx| {
+                editor.update(cx, |editor, cx| {
+                    if editor.file_loading {
+                        return Err(STILL_LOADING.to_string());
+                    }
+                    work(editor, window, cx)
+                })
+            })
+            .and_then(|inner| inner)
+            .map_err(|error| error.to_string())
+            .and_then(|result| result)
+    }
+}
+
+impl crate::ai_tools::LiveCanvas for EditorCanvas {
+    fn on_editor(&mut self, work: crate::ai_tools::EditorWork) -> crate::ai_tools::EditorAnswer {
+        let registered = self.registered.clone();
+        self.with_editor(|editor, window, cx| {
+            if editor.current_class_path != registered {
+                return Err(rust_i18n::t!("Blueprint.Error.NotLoaded").into_owned());
+            }
+            work(editor, window, cx)
+        })
+    }
+
+    fn read(
+        &mut self,
+        graph: Option<&str>,
+        edit: bool,
+    ) -> Result<crate::ai_tools::CanvasRead, String> {
+        self.with_editor(|editor, window, cx| editor.tool_read(graph, edit, window, cx))
+    }
+
+    fn apply(
+        &mut self,
+        graph: Option<&str>,
+        before: &graphy::GraphDescription,
+        after: &graphy::GraphDescription,
+    ) -> Result<crate::ai_tools::AiGraphUpdateAck, String> {
+        let (session_key, registered) = (self.session_key.clone(), self.registered.clone());
+        self.with_editor(|editor, window, cx| {
+            let registered = registered.as_deref();
+            editor.check_registered(&session_key, registered)?;
+            let canvas = editor.tool_canvas(graph, window, cx)?;
+            let ack = editor.apply_ai_graph_update(&canvas, before, after, cx)?;
+            if !ack.applied {
+                // The call fails with "retry": it leaves no tab either.
+                editor.end_tool_call(true, window, cx);
+            }
+            Ok(ack)
+        })
+    }
+
+    fn save(&mut self) -> Result<crate::ai_tools::SaveWait, String> {
+        self.with_editor(|editor, window, cx| editor.save_and_report(window, cx))
+    }
+
+    fn compile(
+        &mut self,
+        start: bool,
+    ) -> Result<crate::features::compilation::compiler::CompileAsk, String> {
+        self.with_editor(|editor, _, cx| editor.compile_for_tool(start, cx))
+    }
+
+    fn with_panel(&mut self, work: crate::ai_tools::PanelWork) -> Result<(), String> {
+        let registered = self.registered.clone();
+        self.with_editor(|editor, window, cx| {
+            if editor.current_class_path != registered {
+                return Err(rust_i18n::t!("Blueprint.Error.NotLoaded").into_owned());
+            }
+            work(editor, window, cx);
+            Ok(())
+        })
+    }
+
+    fn on_canvas(
+        &mut self,
+        graph: Option<&str>,
+        work: crate::ai_tools::NodeWork,
+    ) -> Result<serde_json::Value, String> {
+        let registered = self.registered.clone();
+        let canvas = self.with_editor(|editor, window, cx| {
+            if editor.current_class_path != registered {
+                return Err(rust_i18n::t!("Blueprint.Error.NotLoaded").into_owned());
+            }
+            editor.tool_canvas(graph, window, cx)
+        })?;
+        // Not inside the editor's update: the canvas reads the editor.
+        self.cx
+            .update_window(self.window, |_, _, cx| {
+                canvas.update(cx, |canvas, cx| work.run(canvas, cx))
+            })
+            .map_err(|error| error.to_string())
+            .and_then(|result| result)
+    }
+
+    fn call_ended(&mut self, failed: bool) {
+        // With no editor or window left there is no tab to close.
+        let _ = self.with_editor(|editor, window, cx| {
+            editor.end_tool_call(failed, window, cx);
+            Ok(())
+        });
+    }
+}
+
 impl BlueprintEditorPanel {
     /// Bridge synchronous AI tool calls to the GPUI-owned live canvas. Tool
     /// calls run on worker threads; this task applies each graph snapshot on
@@ -252,72 +404,16 @@ impl BlueprintEditorPanel {
             self.profile_data.clone(),
         );
         cx.spawn(async move |this, cx| {
-            while let Ok(update) = receiver.recv().await {
-                // A reload is about to replace the canvas: an edit made now
-                // would be lost, and a save is skipped while reading.
-                let reading = this
-                    .update(cx, |editor, _| editor.file_loading)
-                    .unwrap_or(false);
-                if reading {
-                    update
-                        .respond(Err(
-                            "The Blueprint is still loading from disk. Nothing was \
-                                      read, changed or saved; retry the call in a moment."
-                                .to_string(),
-                        ))
-                        .await;
-                    continue;
-                }
-                if update.read {
-                    let result = this
-                        .update(cx, |editor, cx| {
-                            editor
-                                .main_canvas()
-                                .map(|canvas| crate::ai_tools::AiGraphUpdateAck {
-                                    graph: canvas.read(cx).graph(cx).clone(),
-                                    applied: false,
-                                })
-                                .ok_or_else(|| {
-                                    "The Blueprint graph has not drawn yet: the editor builds \
-                                     its canvas on its first frame. Bring the tab to the front \
-                                     and move the mouse over it, then retry."
-                                        .to_string()
-                                })
-                        })
-                        .map_err(|error| error.to_string())
-                        .and_then(|result| result);
-                    update.respond(result).await;
-                    continue;
-                }
-                if update.save {
-                    let result = cx
-                        .update_window(window_handle, |_, window, cx| {
-                            this.update(cx, |editor, cx| {
-                                editor.plugin_save(window, cx);
-                                crate::ai_tools::AiGraphUpdateAck {
-                                    graph: update.after.clone(),
-                                    applied: true,
-                                }
-                            })
-                        })
-                        .and_then(|inner| inner)
-                        .map_err(|error| error.to_string());
-                    update.respond(result).await;
-                    continue;
-                }
-                let result = this
-                    .update(cx, |editor, cx| {
-                        editor.apply_ai_graph_update(
-                            &session_key,
-                            registered.as_deref(),
-                            &update.before,
-                            &update.after,
-                            cx,
-                        )
-                    })
-                    .map_err(|error| error.to_string())
-                    .and_then(|result| result);
-                update.respond(result).await;
+            let mut canvas: Box<dyn crate::ai_tools::LiveCanvas> = Box::new(EditorCanvas {
+                editor: this,
+                cx: cx.clone(),
+                window: window_handle,
+                session_key,
+                registered,
+            });
+            // A job whose caller gave up does nothing.
+            while let Ok(job) = receiver.recv().await {
+                job(&mut canvas);
             }
         })
         .detach();
@@ -332,14 +428,13 @@ impl BlueprintEditorPanel {
             .map(|(_, canvas)| canvas)
     }
 
-    fn apply_ai_graph_update(
-        &mut self,
+    /// Refuses an edit that arrives once this editor shows another class than
+    /// the one the tools were given.
+    fn check_registered(
+        &self,
         file_path: &std::path::Path,
         registered: Option<&std::path::Path>,
-        before: &graphy::GraphDescription,
-        after: &graphy::GraphDescription,
-        cx: &mut Context<Self>,
-    ) -> Result<crate::ai_tools::AiGraphUpdateAck, String> {
+    ) -> Result<(), String> {
         let Some(open_path) = self.current_class_path.as_deref() else {
             return Err(rust_i18n::t!("Blueprint.Error.NotLoaded").into_owned());
         };
@@ -351,10 +446,16 @@ impl BlueprintEditorPanel {
             )
             .into_owned());
         }
+        Ok(())
+    }
 
-        let Some(canvas) = self.main_canvas().cloned() else {
-            return Err(rust_i18n::t!("Blueprint.Error.CanvasNotReady").into_owned());
-        };
+    fn apply_ai_graph_update(
+        &mut self,
+        canvas: &Entity<GraphCanvasPanel>,
+        before: &graphy::GraphDescription,
+        after: &graphy::GraphDescription,
+        cx: &mut Context<Self>,
+    ) -> Result<crate::ai_tools::AiGraphUpdateAck, String> {
         let current_graph = canvas.read(cx).graph(cx).clone();
         if !crate::ai_tools::graphs_match(&current_graph, before) {
             return Ok(crate::ai_tools::AiGraphUpdateAck {
@@ -484,10 +585,10 @@ impl BlueprintEditorPanel {
             |editor,
              _picker,
              event: &SearchableListEvent<crate::features::traits::TraitAssetSummary>,
-             window,
+             _window,
              cx| {
                 if let SearchableListEvent::Select(asset) = event {
-                    editor.add_implemented_trait(&asset.id, window, cx);
+                    editor.add_implemented_trait(&asset.id, cx);
                 }
             },
         )
@@ -589,6 +690,8 @@ impl BlueprintEditorPanel {
             implemented_trait_status: None,
             implemented_trait_picker,
             workspace: None, // Will be initialized in render
+            rendered_in: None,
+            tool_tabs: Vec::new(),
             find_panel: None,
             viewport_panel: None,
             current_class_path: None,
@@ -628,6 +731,10 @@ impl BlueprintEditorPanel {
             subscriptions: vec![focus_kept],
             compilation_status: CompilationStatus::default(),
             compilation_history: Vec::new(),
+            compiles: Default::default(),
+            compile_findings: crate::features::compilation::findings::CompileFindings::new(
+                window, cx,
+            ),
             validation_problems: Vec::new(),
             compile_mode: crate::settings::compile_mode(),
             compiler_output_scroll_handle: VirtualListScrollHandle::new(),
@@ -671,9 +778,11 @@ impl BlueprintEditorPanel {
             is_dirty: false,
             confirm: ConfirmHost::new(cx),
             is_saving: false,
+            save_waiters: Vec::new(),
             seen: Default::default(),
             me: cx.weak_entity(),
             undo_service: None,
+            undo_hand_over: None,
             class_history: Default::default(),
             document_id: None,
             ai_loading: None,
@@ -1053,6 +1162,7 @@ impl BlueprintEditorPanel {
 
     /// Publishes subgraph, library and event data to the canvas profile.
     pub fn sync_profile_data(&self) {
+        self.publish_variable_nodes();
         let mut data = self.profile_data.write().unwrap_or_else(|e| e.into_inner());
         data.subgraphs = self.subgraphs.clone();
         data.library = self.library_manager.clone();

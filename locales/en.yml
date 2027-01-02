@@ -90,6 +90,9 @@ Blueprint.Viewport.Opening: Opening the viewport…
 Blueprint.Viewport.Snap: Snap 0.25 m
 Blueprint.Undo.MoveComponent: Move component
 Blueprint.Undo.EditComponent: Edit component
+Blueprint.Undo.AiEdit: AI edit
+Blueprint.Undo.AddTrait: "Add trait"
+Blueprint.Undo.RemoveTrait: "Remove trait"
 Blueprint.Undo.AddComponent: Add component
 Blueprint.Undo.RemoveComponent: Remove component
 Blueprint.Undo.EnableComponent: Turn component on
@@ -201,6 +204,8 @@ Blueprint.Variables.Empty: "No variables yet\nClick + to create one"
 Blueprint.Variables.New: New Variable
 Blueprint.Variables.Cancel: Cancel
 Blueprint.Variables.Create: Create
+Blueprint.Variables.GetNode: Get %{name}
+Blueprint.Variables.SetNode: Set %{name}
 Blueprint.Components.Add: Add Component
 Blueprint.Components.Empty: "No components\nClick + to add one"
 Blueprint.Components.Delete: Delete Component
@@ -217,9 +222,6 @@ Blueprint.Traits.NoneImplemented: No traits are implemented yet.
 Blueprint.Traits.Missing: "Missing trait: %{reference}"
 Blueprint.Traits.NotAvailable: Trait '%{id}' is not available in this project
 Blueprint.Traits.Orphaned: Trait removed. %{count} placed event node(s) it provided are orphaned and will not compile until deleted or the trait is added back.
-Blueprint.Traits.NoFilePath: Cannot save trait selection without a Blueprint file path
-Blueprint.Traits.SavedNext: Trait selection changed; it will be saved with the next save
-Blueprint.Traits.Saving: Trait selection saving…
 Blueprint.Traits.NoProjectRoot: The project root is not available for trait discovery
 Blueprint.Traits.ScanFailed: "Could not scan project traits: %{error}"
 Blueprint.Orphan.ActionGone: "`%{name}` is gone"
@@ -231,6 +233,12 @@ Blueprint.Orphan.RetargetTo: Retarget to %{target}
 Blueprint.Orphan.RetargetMenu: Retarget `%{name}` to
 Blueprint.Orphan.ActionSubtitle: action gone
 Blueprint.Orphan.ComponentSubtitle: component gone
+Blueprint.Event.Gone: "The event this node sends is gone"
+Blueprint.Event.GoneDetail: "This node sends a custom event that the class no longer has. Delete the node, or undo the deletion of the event."
+Blueprint.Event.GoneSubtitle: "event gone"
+Blueprint.Orphan.VariableGone: "`%{name}` is gone"
+Blueprint.Orphan.VariableDetail: A get or set node uses the variable `%{name}`, which the class no longer has (removed or renamed). Add the variable again, or delete the node.
+Blueprint.Orphan.VariableSubtitle: variable gone
 Blueprint.Menu.ToggleBreakpoint: Toggle Breakpoint  ⏹
 Blueprint.Menu.Uncollapse: Uncollapse Node
 Blueprint.Menu.Collapse: Collapse to Node
@@ -271,6 +279,7 @@ Blueprint.Validation.Errors: "%{count} errors"
 Blueprint.Compile.NoClass: No class loaded — cannot compile
 Blueprint.Compile.ScriptFailed: "Script module compilation failed:\n%{errors}"
 Blueprint.Compile.NoEvents: No event nodes found in graph
+Blueprint.Compile.FindingHint: Fix it, then compile the class again.
 Blueprint.Compile.EventsDirFailed: "Failed to create events directory: %{error}"
 Blueprint.Compile.WriteFailed: "Failed to write %{file}: %{error}"
 Blueprint.Task.RecordAssets: Recording a Blueprint class's assets
@@ -301,7 +310,6 @@ Blueprint.Undo.ExpandCollapsed: "Expand collapsed graph"
 Blueprint.Undo.CollapseToNode: "Collapse to node"
 Blueprint.Panel.SearchNodeProperties: "Search node properties…"
 Blueprint.Error.NotLoaded: "Blueprint editor has no loaded class path"
-Blueprint.Error.CanvasNotReady: "The main Blueprint graph canvas is not ready"
 Blueprint.Error.NoClassForTraits: "No class loaded — cannot resolve Blueprint traits"
 Blueprint.Error.NoProjectRoot: "Could not determine project root to resolve Blueprint traits"
 Blueprint.Error.NoMainTab: "No main graph tab found"
@@ -365,6 +373,7 @@ Blueprint.Error.DeleteAutosave: "Failed to delete autosave file: %{e}"
 Blueprint.Error.Export: "Failed to export blueprint: %{e}"
 Blueprint.Palette.LocalMacros: "Local Macros"
 Blueprint.Palette.CustomEvents: "Custom Events"
+Blueprint.Palette.Variables: "Variables"
 
 # Add-menu category names (keyed by the English text)
 "Array": "Array"
@@ -442,3 +451,8 @@ Blueprint.Types.BadName: "\"%{name}\" is not a name: use letters, digits and _, 
 Blueprint.Types.Taken: "The engine already has a type called %{name}. Choose another name."
 Blueprint.Types.Twice: "\"%{name}\" is used twice. Give each row its own name."
 Blueprint.Types.BadDefault: "Field \"%{name}\": %{why}"
+Blueprint.Types.NameInUse: "Another struct or enum is already called %{name}. Choose another name."
+Blueprint.Types.NumberTwice: "The number %{number} is used twice."
+Blueprint.Types.NoSuchType: "There is no type called %{name}."
+Blueprint.Types.HoldsItself: "A struct cannot hold itself, or structs too deeply: %{chain}"
+Blueprint.Types.ReservedVariant: "A variant cannot be called Default."

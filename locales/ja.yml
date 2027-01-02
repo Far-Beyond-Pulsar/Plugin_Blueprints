@@ -90,6 +90,9 @@ Blueprint.Viewport.Opening: ビューポートを開いています…
 Blueprint.Viewport.Snap: スナップ 0.25 m
 Blueprint.Undo.MoveComponent: コンポーネントを移動
 Blueprint.Undo.EditComponent: コンポーネントを編集
+Blueprint.Undo.AiEdit: AIによる編集
+Blueprint.Undo.AddTrait: "トレイトを追加"
+Blueprint.Undo.RemoveTrait: "トレイトを削除"
 Blueprint.Undo.AddComponent: コンポーネントを追加
 Blueprint.Undo.RemoveComponent: コンポーネントを削除
 Blueprint.Undo.EnableComponent: コンポーネントを有効化
@@ -201,6 +204,8 @@ Blueprint.Variables.Empty: "変数はまだありません\n+ をクリックし
 Blueprint.Variables.New: 新しい変数
 Blueprint.Variables.Cancel: キャンセル
 Blueprint.Variables.Create: 作成
+Blueprint.Variables.GetNode: "%{name} を取得"
+Blueprint.Variables.SetNode: "%{name} を設定"
 Blueprint.Components.Add: コンポーネントを追加
 Blueprint.Components.Empty: "コンポーネントはありません\n+ をクリックして追加します"
 Blueprint.Components.Delete: コンポーネントを削除
@@ -217,9 +222,6 @@ Blueprint.Traits.NoneImplemented: 実装されたトレイトはまだありま�
 Blueprint.Traits.Missing: "トレイトが見つかりません: %{reference}"
 Blueprint.Traits.NotAvailable: トレイト '%{id}' はこのプロジェクトで使用できません
 Blueprint.Traits.Orphaned: トレイトを削除しました。このトレイトが提供していた配置済みのイベントノード %{count} 個が孤立し、削除するかトレイトを追加し直すまでコンパイルできません。
-Blueprint.Traits.NoFilePath: Blueprint のファイルパスがないため、トレイトの選択を保存できません
-Blueprint.Traits.SavedNext: トレイトの選択を変更しました。次回の保存時に保存されます
-Blueprint.Traits.Saving: トレイトの選択を保存中…
 Blueprint.Traits.NoProjectRoot: トレイトの検索に使うプロジェクトルートがありません
 Blueprint.Traits.ScanFailed: "プロジェクトのトレイトをスキャンできませんでした: %{error}"
 Blueprint.Orphan.ActionGone: "`%{name}` はなくなりました"
@@ -231,6 +233,12 @@ Blueprint.Orphan.RetargetTo: 対象を %{target} に変更
 Blueprint.Orphan.RetargetMenu: "`%{name}` の新しい対象"
 Blueprint.Orphan.ActionSubtitle: アクションがありません
 Blueprint.Orphan.ComponentSubtitle: コンポーネントがありません
+Blueprint.Event.Gone: "このノードが送信するイベントはもうありません"
+Blueprint.Event.GoneDetail: "このノードは、クラスに存在しないカスタムイベントを送信しています。ノードを削除するか、イベントの削除を元に戻してください。"
+Blueprint.Event.GoneSubtitle: "イベントなし"
+Blueprint.Orphan.VariableGone: "`%{name}` がありません"
+Blueprint.Orphan.VariableDetail: "取得または設定ノードが、クラスに存在しない変数 `%{name}` を使っています（削除または名前変更）。変数を追加し直すか、ノードを削除してください。"
+Blueprint.Orphan.VariableSubtitle: 変数がありません
 Blueprint.Menu.ToggleBreakpoint: ブレークポイントの切り替え  ⏹
 Blueprint.Menu.Uncollapse: ノードを展開
 Blueprint.Menu.Collapse: ノードに折りたたむ
@@ -271,6 +279,7 @@ Blueprint.Validation.Errors: エラー %{count} 件
 Blueprint.Compile.NoClass: クラスが読み込まれていないため、コンパイルできません
 Blueprint.Compile.ScriptFailed: "スクリプトモジュールのコンパイルに失敗しました:\n%{errors}"
 Blueprint.Compile.NoEvents: グラフにイベントノードがありません
+Blueprint.Compile.FindingHint: 修正してから、クラスをもう一度コンパイルしてください。
 Blueprint.Compile.EventsDirFailed: "events ディレクトリを作成できませんでした: %{error}"
 Blueprint.Compile.WriteFailed: "%{file} を書き込めませんでした: %{error}"
 Blueprint.Task.RecordAssets: Blueprint クラスのアセットを記録
@@ -301,7 +310,6 @@ Blueprint.Undo.ExpandCollapsed: "折りたたんだグラフを展開"
 Blueprint.Undo.CollapseToNode: "ノードに折りたたむ"
 Blueprint.Panel.SearchNodeProperties: "ノードのプロパティを検索…"
 Blueprint.Error.NotLoaded: "Blueprint エディタにクラスが読み込まれていません"
-Blueprint.Error.CanvasNotReady: "メイングラフのキャンバスの準備ができていません"
 Blueprint.Error.NoClassForTraits: "クラスが読み込まれていないため、Blueprint のトレイトを解決できません"
 Blueprint.Error.NoProjectRoot: "トレイトを解決するためのプロジェクトルートを特定できません"
 Blueprint.Error.NoMainTab: "メイングラフのタブがありません"
@@ -365,6 +373,7 @@ Blueprint.Error.DeleteAutosave: "自動保存ファイルを削除できませ�
 Blueprint.Error.Export: "Blueprint をエクスポートできませんでした: %{e}"
 Blueprint.Palette.LocalMacros: "ローカルマクロ"
 Blueprint.Palette.CustomEvents: "カスタムイベント"
+Blueprint.Palette.Variables: "変数"
 
 # Add-menu category names (keyed by the English text)
 "Array": "配列"
@@ -442,3 +451,8 @@ Blueprint.Types.BadName: "「%{name}」は名前に使えません。英字で�
 Blueprint.Types.Taken: "%{name} という型はエンジンに既にあります。別の名前を選んでください。"
 Blueprint.Types.Twice: "「%{name}」が重複しています。行ごとに別の名前を付けてください。"
 Blueprint.Types.BadDefault: "フィールド \"%{name}\": %{why}"
+Blueprint.Types.NameInUse: "%{name} という名前の構造体または列挙型がすでにあります。別の名前を選んでください。"
+Blueprint.Types.NumberTwice: "番号 %{number} が重複しています。"
+Blueprint.Types.NoSuchType: "%{name} という型はありません。"
+Blueprint.Types.HoldsItself: "構造体は自分自身を含めたり、深く入れ子にしたりできません: %{chain}"
+Blueprint.Types.ReservedVariant: "バリアント名に Default は使えません。"
